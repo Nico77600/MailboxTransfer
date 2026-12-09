@@ -12,7 +12,8 @@
 @{
     Graph = @{
         BaseUrl               = 'https://graph.microsoft.com/v1.0'
-        # Retry of 429 / 503 / 504 (Retry-After honoured, else 2 s, 4 s, 8 s ... up to MaxBackoffSeconds).
+        # Retry of 429 and 503 (always), of 502 and 504 (only for a request safe to send again: a read, never an item creation), and of network errors;
+        # Retry-After honoured, else 2 s, 4 s, 8 s ... up to MaxBackoffSeconds. An Exchange Server target (EWS) follows the same rule (ErrorServerBusy: its BackOffMilliseconds).
         MaxAttempts           = 6
         BaseBackoffSeconds    = 2
         MaxBackoffSeconds     = 60
@@ -56,8 +57,9 @@
         UserPrincipalName = ''     # for instance 'adele.vance@contoso.com'
         # Physical mailbox ids MBX:<mailbox guid>@<tenant id>, from Exchange Online PowerShell:
         # Get-MailboxLocation -User <upn> (Primary, MainArchive; an auto-expanding archive adds AuxArchive locations).
-        # Empty: the primary one is read with GET /users/{upn}/settings/exchange (needs User.Read.All), the archive one
-        # has no API and must then be given.
+        # Empty: both are read from Microsoft Graph, GET /beta/users/{upn}/settings/exchange (primaryMailboxId and
+        # inPlaceArchiveMailboxId; needs User.Read.All); without that permission give them here or with the parameters.
+        # The auxiliary archives of an auto-expanding archive are learned from the redirects of the service.
         PrimaryMailboxId  = ''
         ArchiveMailboxId  = ''
     }

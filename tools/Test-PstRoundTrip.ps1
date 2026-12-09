@@ -155,7 +155,7 @@ foreach ($corpus in $Path) {
 }
 
 $csv = Join-Path $OutDir 'roundtrip-report.csv'
-$report | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+$report | Export-Csv -LiteralPath $csv -Encoding UTF8
 $ok = @($report | Where-Object Status -EQ 'OK').Count
 Write-Host ''
 Write-Host ("{0} of {1} items identical (report: {2})" -f $ok, $report.Count, $csv) -ForegroundColor $(if ($allOk) { 'Green' } else { 'Red' })

@@ -1,8 +1,7 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Builds package\docs\MailboxTransfer-UserGuide.html and MailboxTransfer-Guide.html from the Markdown files next to them
-    (or the one file given with -Source).
+    Builds Docs\Exchange2019Migration-Guide.html from Docs\Exchange2019Migration-Guide.md.
 
 .DESCRIPTION
     The Markdown guide stays readable as plain text (and on GitHub / Azure DevOps). This script
@@ -12,11 +11,10 @@
       - sticky sidebar with the parts and chapters, highlighting the chapter being read,
       - each chapter ("## ...") in its own card, with an icon and a number badge,
       - callouts from GitHub alerts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]),
-      - four custom blocks written as fenced code in the Markdown:
+      - three custom blocks written as fenced code in the Markdown:
           ```cards   icon | title | text          (grid of small cards)
           ```steps   title | text                 (numbered timeline)
           ```flow    icon | title | subtitle      (diagram; "arrow | label | text" = connector)
-          ```gallery  images/file.png | caption   (2x2 responsive image gallery)
       - code blocks with a language label and a Copy button,
       - images embedded (the HTML file can be sent alone) with a zoom on click,
       - light / dark theme, print layout.
@@ -29,21 +27,21 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.0
-    PowerShell pitfall: never name a variable $matches — every -match overwrites the automatic
+    Version : 2.0.0
+    Part of : Mailbox Transfer documentation (copy of the house builder; needs PowerShell 7 for ConvertFrom-Markdown)
+    Usage   : .\Build-Documentation.ps1 -Source ..\docs\MailboxTransfer-Setup.md   (the .html is written next to the .md)
+    Origin  : same builder as Purview DLP Report, so that both guides share one format
+    PowerShell pitfall: never name a variable $matches - every -match overwrites the automatic
     $Matches, and variable names are case-insensitive.
 #>
 [CmdletBinding()]
-param([string]$Source, [string]$Destination)
+param(
+    [Parameter(Mandatory)][string]$Source,
+    [string]$Destination
+)
 $ErrorActionPreference = 'Stop'
-if (-not $Source) {
-    foreach ($n in 'UserGuide', 'Guide') {
-        & $PSCommandPath -Source (Join-Path $PSScriptRoot "..\package\docs\MailboxTransfer-$n.md")
-    }
-    return
-}
-if (-not $Destination) { $Destination = [IO.Path]::ChangeExtension((Resolve-Path $Source).Path, '.html') }
 $Source = (Resolve-Path $Source).Path
+if (-not $Destination) { $Destination = [IO.Path]::ChangeExtension($Source, '.html') }
 $Destination = [IO.Path]::GetFullPath($Destination)
 $docs = Split-Path $Source -Parent
 $enc = { param($t) [System.Net.WebUtility]::HtmlEncode($t) }
@@ -64,6 +62,7 @@ $Icons = @{
     wrench    = '<path d="M15 4a5 5 0 0 0-4.6 6.9L3 18.3 5.7 21l7.4-7.4A5 5 0 0 0 20 9l-3 1-3-3 1-3z"/>'
     beaker    = '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>'
     lifebuoy  = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6"/>'
+    server    = '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>'
     compare   = '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M6.5 9h0M17.5 9h0"/>'
     database  = '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'
     tag       = '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.5"/>'
@@ -83,6 +82,11 @@ $Icons = @{
     moon      = '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
     up        = '<path d="m6 14 6-6 6 6"/>'
     user      = '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'
+    upload    = '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 4h16"/>'
+    tool      = '<path d="M15 4a5 5 0 0 0-4.6 6.9L3 18.3 5.7 21l7.4-7.4A5 5 0 0 0 20 9l-3 1-3-3 1-3z"/>'
+    folder    = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+    gauge     = '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 14 4-5"/><circle cx="12" cy="14" r="1.2"/>'
+    lock      = '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
 }
 function Get-Icon([string]$Name, [string]$Class = 'icon') {
     $path = $Icons[$Name]; if (-not $path) { $path = $Icons['info'] }
@@ -93,24 +97,11 @@ function ConvertTo-Inline([string]$Text) {
     $h = (ConvertFrom-Markdown -InputObject $Text.Trim()).Html.Trim()
     return ($h -replace '^<p>', '' -replace '</p>$', '')
 }
-function Resolve-DocImageSource([string]$RelativePath) {
-    $decoded = [Uri]::UnescapeDataString($RelativePath)
-    $path = if ([IO.Path]::IsPathRooted($decoded)) { $decoded } else { Join-Path $docs $decoded }
-    if (-not (Test-Path -LiteralPath $path)) { return $RelativePath }
-    $mime = switch ([IO.Path]::GetExtension($path).ToLowerInvariant()) {
-        '.jpg' { 'image/jpeg'; break }
-        '.jpeg' { 'image/jpeg'; break }
-        '.gif' { 'image/gif'; break }
-        '.webp' { 'image/webp'; break }
-        '.svg' { 'image/svg+xml'; break }
-        default { 'image/png' }
-    }
-    return "data:$mime;base64,$([Convert]::ToBase64String([IO.File]::ReadAllBytes($path)))"
-}
 
 # ---- Front matter --------------------------------------------------------------------------------
 $markdown = [IO.File]::ReadAllText($Source) -replace "`r`n", "`n"
-$meta = @{ title = 'Guide'; subtitle = ''; version = ''; author = ''; updated = '' }
+# requires / scope: the two badges of the header (front matter of the guide).
+$meta = @{ title = 'Guide'; subtitle = ''; version = ''; author = ''; updated = ''; requires = 'Windows PowerShell 5.1'; scope = 'Inventory, Simulate, Apply' }
 $front = [regex]::Match($markdown, '(?s)\A---\n(.*?)\n---\n')
 if ($front.Success) {
     foreach ($line in $front.Groups[1].Value -split "`n") { if ($line -match '^\s*(\w+)\s*:\s*(.*)$') { $meta[$Matches[1]] = $Matches[2].Trim() } }
@@ -119,7 +110,7 @@ if ($front.Success) {
 $html = (ConvertFrom-Markdown -InputObject $markdown).Html
 
 # ---- Custom blocks -----------------------------------------------------------------------------------
-$html = [regex]::Replace($html, '(?s)<pre><code class="language-(cards|steps|flow|gallery)">(.*?)</code></pre>', {
+$html = [regex]::Replace($html, '(?s)<pre><code class="language-(cards|steps|flow)">(.*?)</code></pre>', {
         param($m)
         $kind = $m.Groups[1].Value
         $lines = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value) -split "`n" | Where-Object { $_.Trim() }
@@ -151,15 +142,6 @@ $html = [regex]::Replace($html, '(?s)<pre><code class="language-(cards|steps|flo
                 }
                 "<div class=""flow"">$($items -join '')</div>"
             }
-            'gallery' {
-                $items = foreach ($l in $lines) {
-                    $imagePath, $caption = $l.Split('|', 2).ForEach({ $_.Trim() })
-                    if (-not $caption) { $caption = [IO.Path]::GetFileNameWithoutExtension($imagePath) }
-                    $src = Resolve-DocImageSource $imagePath
-                    "<figure class=""gallery-item""><img loading=""lazy"" src=""$src"" alt=""$(& $enc $caption)"" title=""Click to enlarge""><figcaption>$(ConvertTo-Inline $caption)</figcaption></figure>"
-                }
-                "<div class=""gallery"">$($items -join '')</div>"
-            }
         }
     })
 
@@ -174,14 +156,13 @@ $html = [regex]::Replace($html, '(?s)<pre><code(?: class="language-([\w-]+)")?>(
 
 # ---- Tables, images, links, alerts -------------------------------------------------------------------------
 $html = $html.Replace('<table>', '<div class="table-wrap"><table>').Replace('</table>', '</table></div>')
-$html = [regex]::Replace($html, '<p><img src="([^"]+)" alt="([^"]*)"\s*/?></p>', {
+$html = [regex]::Replace($html, '<p><img src="([^"]+)" alt="([^"]*)" /></p>', {
         param($m)
-        $caption = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value)
-        $src = Resolve-DocImageSource $m.Groups[1].Value
-        "<figure><img loading=""lazy"" src=""$src"" alt=""$(& $enc $caption)"" title=""Click to enlarge""><figcaption>$(& $enc $caption)</figcaption></figure>"
+        $path = Join-Path $docs ([Uri]::UnescapeDataString($m.Groups[1].Value))
+        $src = if (Test-Path -LiteralPath $path) { 'data:image/png;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) } else { $m.Groups[1].Value }
+        "<figure><img loading=""lazy"" src=""$src"" alt=""$($m.Groups[2].Value)"" title=""Click to enlarge""><figcaption>$($m.Groups[2].Value)</figcaption></figure>"
     })
 $html = $html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
-$html = [regex]::Replace($html, '<a href="(MailboxTransfer-(?:User)?Guide)\.md(?:#([^"]*))?"', { param($m) $f = $m.Groups[2].Value -replace '^\d+-', ''; '<a href="' + $m.Groups[1].Value + '.html' + $(if ($f) { '#' + $f }) + '"' })   # the HTML guides are linked to each other; their section ids have no chapter number
 $html = $html -replace '<p class="markdown-alert-title"><svg viewBox="0 0 16 16"', '<p class="markdown-alert-title"><svg class="icon-sm" viewBox="0 0 16 16" fill="currentColor"'
 
 # ---- Parts and chapters ------------------------------------------------------------------------------------
@@ -202,8 +183,8 @@ for ($i = 0; $i -lt $headings.Count; $i++) {
             "<span class=""badge badge-accent"">Version $($meta.version)</span>",
             "<span class=""badge"">$(Get-Icon 'calendar' 'icon-sm')Updated $($meta.updated)</span>",
             "<span class=""badge"">$(Get-Icon 'user' 'icon-sm')$($meta.author)</span>",
-            "<span class=""badge"">$(Get-Icon 'terminal' 'icon-sm')$(& $enc $meta.runtime)</span>",
-            "<span class=""badge"">$(Get-Icon 'shield' 'icon-sm')Import only adds, export only reads</span>") -join ''
+            "<span class=""badge"">$(Get-Icon 'terminal' 'icon-sm')$(& $enc $meta.requires)</span>",
+            "<span class=""badge"">$(Get-Icon 'shield' 'icon-sm')$(& $enc $meta.scope)</span>") -join ''
         $hero = "<header class=""hero"" id=""top""><div class=""hero-top""><div class=""hero-logo"">$(Get-Icon 'shield')</div><div><div class=""eyebrow"">$(& $enc $meta.subtitle)</div><h1>$(& $enc $meta.title)</h1></div>" +
             "<button type=""button"" id=""theme"" class=""ghost"" title=""Light / dark"">$(Get-Icon 'moon' 'icon-sm')</button></div>" +
             "<div class=""badges"">$badges</div><p class=""lead"">$lead</p>$content</header>"
@@ -211,7 +192,7 @@ for ($i = 0; $i -lt $headings.Count; $i++) {
     }
     if ($sectionOpen) { [void]$body.Append('</div></section>'); $sectionOpen = $false }
     if ($m.Groups['lvl'].Value -eq '1') {
-        $label, $name = ($text -split ' · ', 2)
+        $label, $name = ($text -split " $([char]0x00B7) ", 2)
         $partName = if ($name) { '<span class="part-name">' + $name + '</span>' } else { '' }
         $navName = if ($name) { ' <span>' + $name + '</span>' } else { '' }
         [void]$body.Append("<div class=""part"" id=""$id""><span class=""part-label"">$label</span>$partName</div>")
@@ -222,7 +203,7 @@ for ($i = 0; $i -lt $headings.Count; $i++) {
     $icon = if ($m.Groups['icon'].Success) { $m.Groups['icon'].Value } else { 'play' }
     $badge = ''; $eyebrow = ''; $title = $text
     $numbered = [regex]::Match($text, '^(\d+)\.\s+(.*)$')
-    $annex = [regex]::Match($text, '^Annex ([A-Z]) — (.*)$')
+    $annex = [regex]::Match($text, '^Annex ([A-Z]) \u2014 (.*)$')
     if ($numbered.Success) { $badge = $numbered.Groups[1].Value; $title = $numbered.Groups[2].Value }
     elseif ($annex.Success) { $badge = $annex.Groups[1].Value; $title = $annex.Groups[2].Value; $eyebrow = "Annex $badge" }
     $eyebrowHtml = if ($eyebrow) { "<div class=""section-eyebrow"">$eyebrow</div>" } elseif ($badge) { "<div class=""section-eyebrow"">Chapter $badge</div>" } else { "<div class=""section-eyebrow"">Start here</div>" }
@@ -344,6 +325,12 @@ td code { white-space: nowrap; }
 .markdown-alert p { margin: 6px 0; }
 .markdown-alert-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--tone); margin: 0 0 4px !important; }
 .markdown-alert-tip { --tone: var(--cp-success); } .markdown-alert-important { --tone: var(--cp-accent); }
+details { margin: 14px 0; border: 1px solid var(--cp-border); border-radius: 12px; background: var(--cp-surface); }
+details > summary { cursor: pointer; padding: 11px 16px; font-weight: 600; font-size: 14.5px; color: var(--cp-text); list-style-position: inside; }
+details > summary::marker { color: var(--cp-accent); }
+details[open] > summary { border-bottom: 1px solid var(--cp-border); }
+details > :not(summary) { margin-left: 16px; margin-right: 16px; }
+td.c, th.c, td:has(> .ok) { text-align: center; }
 .markdown-alert-warning { --tone: var(--cp-warning); } .markdown-alert-caution { --tone: var(--cp-danger); }
 
 /* Cards */
@@ -375,10 +362,6 @@ td code { white-space: nowrap; }
 figure { margin: 18px 0 24px; }
 figure img { display: block; max-width: 100%; border: 1px solid var(--cp-border); border-radius: 12px; box-shadow: 0 0 2px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.14); cursor: zoom-in; }
 figcaption { font-size: 13px; color: var(--cp-text-muted); margin-top: 8px; text-align: center; }
-.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 26px; }
-.gallery figure { margin: 0; min-width: 0; }
-.gallery img { width: 100%; background: var(--cp-surface-soft); }
-.gallery figcaption { font-size: 12.5px; }
 dialog#zoom { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
 dialog#zoom::backdrop { background: rgba(0, 0, 0, 0.7); }
 dialog#zoom img { max-width: 96vw; max-height: 94vh; border-radius: 12px; cursor: zoom-out; display: block; }
@@ -391,17 +374,16 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
   body { display: block; }
   aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--cp-border); }
   main { padding: 24px 16px 60px; } .section { padding: 24px 20px; } .hero { padding: 28px 22px; }
-  .gallery { grid-template-columns: 1fr; }
 }
 @media print {
   body { display: block; background: #fff; } aside, #to-top, #theme, .copy { display: none !important; }
   main { padding: 0; max-width: none; } .section { break-inside: avoid-page; box-shadow: none; } .part { break-before: page; }
 }
 </style></head><body>
-<aside><div class="brand"><div class="brand-logo">$(Get-Icon 'shield')</div><div><div class="brand-name">$(& $enc $meta.title)</div><div class="brand-sub">$(& $enc $meta.subtitle) · v$($meta.version)</div></div></div>
+<aside><div class="brand"><div class="brand-logo">$(Get-Icon 'shield')</div><div><div class="brand-name">$(& $enc $meta.title)</div><div class="brand-sub">$(& $enc $meta.subtitle) &middot; v$($meta.version)</div></div></div>
 <nav aria-label="Contents">$($nav.ToString())</nav></aside>
 <main>$hero$($body.ToString())
-<footer>$(& $enc $meta.title) $($meta.version) · $(& $enc $meta.author) · generated $(Get-Date -Format 'yyyy-MM-dd HH:mm') from $([IO.Path]::GetFileName($Source))</footer></main>
+<footer>$(& $enc $meta.title) $($meta.version) &middot; $(& $enc $meta.author) &middot; generated $(Get-Date -Format 'yyyy-MM-dd HH:mm') from Exchange2019Migration-Guide.md</footer></main>
 <button type="button" id="to-top" title="Back to top">$(Get-Icon 'up' 'icon-sm')</button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>
@@ -419,7 +401,7 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
       if (!e.isIntersecting) continue;
       links.forEach(a => a.classList.remove("active"));
       const link = links.get(e.target.id);
-      if (link) { link.classList.add("active"); }
+      if (link) { link.classList.add("active"); link.scrollIntoView({ block: "nearest" }); }
     }
   }, { rootMargin: "-20% 0px -70% 0px" });
   document.querySelectorAll("section.section").forEach(s => observer.observe(s));

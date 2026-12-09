@@ -77,7 +77,7 @@
           "name": "Load the pinned sign-in module (the engine is compiled against its MSAL library)",
           "if": "${{ matrix.language == 'csharp' }}",
           "shell": "pwsh",
-          "run": "$d = Join-Path $env:RUNNER_TEMP 'msal'; Save-Module -Name Microsoft.Graph.Authentication -RequiredVersion 2.40.0 -Repository PSGallery -Path $d -Force -ErrorAction Stop; 'CI_MSAL_PATH={0}' -f $d | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append"
+          "run": "$d = Join-Path $env:RUNNER_TEMP 'msal'; Save-Module -Name Microsoft.Graph.Authentication -RequiredVersion 2.41.2 -Repository PSGallery -Path $d -Force -ErrorAction Stop; 'CI_MSAL_PATH={0}' -f $d | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append"
         },
         {
           "name": "Compile all production C# without runtime execution",

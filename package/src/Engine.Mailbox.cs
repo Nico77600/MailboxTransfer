@@ -333,6 +333,20 @@ namespace MailboxTransfer
 
         public MailboxApi(GraphClient graph) { Graph = graph; }
 
+        /// <summary>A mailbox of an Exchange Server (on-premises), reached through EWS: the same operations, the jobs do not see the difference.</summary>
+        public MailboxApi(EwsClient ews) { Ews = ews; Graph = ews.Transport; }
+
+        /// <summary>Set when the mailboxes are on an Exchange Server (EWS), null for Exchange Online (Microsoft Graph).</summary>
+        public EwsClient Ews { get; }
+
+        /// <summary>True when the mailboxes are on an Exchange Server.</summary>
+        public bool IsExchangeServer { get { return Ews != null; } }
+
+        void NotOnExchangeServer(string what)
+        {
+            if (Ews != null) throw new NotSupportedException(what + " is not available for a mailbox of an Exchange Server (on-premises): it reads Exchange Online through Microsoft Graph.");
+        }
+
         /// <summary>"MBX:guid@guid" is written as is (as in the Microsoft documentation; the prefix in upper case whatever the case it was given in), any other id is escaped.</summary>
         public static string MailboxPath(string mailboxId)
         {
@@ -431,6 +445,13 @@ namespace MailboxTransfer
         List<FolderInfo> ReadFolderTree(string mailboxId, CancellationToken ct, Action<int> report, int workers)
         {
             Interlocked.Increment(ref _treesRead);
+            if (Ews != null)
+            {
+                var ewsById = new Dictionary<string, FolderInfo>(StringComparer.Ordinal);
+                foreach (FolderInfo f in Ews.GetAllFolders(mailboxId, ct, report)) if (f.Id != null && !ewsById.ContainsKey(f.Id)) ewsById[f.Id] = f;
+                foreach (FolderInfo f in ewsById.Values) SetPath(f, ewsById);
+                return ewsById.Values.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            }
             var byId = new Dictionary<string, FolderInfo>(StringComparer.Ordinal);
             var known = new Dictionary<string, int>(StringComparer.Ordinal);   // parent id -> children seen
             Action<FolderInfo> add = f =>
@@ -490,7 +511,7 @@ namespace MailboxTransfer
         public List<FolderInfo> GetFolderSubtrees(string mailboxId, IEnumerable<string> folderIds, ISet<string> withSubfolders, CancellationToken ct = default(CancellationToken), Action<int> progress = null, int concurrency = 0)
         {
             List<string> asked = folderIds == null ? new List<string>() : folderIds.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.Ordinal).ToList();
-            if (asked.Count == 0) return null;
+            if (asked.Count == 0 || Ews != null) return null;
             if (CacheFolderTrees) lock (_treeLock) if (_trees.ContainsKey(mailboxId)) return null;
             Action<int> report = progress ?? TreeProgress;
             int workers = Math.Max(1, Math.Min(concurrency > 0 ? concurrency : TreeConcurrency, TransferLimits.MaxConcurrency));
@@ -602,6 +623,7 @@ namespace MailboxTransfer
         /// <summary>The folders of the first level only (one listing: the service answers the top of the tree, the lazy browse view asks the children as the user opens a folder).</summary>
         public List<FolderInfo> GetRootFolders(string mailboxId, CancellationToken ct = default(CancellationToken))
         {
+            if (Ews != null) return Ews.FindFolders(mailboxId, null, false, ct);
             var list = new List<FolderInfo>();
             try { list.AddRange(ListFolders(MailboxPath(mailboxId) + "/folders", ct)); }
             catch (GraphException ex) when (IsMailboxNotRoutable(ex)) { throw new MailboxNotReachableException(mailboxId, ex); }
@@ -628,6 +650,7 @@ namespace MailboxTransfer
         /// </summary>
         public RecoverableTree GetRecoverableItemsTree(string mailboxId, IEnumerable<string> names, CancellationToken ct = default(CancellationToken))
         {
+            NotOnExchangeServer("Recoverable Items");
             var result = new RecoverableTree();
             var wanted = names == null ? null : names.ToList();
             FolderInfo root = GetFolder(mailboxId, RecoverableItems.RootWellKnown, ct);
@@ -685,6 +708,7 @@ namespace MailboxTransfer
         /// <summary>The children of one folder (GET .../folders/{id}/childFolders).</summary>
         public List<FolderInfo> GetChildFolders(string mailboxId, string folderId, CancellationToken ct = default(CancellationToken))
         {
+            if (Ews != null) return Ews.FindFolders(mailboxId, folderId, false, ct);
             var list = new List<FolderInfo>();
             list.AddRange(ListFolders(FolderPath(mailboxId, folderId) + "/childFolders", ct));
             return list;
@@ -693,6 +717,7 @@ namespace MailboxTransfer
         /// <summary>One folder by id (GET .../folders/{id}); GraphException 404 when this mailbox has no such folder. Path and Depth are not filled.</summary>
         public FolderInfo GetFolder(string mailboxId, string folderId, CancellationToken ct = default(CancellationToken))
         {
+            if (Ews != null) return Ews.GetFolder(mailboxId, folderId, ct);
             string answered = null;
             using (JsonDocument doc = Graph.GetJson(Graph.Url(FolderPath(mailboxId, folderId)), ct, u => answered = u))
             {
@@ -728,6 +753,13 @@ namespace MailboxTransfer
         public FolderInfo CreateFolder(string mailboxId, string displayName, string parentFolderId = null, string type = "IPF.Note",
             string parentPath = null, CancellationToken ct = default(CancellationToken))
         {
+            if (Ews != null)
+            {
+                FolderInfo created = Ews.CreateFolder(mailboxId, displayName, parentFolderId, type, ct);
+                created.Path = string.IsNullOrEmpty(parentPath) ? created.DisplayName : parentPath + "/" + created.DisplayName;
+                created.Depth = created.Path.Split('/').Length - 1;
+                return created;
+            }
             string path = parentFolderId == null ? MailboxPath(mailboxId) + "/folders" : FolderPath(mailboxId, parentFolderId) + "/childFolders";
             string body = JsonSerializer.Serialize(new { displayName = displayName, type = type });
             using (JsonDocument doc = Graph.PostJson(Graph.Url(path), body, ct))
@@ -792,6 +824,7 @@ namespace MailboxTransfer
         /// <summary>One page of an items listing (a URL of .../folders/{id}/items or a nextLink), asked again like <see cref="EnumerateItems"/> when the content is not available yet.</summary>
         public JsonDocument GetItemsPage(string url, string mailboxId, string folderId, CancellationToken ct = default(CancellationToken), Action<string> finalUrl = null)
         {
+            NotOnExchangeServer("A page of the import-export listing");
             for (int attempt = 1; ; attempt++)
             {
                 try { return Graph.GetJson(url, ct, finalUrl); }
@@ -807,6 +840,11 @@ namespace MailboxTransfer
         /// <param name="contentAttempts">How many times a page is asked when the content is not available yet; 0: <see cref="ContentAttempts"/>, 1: once (the export does that for a location that keeps refusing).</param>
         public IEnumerable<ItemInfo> EnumerateItems(string mailboxId, string folderId, int pageSize = 0, CancellationToken ct = default(CancellationToken), int contentAttempts = 0)
         {
+            if (Ews != null)
+            {
+                foreach (ItemInfo i in Ews.EnumerateItems(mailboxId, folderId, pageSize, ct)) yield return i;
+                yield break;
+            }
             string url = Graph.Url(FolderPath(mailboxId, folderId) + "/items") + (pageSize > 0 ? "?$top=" + pageSize : "");
             string answering = mailboxId;
             foreach (JsonElement e in Graph.EnumerateValues(url, ct, u => { string m = MailboxIdOfUrl(u); if (m != null) answering = m; }, null,
@@ -837,6 +875,7 @@ namespace MailboxTransfer
         {
             if (itemIds.Count == 0 || itemIds.Count > MaxExportBatch)
                 throw new ArgumentException("exportItems takes 1 to " + MaxExportBatch + " item ids, " + itemIds.Count + " given.");
+            if (Ews != null) return Ews.ExportItems(mailboxId, itemIds, directory, indexBase, ct);
             var result = new List<ExportEntry>();
             ExportTo(Graph.Url(MailboxPath(mailboxId) + "/exportItems"), itemIds, directory, indexBase, result, 0, ct);
             return result;
@@ -877,6 +916,8 @@ namespace MailboxTransfer
 
         public ImportSession CreateImportSession(string mailboxId, CancellationToken ct = default(CancellationToken))
         {
+            // EWS has no import session: every UploadItems signs in on its own; the session only carries the mailbox
+            if (Ews != null) return new ImportSession { MailboxId = mailboxId, ImportUrl = Ews.Options.Url, Expiration = null };
             using (JsonDocument doc = Graph.PostJson(Graph.Url(MailboxPath(mailboxId) + "/createImportSession"), null, ct))
             {
                 string importUrl = Json.Str(doc.RootElement, "importUrl");
@@ -920,6 +961,7 @@ namespace MailboxTransfer
         /// </summary>
         public ImportResult ImportItem(ImportSession session, string folderId, Func<Stream> open, long size, CancellationToken ct = default(CancellationToken))
         {
+            if (Ews != null) return Ews.UploadItem(session.MailboxId, folderId, open, size, ct);
             var watch = Stopwatch.StartNew();
             using (HttpResponseMessage resp = Graph.Send("POST", session.ImportUrl,
                 () => new ImportContent(folderId, open, size), authorize: false, idempotent: false, ct: ct))
@@ -959,7 +1001,8 @@ namespace MailboxTransfer
         readonly Func<Stream> _open;
         readonly long _size;
         readonly byte[] _prefix;
-        static readonly byte[] Suffix = Encoding.ASCII.GetBytes("\"}");
+        static readonly byte[] JsonSuffix = Encoding.ASCII.GetBytes("\"}");
+        readonly byte[] _suffix;
         long _written;
         volatile bool _writeFailed;
         volatile bool _anyWritten;
@@ -982,12 +1025,23 @@ namespace MailboxTransfer
             _open = open;
             _size = size;
             _prefix = Encoding.UTF8.GetBytes("{\"FolderId\":" + JsonSerializer.Serialize(folderId) + ",\"Mode\":\"create\",\"Data\":\"");
+            _suffix = JsonSuffix;
             Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        }
+
+        /// <summary>Any envelope around the base64 of the stream: the EWS UploadItems request is the SOAP envelope before and after the &lt;t:Data&gt; element.</summary>
+        public ImportContent(byte[] prefix, Func<Stream> open, long size, byte[] suffix, string mediaType)
+        {
+            _open = open;
+            _size = size;
+            _prefix = prefix;
+            _suffix = suffix;
+            Headers.ContentType = new MediaTypeHeaderValue(mediaType) { CharSet = "utf-8" };
         }
 
         protected override bool TryComputeLength(out long length)
         {
-            length = _prefix.Length + (_size + 2) / 3 * 4 + Suffix.Length;
+            length = _prefix.Length + (_size + 2) / 3 * 4 + _suffix.Length;
             return true;
         }
 
@@ -1012,7 +1066,7 @@ namespace MailboxTransfer
                     n = await ReadFull(file, raw).ConfigureAwait(false);
                 }
             }
-            await Write(stream, Suffix, Suffix.Length).ConfigureAwait(false);
+            await Write(stream, _suffix, _suffix.Length).ConfigureAwait(false);
         }
 
         /// <summary>Hands a piece of the body to the transport; a failure here is recorded (the service did not get the whole body).</summary>

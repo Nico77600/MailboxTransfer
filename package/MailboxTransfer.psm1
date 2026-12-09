@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.4.0
+    Version : 1.5.0
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -40,7 +40,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ToolVersion = '1.4.0'
+$script:ToolVersion = '1.5.0'
 $script:ToolRoot = $PSScriptRoot
 function Get-PathReparseTag {
     <#
@@ -145,9 +145,11 @@ function Assert-MbtPackageIntegrity {
 }
 Assert-MbtPackageIntegrity
 $script:Session = $null
+# the Exchange Server (on-premises) of an import through EWS (Connect-MbtExchangeServer)
+$script:ExchangeServer = $null
 # Engine sources compiled together (Engine.Store.cs needs the SQLite assemblies of lib\sqlite, loaded first).
 # Engine.Auth.cs is compiled apart (it needs MSAL.NET).
-$script:EngineFiles = @('Engine.Graph.cs', 'Engine.JsonStream.cs', 'Engine.Mailbox.cs', 'Engine.FastTransfer.cs', 'Engine.FxModel.cs', 'Engine.FxStream.cs', 'Engine.PstNdb.cs', 'Engine.PstLtp.cs', 'Engine.PstFile.cs', 'Engine.PstWriter.cs', 'Engine.PstReader.cs', 'Engine.PstCompare.cs', 'Engine.FxDiff.cs', 'Engine.FxImport.cs', 'Engine.PstImportPlan.cs', 'Engine.PstImportJob.cs', 'Engine.PstChecker.cs', 'Engine.PstScan.cs', 'Engine.PstNameMap.cs', 'Engine.PstSalvagedBlob.cs', 'Engine.PstRepair.cs', 'Engine.Message.cs', 'Engine.Store.cs', 'Engine.Transfer.cs', 'Engine.Export.cs', 'Engine.Import.cs', 'Engine.Browse.cs', 'Engine.PstExport.cs', 'Engine.Mime.cs', 'Engine.EmlRtf.cs', 'Engine.EmlHtml.cs', 'Engine.EmlMapi.cs', 'Engine.Eml.cs', 'Engine.EmlImport.cs', 'Engine.FolderFilter.cs', 'Engine.PstPreview.cs', 'Engine.PstCopy.cs', 'Engine.Events.cs')
+$script:EngineFiles = @('Engine.Graph.cs', 'Engine.JsonStream.cs', 'Engine.Mailbox.cs', 'Engine.Ews.cs', 'Engine.FastTransfer.cs', 'Engine.FxModel.cs', 'Engine.FxStream.cs', 'Engine.PstNdb.cs', 'Engine.PstLtp.cs', 'Engine.PstFile.cs', 'Engine.PstWriter.cs', 'Engine.PstReader.cs', 'Engine.PstCompare.cs', 'Engine.FxDiff.cs', 'Engine.FxImport.cs', 'Engine.PstImportPlan.cs', 'Engine.PstImportJob.cs', 'Engine.PstChecker.cs', 'Engine.PstScan.cs', 'Engine.PstNameMap.cs', 'Engine.PstSalvagedBlob.cs', 'Engine.PstRepair.cs', 'Engine.Message.cs', 'Engine.Store.cs', 'Engine.Transfer.cs', 'Engine.Export.cs', 'Engine.Import.cs', 'Engine.Browse.cs', 'Engine.PstExport.cs', 'Engine.Mime.cs', 'Engine.EmlRtf.cs', 'Engine.EmlHtml.cs', 'Engine.EmlMapi.cs', 'Engine.Eml.cs', 'Engine.EmlImport.cs', 'Engine.FolderFilter.cs', 'Engine.PstPreview.cs', 'Engine.PstCopy.cs', 'Engine.Events.cs')
 
 #region 1. Console ---------------------------------------------------------------------------
 
@@ -500,7 +502,8 @@ function Initialize-MbtEngine {
         'System.Security.Cryptography', 'System.Text.RegularExpressions', 'System.Threading', 'System.Threading.Tasks', 'System.Threading.Thread',
         'netstandard', 'System.Net.Primitives', 'System.IO.FileSystem', 'System.Console', 'System.Text.Encoding.Extensions',
         'System.Text.Encoding.CodePages', 'System.Runtime.Extensions', 'System.Collections.Concurrent', 'System.Diagnostics.Process',
-        'System.Private.Uri', 'System.Net.Security', 'System.Linq.Expressions', 'System.ComponentModel.Primitives')
+        'System.Private.Uri', 'System.Net.Security', 'System.Linq.Expressions', 'System.ComponentModel.Primitives',
+        'System.Private.Xml', 'System.Private.Xml.Linq')
     Add-Type -LiteralPath $sources -ReferencedAssemblies $references -IgnoreWarnings -WarningAction SilentlyContinue
     [AppDomain]::CurrentDomain.SetData('MailboxTransfer.Engine.SourceHash', (Get-MbtSourceHash -Path ($sources | Select-Object -First $script:EngineFiles.Count)))
 }
@@ -717,6 +720,22 @@ function Get-MbtCertificate {
     $problem = if (-not $cert.HasPrivateKey) { "The certificate ($source) has no private key: the application cannot sign its sign-in request with it." }
     elseif ($cert.NotAfter -lt $now) { "The certificate ($source) expired on $($cert.NotAfter.ToString('yyyy-MM-dd'))." }
     elseif ($cert.NotBefore -gt $now) { "The certificate ($source) is not valid before $($cert.NotBefore.ToString('yyyy-MM-dd HH:mm'))." }
+    if (-not $problem) {
+        # the private key must also be usable by this account: a certificate of LocalMachine\My is listed to every account, but its key opens only for the accounts
+        # given Read on it ("Keyset does not exist" / "Access is denied" otherwise). One signature of a few bytes, the operation of the sign-in.
+        try {
+            $key = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+            if (-not $key) { $problem = "The certificate ($source) has no RSA private key: the application sign-in needs an RSA key." }
+            else { try { $null = $key.SignData([byte[]](1, 2, 3), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1) } finally { $key.Dispose() } }
+        }
+        catch {
+            $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+            $who = "$env:USERDOMAIN\$env:USERNAME"
+            $problem = "The private key of the certificate ($source) cannot be used by the account $who ($($e.Message.Trim()))." + $(if ($source -like 'LocalMachine*') {
+                " A certificate of LocalMachine\My is seen by every account, but its key opens only for the accounts given Read on it: certlm.msc > Personal > Certificates > the certificate > All Tasks > Manage Private Keys > add $who with Read; or run the tool as an account that has it (see the Setup guide, the server variant)."
+            } else { ' Import the certificate again with its private key (.pfx), for this account.' })
+        }
+    }
     if ($problem) { $cert.Dispose(); throw $problem }
     return $cert
 }
@@ -936,6 +955,92 @@ function Disconnect-MbtGraph {
 #endregion
 
 #region 5. Mailbox ---------------------------------------------------------------------------
+
+#region 4b. Exchange Server (on-premises): the target of an import through EWS ---------------------------
+
+function Connect-MbtExchangeServer {
+    <#
+    .SYNOPSIS
+        Opens the way to the mailboxes of an Exchange Server (2016, 2019, Subscription Edition) through Exchange Web Services, for an import into them.
+    .DESCRIPTION
+        No Microsoft Graph, no application registration: a Windows account signs in to EWS (Kerberos, else NTLM). Without -Credential it is the account
+        running the tool (the account of a scheduled task, a gMSA). It reaches the target mailbox by impersonation (-Access Impersonation, the default: the
+        ApplicationImpersonation role, limited by a management scope) or by FullAccess on the mailbox (-Access FullAccess). With -MailboxId the sign-in and the
+        access to that mailbox are checked at once (one GetFolder), so that a wrong account or a missing right stops before any plan.
+        The mailboxes are named EWS:<primary SMTP address> (EWS:<address>#archive for the In-Place archive): ConvertTo-MbtExchangeMailboxId.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Server,
+        [pscredential]$Credential,
+        [ValidateSet('Impersonation', 'FullAccess')][string]$Access = 'Impersonation',
+        [string]$MailboxId,
+        $Configuration
+    )
+    Initialize-MbtEngine
+    $o = [MailboxTransfer.EwsOptions]::new()
+    $o.Url = [MailboxTransfer.EwsOptions]::NormalizeUrl($Server)
+    if ($Credential) { $o.Credential = $Credential.GetNetworkCredential() }
+    $o.Impersonate = $Access -eq 'Impersonation'
+    $graphOptions = if ($Configuration) { New-MbtGraphOptions -Configuration $Configuration } else { $null }
+    if ($graphOptions) { $graphOptions.BaseUrl = $o.Url }
+    if ($script:ExchangeServer) { try { $script:ExchangeServer.Ews.Dispose() } catch { Write-Verbose "previous EWS client: $_" } }
+    $ews = [MailboxTransfer.EwsClient]::new($o, $graphOptions, $null)
+    $script:ExchangeServer = [pscustomobject]@{ Url = $o.Url; Access = $Access; Account = $ews.AccountText; Ews = $ews; Graph = $ews.Transport; Api = [MailboxTransfer.MailboxApi]::new($ews) }
+    if ($MailboxId) {
+        try { $null = $ews.Check($MailboxId) }
+        catch {
+            $e = $_.Exception; while ($e.InnerException -and -not ($e -is [MailboxTransfer.GraphException])) { $e = $e.InnerException }
+            throw "Exchange Server $($o.Url): $($e.Message)"
+        }
+    }
+    return $script:ExchangeServer
+}
+
+function Disconnect-MbtExchangeServer {
+    <# Forgets the Exchange Server of this session. #>
+    [CmdletBinding()]
+    param()
+    if ($script:ExchangeServer) { try { $script:ExchangeServer.Ews.Dispose() } catch { Write-Verbose "EWS client: $_" } }
+    $script:ExchangeServer = $null
+}
+
+function Get-MbtExchangeServer {
+    <# The Exchange Server of this session (Connect-MbtExchangeServer), or $null. #>
+    return $script:ExchangeServer
+}
+
+function ConvertTo-MbtExchangeMailboxId {
+    <# The id of a mailbox of an Exchange Server from its primary SMTP address: EWS:<address> (Primary) or EWS:<address>#archive (Archive). #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Address, [ValidateSet('Primary', 'Archive')][string]$Mailbox = 'Primary')
+    Initialize-MbtEngine
+    if ([MailboxTransfer.EwsMailbox]::Is($Address)) { return [MailboxTransfer.EwsMailbox]::Id([MailboxTransfer.EwsMailbox]::Address($Address), $Mailbox -eq 'Archive') }
+    if (-not [MailboxTransfer.EwsMailbox]::IsAddress($Address)) { throw "'$Address' is not an SMTP address: a mailbox of an Exchange Server is named by its primary SMTP address (alex@contoso.com)." }
+    return [MailboxTransfer.EwsMailbox]::Id($Address, $Mailbox -eq 'Archive')
+}
+
+function Test-MbtExchangeMailboxId {
+    <# True when the id names a mailbox of an Exchange Server (EWS:<address>). #>
+    param([string]$MailboxId)
+    return [bool]($MailboxId -and $MailboxId.StartsWith('EWS:', [StringComparison]::OrdinalIgnoreCase))
+}
+
+function Get-MbtMailboxApi {
+    <#
+    .SYNOPSIS
+        The API that reaches a mailbox: the Exchange Server of the session for an EWS:<address> id, Microsoft Graph (Connect-MbtGraph) for any other.
+    #>
+    [CmdletBinding()]
+    param([string]$MailboxId)
+    if (Test-MbtExchangeMailboxId $MailboxId) {
+        if (-not $script:ExchangeServer) { throw "The mailbox $MailboxId is on an Exchange Server: connect to it first (Connect-MbtExchangeServer, or -TargetServer of Invoke-MailboxTransfer.ps1)." }
+        return $script:ExchangeServer.Api
+    }
+    return (Get-MbtSession).Api
+}
+
+#endregion
 
 function Test-MbtMailboxId {
     <#
@@ -2641,13 +2746,13 @@ function Import-MbtMailbox {
         [ValidateRange(1, 20)][int]$ReconcileRounds = 3,
         [int]$IntervalSeconds = 5
     )
-    $s = Get-MbtSession
+    $api = Get-MbtMailboxApi -MailboxId $TargetMailboxId
     $o = [MailboxTransfer.ImportOptions]::new()
     $o.AutoReconcile = -not $NoAutoReconcile; $o.ReconcileDelaySeconds = $ReconcileDelaySeconds; $o.ReconcileRounds = $ReconcileRounds
     $o.SourceMailboxId = $SourceMailboxId; $o.TargetMailboxId = $TargetMailboxId; $o.TargetRoot = if ($TargetRoot) { $TargetRoot }
     $o.Concurrency = $Concurrency; $o.JobName = $JobName; $o.MaxAttempts = $MaxAttempts; $o.SourceFolderPath = if ($SourceFolder) { $SourceFolder }
     if ($MappingFile) { $o.Mapping = Import-MbtMapping -Path $MappingFile }
-    $plan = [MailboxTransfer.ImportPlanner]::Build($Store, $o, $s.Api.GetFolderTree($TargetMailboxId))
+    $plan = [MailboxTransfer.ImportPlanner]::Build($Store, $o, $api.GetFolderTree($TargetMailboxId))
     Write-MbtItem INFO ("plan: {0} items ({1}) from {2} folders; {3} folders already exist in the target, {4} to create" -f $plan.Items, (Format-MbtBytes $plan.Bytes), $plan.Folders.Count, $plan.FoldersExisting, $plan.PathsToCreate.Count)
     foreach ($p in $plan.PathsToCreate | Select-Object -First 40) { Write-MbtDetail "would create folder: $p" }
     if ($plan.PathsToCreate.Count -gt 40) { Write-MbtDetail "... $($plan.PathsToCreate.Count - 40) more folders" }
@@ -2663,7 +2768,7 @@ function Import-MbtMailbox {
         Write-MbtItem INFO ("automatic reconciliation is on: an item that ends Unknown is looked up in its target folder {0} s after the request ended (at most {1} lookups per item); {2} Unknown row(s) of the job '{3}' left by earlier runs would be looked up first" -f $ReconcileDelaySeconds, $ReconcileRounds, $earlier, $JobName)
     }
     if (-not $PSCmdlet.ShouldProcess($TargetMailboxId, "Create $($plan.PathsToCreate.Count) folders and import $($plan.Items) items (create only)")) { return [pscustomobject]@{ Plan = $plan; Result = $null; Job = $null; Error = $null } }
-    $job = [MailboxTransfer.ImportJob]::Start($s.Api, $Store, $o)
+    $job = [MailboxTransfer.ImportJob]::Start($api, $Store, $o)
     $null = Wait-MbtTransferJob -Job $job -IntervalSeconds $IntervalSeconds
     $r = $job.Result
     if ($job.Error) { Write-MbtItem FAIL "import stopped: $($job.Error.Message)" }
@@ -2891,17 +2996,25 @@ function Import-MbtPst {
         [int]$IntervalSeconds = 5
     )
     Initialize-MbtEngine
-    $s = Get-MbtSession
-    $upn = Get-MbtSessionUser $s
-    # the ids of the configuration only for the user of the configuration (never in app-only for another mailbox); for anyone else they are discovered
-    $configured = if ($s.Configuration) { Get-MbtConfiguredMailboxId -Configuration $s.Configuration -UserPrincipalName $upn } else { $null }
-    if (-not $PrimaryMailboxId -and $configured -and $configured.Primary) { $PrimaryMailboxId = $configured.Primary }
-    if (-not $ArchiveMailboxId -and $configured -and $configured.Archive) { $ArchiveMailboxId = $configured.Archive }
-    $tenant = $s.TenantId
-    if (-not $tenant -and $MailboxId -match '@(?<t>[0-9a-fA-F-]{36})$') { $tenant = $Matches.t }
-    if (-not $tenant) { $tenant = 'unknown' }
-    if (-not $upn) { $upn = 'unknown' }
-    $targetId = Resolve-MbtMailboxId -Mailbox $Mailbox -TenantId $tenant -UserPrincipalName $upn -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $MailboxId -LocationsFile $LocationsFile
+    if (Test-MbtExchangeMailboxId $MailboxId) {
+        # a mailbox of an Exchange Server: its id is its address, nothing to discover
+        $s = $script:Session
+        $targetId = $MailboxId
+    }
+    else {
+        $s = Get-MbtSession
+        $upn = Get-MbtSessionUser $s
+        # the ids of the configuration only for the user of the configuration (never in app-only for another mailbox); for anyone else they are discovered
+        $configured = if ($s.Configuration) { Get-MbtConfiguredMailboxId -Configuration $s.Configuration -UserPrincipalName $upn } else { $null }
+        if (-not $PrimaryMailboxId -and $configured -and $configured.Primary) { $PrimaryMailboxId = $configured.Primary }
+        if (-not $ArchiveMailboxId -and $configured -and $configured.Archive) { $ArchiveMailboxId = $configured.Archive }
+        $tenant = $s.TenantId
+        if (-not $tenant -and $MailboxId -match '@(?<t>[0-9a-fA-F-]{36})$') { $tenant = $Matches.t }
+        if (-not $tenant) { $tenant = 'unknown' }
+        if (-not $upn) { $upn = 'unknown' }
+        $targetId = Resolve-MbtMailboxId -Mailbox $Mailbox -TenantId $tenant -UserPrincipalName $upn -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $MailboxId -LocationsFile $LocationsFile
+    }
+    $api = Get-MbtMailboxApi -MailboxId $targetId
     if (-not $TargetFolder -and -not $MergeWellKnown) { throw '-TargetFolder is required: the folder below which the folders of the PST are created (for instance Imported/2019), or -MergeWellKnown.' }
     $o = [MailboxTransfer.PstImportOptions]::new()
     foreach ($p in $Path) { $o.PstPaths.Add($p) }
@@ -2920,7 +3033,7 @@ function Import-MbtPst {
         }
         $o.FolderMap = $map
     }
-    $root = if ($s.Configuration -and $s.Configuration.Output.Root) { $s.Configuration.Output.Root } else { '.\out' }
+    $root = if ($s -and $s.Configuration -and $s.Configuration.Output.Root) { $s.Configuration.Output.Root } else { '.\out' }
     if (-not $JournalPath) { $JournalPath = Join-Path (Join-Path $root 'transfer') 'pstimport.db' }
     if (-not [IO.Path]::IsPathRooted($JournalPath)) { $JournalPath = Join-Path (Get-Location).Path $JournalPath }
     if (-not $WorkPath) { $o.WorkPath = Join-Path (Split-Path $JournalPath -Parent) 'pstimport-work' }
@@ -2931,7 +3044,7 @@ function Import-MbtPst {
             if ($e.BytesTotal -gt 0) { Write-Progress -Activity 'Import-MbtPst' -Status ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}: {1:N0} / {2:N0} bytes', $e.Phase, $e.BytesDone, $e.BytesTotal)) -PercentComplete ([math]::Min(100, [int](100 * $e.BytesDone / $e.BytesTotal))) -Id 7 }
             elseif ($e.Items -gt 0) { Write-Progress -Activity 'Import-MbtPst' -Status ("{0}: {1} items {2}" -f $e.Phase, $e.Items, $e.CurrentFolder) -Id 7 }
         })
-    $plan = [MailboxTransfer.PstImportPlanner]::Build($o, $s.Api.GetFolderTree($targetId), $sink, [Threading.CancellationToken]::None)
+    $plan = [MailboxTransfer.PstImportPlanner]::Build($o, $api.GetFolderTree($targetId), $sink, [Threading.CancellationToken]::None)
     Write-Progress -Activity 'Import-MbtPst' -Completed -Id 7
     Show-MbtPstImportPlan -Plan $plan
     if ($NoAutoReconcile) { Write-MbtItem INFO 'automatic reconciliation is off (-NoAutoReconcile): an item that ends Unknown stays Unknown' }
@@ -2943,7 +3056,7 @@ function Import-MbtPst {
     if ($blocked) { throw 'A PST file is damaged (see above): nothing was imported. Use -Repair to import from a repaired copy.' }
     $journal = [MailboxTransfer.PstImportJournal]::new($JournalPath)
     try {
-        $job = [MailboxTransfer.PstImportJob]::Start($s.Api, $journal, $o, $o.WorkPath, $null)
+        $job = [MailboxTransfer.PstImportJob]::Start($api, $journal, $o, $o.WorkPath, $null)
         $null = Wait-MbtTransferJob -Job $job -IntervalSeconds $IntervalSeconds
         $r = $job.Result
         if ($job.Error) { Write-MbtItem FAIL "import stopped: $($job.Error.Message)" }
@@ -2988,7 +3101,7 @@ function Export-MbtPstImportReport {
     $rows = foreach ($i in @($Result.NotImported)) {
         [pscustomobject][ordered]@{ State = [string]$i.State; Folder = [string]$i.Folder; Subject = [string]$i.Subject; Class = [string]$i.MessageClass; SizeBytes = [long]$i.Size; Attempts = [int]$i.Attempts; Reason = [string]$i.Reason; PstFile = [string]$i.Pst; Node = [long]$i.Nid }
     }
-    @($rows) | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding utf8BOM
+    @($rows) | Export-Csv -LiteralPath $Path -Encoding utf8BOM
     return $Path
 }
 
@@ -3010,10 +3123,7 @@ function Get-MbtImportUnknown {
         if (-not $unknown) { continue }
         $known = $null
         $listings = @{}
-        if ($Check) {
-            $s = Get-MbtSession
-            $known = $Store.GetDoneTargetItemIds($null)
-        }
+        if ($Check) { $known = $Store.GetDoneTargetItemIds($null) }
         foreach ($u in $unknown) {
             $source = $Store.GetItem($u.ItemKey)
             $row = [ordered]@{
@@ -3022,7 +3132,7 @@ function Get-MbtImportUnknown {
             }
             if ($Check) {
                 $k = "$($u.TargetMailbox)|$($u.TargetFolder)"
-                if (-not $listings.ContainsKey($k)) { $listings[$k] = @($s.Api.EnumerateItems($u.TargetMailbox, $u.TargetFolder, 0)) }
+                if (-not $listings.ContainsKey($k)) { $listings[$k] = @((Get-MbtMailboxApi -MailboxId $u.TargetMailbox).EnumerateItems($u.TargetMailbox, $u.TargetFolder, 0)) }
                 $notBefore = [MailboxTransfer.ImportReconciler]::NotBefore($null, $u.UpdatedUtc)
                 $row.Candidates = @([MailboxTransfer.ImportReconciler]::Candidates($source.Size, [MailboxTransfer.ItemInfo[]]@($listings[$k]), $known, $notBefore))
             }
@@ -3616,7 +3726,7 @@ function Get-MbtPstPreview {
 Export-ModuleMember -Function @(
     'Write-MbtStep', 'Write-MbtItem', 'Write-MbtDetail', 'Write-MbtBanner', 'Write-MbtSummary', 'Write-MbtLog', 'Start-MbtLog', 'Stop-MbtLog', 'Get-MbtLogPath', 'Format-MbtBytes', 'Format-MbtNumber', 'Format-MbtDuration', 'Format-MbtRate',
     'Import-MbtConfiguration', 'Initialize-MbtEngine', 'Initialize-MbtAuthEngine', 'Find-MbtMsal', 'Get-MbtWindowsSignIn', 'Get-MbtWorkFolderStatus',
-    'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath',
+    'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath',
     'Test-MbtMailboxId', 'ConvertTo-MbtMailboxId', 'Get-MbtPrimaryMailboxId', 'Test-MbtMailboxAddress', 'Resolve-MbtMailboxAddress', 'Get-MbtAccessHint', 'Get-MbtMailboxLocation', 'Read-MbtMailboxLocationFile', 'Get-MbtGraphException', 'Get-MbtMailboxTree', 'Resolve-MbtFolder', 'Get-MbtFolderItems', 'New-MbtFolderPath',
     'Export-MbtItems', 'Open-MbtExportStore', 'Save-MbtFolderTree', 'Save-MbtItemList', 'Export-MbtItemsToStore', 'Get-MbtStoreItems', 'Import-MbtStoreItem',
     'Read-MbtFxStream', 'Show-MbtFxReport', 'Import-MbtItem'
@@ -3636,10 +3746,10 @@ Export-ModuleMember -Function @(
 )
 
 # SIG # Begin signature block
-# MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBDaacJLpXpIRdW
-# pkdF84eP8vGB3AXOUqv8lJTNBQAWH6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA37+CodMGHeXOH
+# m208cA0xppEc6RRxDickveedSj0UH6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -3711,133 +3821,133 @@ Export-ModuleMember -Function @(
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIYETCCGA0CAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCCHmpXE68w
-# RzsLnz5jcSa/1cV5sz3jxbxM2DWp0as8ajANBgkqhkiG9w0BAQEFAASCAgAsw8nt
-# 5ZWQPq6IqyUdnsCsYCl0ECRMI5iiaUkCk0xnMYt4+ojULWwKOJZSK3MnQKYFF0IX
-# D4v1JyPtdXWmIOJics1udd7fRNrnbr/HsB6tVO/FEV/2oFUlzoYxx5D4+WBZ2R4C
-# 1gw1D7XbzeWh3iKTRvJBSQwfe1XQuJ0bTiqp76Q6waoIqIPoO9w2IFRjxD118kD6
-# 04M50m1dT1Z98D/jEhm7kY0N+JPQNi9ScKSI2pXYagw07tTxAxrD4D1UAQPGwGf2
-# ANTy2B0k0/xiCeOa8LoLgOQROhJmUoxYsJs7GANf0UPplZZuWEQ8Z5SAVXluPjga
-# kRwHHZ6ZW1LHXp5fHPQzO7JGGToOLJ4ERCKNROTsSZozlwFaGonLoIoEvXez5pOY
-# M6KUD+nd8kVYlEhMs9jmYTuiUMSG5+VHRnyW4B0hBZLDKAY+Y9FUKr0r8G+QTarg
-# 2VHnfH389LH7lsYlCBIaqEIc8uYoffZYNn5RUoArYPvdXHt7dfiE6J/XukK/ywdz
-# y6MZ8S8CLrB6suuz+nmrOa574ZUMwx2VjPdnbERhVCn+bua96MOieoW2Ht9iHWOo
-# 8/LlG6vSZxg/rM78A8s9FklNZF7mPco2lQujZKtkJC7gidevcOfzRJuVg2BcupjF
-# xYVrVpSeLb0V9542SBoOTYYDvqrrSa0UUZiO0KGCFM4wghTKBgorBgEEAYI3AwMB
-# MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
-# BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIHprJTSnqyWdqytDEL7pUIpq0EI/poxXLBfow6GxTkVuAghE1XN1rVfV
-# xRgPMjAyNjExMjcwNTI2NTlaMAMCAQECEGUDk1Tay3E0f46fcjJK/tygghGnMIIE
-# 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
-# CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
-# BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
-# c3N1aW5nIFJTQSBDQSAyMB4XDTI2MDYxMjE3MjI0NloXDTM2MDYwOTE3MjI0NVow
-# bjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
-# MREwDwYDVQQKDAhTU0wgQ29ycDEqMCgGA1UEAwwhU1NMLmNvbSBUaW1lc3RhbXBp
-# bmcgVW5pdCAyMDI2IEUxMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6CWLuGYT
-# LkiSOPMLNskOBthXsIhRSA46feOQwvSLcDaNh6vxUzBKEx1KdFBRFs7OHrnH/K0V
-# A6MbDQIFpUg0PaOCAVIwggFOMB8GA1UdIwQYMBaAFHCaZcFDgKP86bFkiW7xMJwJ
-# Icl8ME0GCCsGAQUFBwEBBEEwPzA9BggrBgEFBQcwAoYxaHR0cDovL2NlcnQuc3Ns
-# LmNvbS9TU0wuY29tLXRpbWVTdGFtcGluZy1JLVIyLmNlcjBRBgNVHSAESjBIMDwG
-# DCsGAQQBgqkwAQMGATAsMCoGCCsGAQUFBwIBFh5odHRwczovL3d3dy5zc2wuY29t
-# L3JlcG9zaXRvcnkwCAYGZ4EMAQQCMBYGA1UdJQEB/wQMMAoGCCsGAQUFBwMIMEIG
-# A1UdHwQ7MDkwN6A1oDOGMWh0dHA6Ly9jcmxzLnNzbC5jb20vU1NMLmNvbS10aW1l
-# U3RhbXBpbmctSS1SMi5jcmwwHQYDVR0OBBYEFCesA1a6KGq6FzuDPUB/eagk7MM8
-# MA4GA1UdDwEB/wQEAwIHgDANBgkqhkiG9w0BAQsFAAOCAgEAT3ZuzvwDnsIZTXBn
-# +hjmuBXgzB12fbYxT9uYe6ZvhvpbZWKcyDQgacETkPw8k6yeqnYCYyFZ063lMPEq
-# AhAD2nMG614Zh7PtHW9DWqfsgivxbPYBeN+t7UxgkYT3expbWMdPEqBtWVyHOvLc
-# KvMxgJWfJjANwVkwVDfky/j7cf28+iimN8PKc7S/u8/LenRRnV2W2YfncRnkz9Cf
-# s5nRDzaZguiHrrp2GxwgnNQSH4GBjHOl3PzLsnVbGoZKi4ZEjgXups4mGGOK7+GB
-# 2HAlQn+OS944cHqlkH0gElt2WezoCNRpELph9qaxuBnjSEqXWWfgE6yGBwO0uxKN
-# qpWVTHmAwr6SvBPofxubXIuEn9ivR4CLOuAxUSrJ41ZBg/qqG0oJjF6GkRKbxq7c
-# yWSkEZYJhmKCg2Hg5fXHagOxiwbmn5JPZ1vhWCrbk3v/dTx2gvTK5+erC5H9/rTc
-# ljUI776yd2rfhjfkpvyAsbtXs4D7nrnw8i9wor5+fdtRSJBVxqzLmykFftoL0Up2
-# Q++tyKCUdribdcnrB4HKS3s+t3AjdcbA06DCL8GifQi9fL0yRBRNlA4o6BP+Sr75
-# 5MaCNjURYZDvDyxJHBBT7cqjZIwsiR8s+6860noFbBBtdge2Iw7CPC/1Q31I27hV
-# olS7B0yao3v8X2MtWy3msZlXTcEwggXdMIIDxaADAgECAgh7LJvTFoAymTANBgkq
-# hkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNV
-# BAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8GA1UEAwwo
-# U1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAeFw0xNjAy
-# MTIxNzM5MzlaFw00MTAyMTIxNzM5MzlaMHwxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
-# DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjEYMBYGA1UECgwPU1NMIENvcnBvcmF0
-# aW9uMTEwLwYDVQQDDChTU0wuY29tIFJvb3QgQ2VydGlmaWNhdGlvbiBBdXRob3Jp
-# dHkgUlNBMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA+Q/doyt9y9Aq
-# /uxnhabnLhu6d+Hj9a+k7PpKXZHEV0drGHdrdvL9k+Q9D8IWngtmw1aUnheDhc5W
-# 7/IW/QBi9SIJVOhlF05BueBPRpeqG8i4bmJeabFf2yoCfvxsyvNB2O3Q6Pw/YUjt
-# sAMUHRAOSxngu07shmX/NvNeZwILnYZVYf16OO3+4hkAt2+hUGJ1dDyg+sglkrRu
-# eiLH+B6h47LdkTGrKx0E/6VKBDfphaQzK/3i1lU0fBmkSmjHsqjTt8qhk4jrwZe8
-# jPkd2SKEJHTHBD1qqSmTzOu4W+H+XyWqNFjIwSNUnRuYEcM4nH49hmylD0CGfAL0
-# XAJPKMuucZ8POsgz/hElNer8usVgPdl8GNWyqdN1eANyIso6wx/vLOUuqfqeLLZR
-# Rv2vA9bqYGjqhRY2a4XpHsCz3cQk3IAqgUFtlD7I4MmBQQCeXr9/xQiYohgsQkCz
-# +W84J0tOgPQ9gUfgiHzqHM61dVxRLhwrfxpyKOcAtdF0xtfkn60Hk7ZTNTX8N+TD
-# 9l0WviFz3pIK+KBjaryWkmo++LxlVZve9Q2JJgT8JRqmJWnLwm3KfOJZX5es6+8u
-# yLzXG1k8K8zyGciTaydjGc/86Sb4ynGbf5P+NGeETpnr/LN4CTNwumamdu0bc+sa
-# pQ3EIhMglFYKTixsTrH9z5wJuqIz7YcCAwEAAaNjMGEwHQYDVR0OBBYEFN0ECQei
-# 9Xp9UlMSkpXuOIAlDaZZMA8GA1UdEwEB/wQFMAMBAf8wHwYDVR0jBBgwFoAU3QQJ
-# B6L1en1SUxKSle44gCUNplkwDgYDVR0PAQH/BAQDAgGGMA0GCSqGSIb3DQEBCwUA
-# A4ICAQAgGBGUKfsmnRweHnBh8ZVyk3EkrWiTWI4yrxuzcAP8JSt0hZA9eGr0uYul
-# lzu1GJG7Hqf5QFuR+VWZrx4R0Fwdp2bjsZQHDDI5puobsHnYHZxwROOK3cT5lR+K
-# OEM/AYWlR6c9RrK85SJo93uc2Cw+CiHILTOsv8WBmTF0wXVxxb6x8CNF9J1r/Blj
-# naO8BMYYCyW7U4kPs4BQ3kXuRH+rlHhkmNP2KN2H2HBldPsOuRPrpw9hqTKWzN67
-# 7WNMGLupQPegVG4giHF1GOp6tDRy4CMnd1y2kOqGJUCr7zMPy5+CvqIg+/a1LRrm
-# woWxdA/7yGUCpFIBR91JIsG/2OtrrH7e7GMzFbcjCI/GD41BWt2OxbmP5UU/eNu6
-# 0htAsf5xTT/ggaK6XrTsFeCT3QgffuFVmQsh3pOeCvvmo0m9NjD+53eyoHWXtS2B
-# iBdlIPfakACfyVLMMso1fPU9D9gr1/UmbMkGNJYW6nBZGjJ5eQu2iH8PUkg9v2zY
-# okQu0U63cljTiROV/kSr+NeLG26cvCygW9VqAK9fN+HV+hALmJyG5yaPzvDsbopX
-# C4DjTrLAoGNhkLpVaDd0araS25+hhiK2ZScO7LafQmDkZ8K12kELxNOLYRu8+h+R
-# K9dEB166KazZxenvU0ha64DxKFghzbAGVfsnP1OQcKkEHlcnuTCCBsswggSzoAMC
-# AQICEFKdu8K4iYf1g4DgsOuiBjYwDQYJKoZIhvcNAQELBQAwfDELMAkGA1UEBhMC
-# VVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMRgwFgYDVQQKDA9T
-# U0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5jb20gUm9vdCBDZXJ0aWZpY2F0
-# aW9uIEF1dGhvcml0eSBSU0EwHhcNMjYwNjEyMTY0MjE1WhcNNDEwMjEyMTczOTM5
-# WjByMQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0
-# b24xETAPBgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFt
-# cGluZyBJc3N1aW5nIFJTQSBDQSAyMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIIC
-# CgKCAgEAny+r5nNNkLwxRps2B3laUGNU9y7vWiJ5013yf0iXz65bQdwa9bjj8l/S
-# keXqHGqfSh2Foae+80E8mDEf93oIwjsy2CX2cXmKxqtF8HJGYB4f6yRhKED50wkb
-# OysL02IXf+/EZna44jffhhVz4OU/k52xQ/PnIg/uFhc2Wk+Sc/CHqAr+lYVkPz7L
-# y5RqB9f1RKGr9JC37W1LgVdHC50dNIdsa3QXPhltYZubR3npE4Bbfi0joUW5n5O0
-# ayweN45R/YVLxA0YGlp1OHVfVnsqXq8bhnw1Lc4kjJ6XOgXlOlw/a8ze57TvbduZ
-# l3ehewTmvO0Aky/nqOWDS9IPPxdxdG6vprBbSuHlxNANBAbHTiFgkfZmf0dZYlT/
-# AnZIoFxAq0HILPolf4OgWgET76SiWSlm2XYRIXwVjpeqG0plvXwRIQBzSiEJj7Qe
-# QFnCvHx4gQMINvN3+yG/1rxhEbajGve0tTP3lX4PPOHVAE0QJp4ZzPI1YYJkhVRr
-# iVVxVRU4Fsg4BPwP6I+YLmHb1tZ4RLwOFNLh/gJYDgPlChCoxOogFxXgwPZZrDyE
-# RYB0aeOexW0OKacN4RRu9cqF2KKu/Ab5AL7eYDLVGUPrEEyYbIMApVKqpebc0/jD
-# QniC+3rkauRAjgVc8m1ip/CQgG1Dw4Z9ulVRAY9VR6Za26LsTbUCAwEAAaOCAVEw
-# ggFNMBIGA1UdEwEB/wQIMAYBAf8CAQAwHwYDVR0jBBgwFoAU3QQJB6L1en1SUxKS
-# le44gCUNplkwTQYIKwYBBQUHAQEEQTA/MD0GCCsGAQUFBzAChjFodHRwOi8vY2Vy
-# dC5zc2wuY29tL1NTTGNvbS1Sb290Q0EtUlNBLTQwOTYtUjEuY2VyMD8GA1UdIAQ4
-# MDYwNAYEVR0gADAsMCoGCCsGAQUFBwIBFh5odHRwczovL3d3dy5zc2wuY29tL3Jl
-# cG9zaXRvcnkwEwYDVR0lBAwwCgYIKwYBBQUHAwgwQgYDVR0fBDswOTA3oDWgM4Yx
-# aHR0cDovL2NybHMuc3NsLmNvbS9TU0xjb20tUm9vdENBLVJTQS00MDk2LVIxLmNy
-# bDAdBgNVHQ4EFgQUcJplwUOAo/zpsWSJbvEwnAkhyXwwDgYDVR0PAQH/BAQDAgGG
-# MA0GCSqGSIb3DQEBCwUAA4ICAQBlFFvNMemA6iBiBYo56IKQjWhWuQaYKuo4qpf0
-# KJNERAt1gz+HsA2SL3xA/V+EA8SRPNP9SvX0is+5mDsppYvpKyYGqYP36YFW0mbF
-# 1F0ZtXxumCUUO/ZV5mBNKDf5Q4PY7Qb0eWAepUc0rNJr/Mvn5ZiXfJPxDb2xmcg8
-# aRD652/nr+Ork2UBP0E43iJdI4LF7Vs29R3SGRLYZOxM15DI4QebsKRl0KDlf4Om
-# YGCKc7umTxibkZtN1C1KWgnf9jadU/JwnySaYEBgx6/v+FVC6SGONziY7TcvI9MV
-# +qYxHUPlOm6AaQP2dS4bjWXnm86ldCbUkxtOACumSfT97077JNiVa7PZ1IBkd/2P
-# E1AC8gs7U+/Yk1BN9XRPIi15k/uA1xF9oeee5KGjyiGKkqIT7W8QkgUT5zeCinFK
-# kcKafZMcROSVYpXtmtQqGGR2g4uPYqJ0K1hms6gJXrHt/34p8M9PrV8oNWe0Zl1E
-# rDMtXndUg3qhJL4pA3ZUlo7w5lM5ml+A7ijr/3Gk2v4QRoDeE2ShmTXdHgtqo8L/
-# fT119mYcETycE2NYGRXsBl3N0rzDsHRr8P3TrprqhRrX04iS0P7eQ+lDxgS3yhGn
-# 3OzWGhDt9Gf2x1qe0/qdhFAVOkXxzMZz4Uat6xsAfzX0+/m8GEKW5Ojw/HY+kLvV
-# wzSPOzGCAlYwggJSAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
-# czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
-# JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
-# AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTEyNzA1MjY1OVowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIFyh
-# 2qVBeUQPbdHpd3uofHamSx1IGXNoFB/ajE3PrdniMIHIBgsqhkiG9w0BCRACLzGB
-# uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
-# dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
-# c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
-# YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEA766+lvfUGmLXjV3Qbfk7CncJrtR8aECafsazYJz7PSYCICSz
-# OynYzNOAyUHRt6bK0w4REC7QVtRGTxF9TllkINEP
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBptroiCTD5
+# 8MdRwGD6WhG7JJl4HWoYAD7EgdPFgtEhrjANBgkqhkiG9w0BAQEFAASCAgCBzzoO
+# HAUnRxiNJD9/k1ysiyMUT6DRVR3VhvEUefXNYOROVjU1vPDKvQuAjoMZ5D85Uwl5
+# tAzvvhvaf4VfPGZ/69hTSuneUoFXup+xiiAFOfOxVvQecShqyYbCwCFl+2K5JhVM
+# SDTD8Xv+bueBj/0kmoUefRfzzGL4hY9iJFdTYNi0zjM+QQW/yJtKVciNdZ7ZOzDc
+# 4ouBr3gd5ZJ/v4LhL0vV5WpE1vcYh/uUHKriwAWXFHBly/vrEz8UsG+KhaEM79ub
+# l+/A+1vdMZWX9x5FYLhmEMMwfcVOPGwD2z1sfX5T9foTcc+jGDXfVtTHit14gVV3
+# Am7zsf6hb9OeeDGs6r7oidFUrWar+lshPG9DXV5dBaAg/74PZhu8wjCr0cnu6s2Z
+# nnlYjm4u3R2NiqdaiEzpnmdX27l2WPcmLNKOWoki6YTRJrBjjTIo2ahsCOnS9u+Y
+# 0ODP1EBll94ilUauKgoBC307fCv/hABt8JeLTqTCiVmdeKGonynMnjs2Hr6WXQCB
+# /ROd+whPIqsxyV6GiaLoL5XSv3G/wSf6rA4y2INkqoAZ6SqtrvsupV2zCVjQyaYY
+# aG0ErfqaAcrnSyxgOcy++DFqPZWfobwZROzzvMncn4VdnwZzMZJoJ6zZu9cuxSD0
+# TTSAV0mCQ7dx0iX/cRVkFsXpOCpIuqSViS4b+KGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
+# AgEFAAQgPn6W5K5H6SubFmTws2Pv5jG2GQgaV2v0PhCtlnONp9oCCFLeHGKCuDHr
+# GA8yMDI2MTIwOTEyMzQxN1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
+# DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
+# BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
+# MjYwNjEyMTcyMjQ2WhcNMzYwNjA5MTcyMjQ1WjBuMQswCQYDVQQGEwJVUzEOMAwG
+# A1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAPBgNVBAoMCFNTTCBDb3Jw
+# MSowKAYDVQQDDCFTU0wuY29tIFRpbWVzdGFtcGluZyBVbml0IDIwMjYgRTEwWTAT
+# BgcqhkjOPQIBBggqhkjOPQMBBwNCAAToJYu4ZhMuSJI48ws2yQ4G2FewiFFIDjp9
+# 45DC9ItwNo2Hq/FTMEoTHUp0UFEWzs4eucf8rRUDoxsNAgWlSDQ9o4IBUjCCAU4w
+# HwYDVR0jBBgwFoAUcJplwUOAo/zpsWSJbvEwnAkhyXwwTQYIKwYBBQUHAQEEQTA/
+# MD0GCCsGAQUFBzAChjFodHRwOi8vY2VydC5zc2wuY29tL1NTTC5jb20tdGltZVN0
+# YW1waW5nLUktUjIuY2VyMFEGA1UdIARKMEgwPAYMKwYBBAGCqTABAwYBMCwwKgYI
+# KwYBBQUHAgEWHmh0dHBzOi8vd3d3LnNzbC5jb20vcmVwb3NpdG9yeTAIBgZngQwB
+# BAIwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwgwQgYDVR0fBDswOTA3oDWgM4YxaHR0
+# cDovL2NybHMuc3NsLmNvbS9TU0wuY29tLXRpbWVTdGFtcGluZy1JLVIyLmNybDAd
+# BgNVHQ4EFgQUJ6wDVrooaroXO4M9QH95qCTswzwwDgYDVR0PAQH/BAQDAgeAMA0G
+# CSqGSIb3DQEBCwUAA4ICAQBPdm7O/AOewhlNcGf6GOa4FeDMHXZ9tjFP25h7pm+G
+# +ltlYpzINCBpwROQ/DyTrJ6qdgJjIVnTreUw8SoCEAPacwbrXhmHs+0db0Nap+yC
+# K/Fs9gF4363tTGCRhPd7GltYx08SoG1ZXIc68twq8zGAlZ8mMA3BWTBUN+TL+Ptx
+# /bz6KKY3w8pztL+7z8t6dFGdXZbZh+dxGeTP0J+zmdEPNpmC6IeuunYbHCCc1BIf
+# gYGMc6Xc/MuydVsahkqLhkSOBe6mziYYY4rv4YHYcCVCf45L3jhweqWQfSASW3ZZ
+# 7OgI1GkQumH2prG4GeNISpdZZ+ATrIYHA7S7Eo2qlZVMeYDCvpK8E+h/G5tci4Sf
+# 2K9HgIs64DFRKsnjVkGD+qobSgmMXoaREpvGrtzJZKQRlgmGYoKDYeDl9cdqA7GL
+# Buafkk9nW+FYKtuTe/91PHaC9Mrn56sLkf3+tNyWNQjvvrJ3at+GN+Sm/ICxu1ez
+# gPueufDyL3Civn5921FIkFXGrMubKQV+2gvRSnZD763IoJR2uJt1yesHgcpLez63
+# cCN1xsDToMIvwaJ9CL18vTJEFE2UDijoE/5KvvnkxoI2NRFhkO8PLEkcEFPtyqNk
+# jCyJHyz7rzrSegVsEG12B7YjDsI8L/VDfUjbuFWiVLsHTJqje/xfYy1bLeaxmVdN
+# wTCCBd0wggPFoAMCAQICCHssm9MWgDKZMA0GCSqGSIb3DQEBCwUAMHwxCzAJBgNV
+# BAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjEYMBYGA1UE
+# CgwPU1NMIENvcnBvcmF0aW9uMTEwLwYDVQQDDChTU0wuY29tIFJvb3QgQ2VydGlm
+# aWNhdGlvbiBBdXRob3JpdHkgUlNBMB4XDTE2MDIxMjE3MzkzOVoXDTQxMDIxMjE3
+# MzkzOVowfDELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdI
+# b3VzdG9uMRgwFgYDVQQKDA9TU0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5j
+# b20gUm9vdCBDZXJ0aWZpY2F0aW9uIEF1dGhvcml0eSBSU0EwggIiMA0GCSqGSIb3
+# DQEBAQUAA4ICDwAwggIKAoICAQD5D92jK33L0Cr+7GeFpucuG7p34eP1r6Ts+kpd
+# kcRXR2sYd2t28v2T5D0PwhaeC2bDVpSeF4OFzlbv8hb9AGL1IglU6GUXTkG54E9G
+# l6obyLhuYl5psV/bKgJ+/GzK80HY7dDo/D9hSO2wAxQdEA5LGeC7TuyGZf82815n
+# AgudhlVh/Xo47f7iGQC3b6FQYnV0PKD6yCWStG56Isf4HqHjst2RMasrHQT/pUoE
+# N+mFpDMr/eLWVTR8GaRKaMeyqNO3yqGTiOvBl7yM+R3ZIoQkdMcEPWqpKZPM67hb
+# 4f5fJao0WMjBI1SdG5gRwzicfj2GbKUPQIZ8AvRcAk8oy65xnw86yDP+ESU16vy6
+# xWA92XwY1bKp03V4A3IiyjrDH+8s5S6p+p4stlFG/a8D1upgaOqFFjZrhekewLPd
+# xCTcgCqBQW2UPsjgyYFBAJ5ev3/FCJiiGCxCQLP5bzgnS06A9D2BR+CIfOoczrV1
+# XFEuHCt/GnIo5wC10XTG1+SfrQeTtlM1Nfw35MP2XRa+IXPekgr4oGNqvJaSaj74
+# vGVVm971DYkmBPwlGqYlacvCbcp84llfl6zr7y7IvNcbWTwrzPIZyJNrJ2MZz/zp
+# JvjKcZt/k/40Z4ROmev8s3gJM3C6ZqZ27Rtz6xqlDcQiEyCUVgpOLGxOsf3PnAm6
+# ojPthwIDAQABo2MwYTAdBgNVHQ4EFgQU3QQJB6L1en1SUxKSle44gCUNplkwDwYD
+# VR0TAQH/BAUwAwEB/zAfBgNVHSMEGDAWgBTdBAkHovV6fVJTEpKV7jiAJQ2mWTAO
+# BgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggIBACAYEZQp+yadHB4ecGHx
+# lXKTcSStaJNYjjKvG7NwA/wlK3SFkD14avS5i6WXO7UYkbsep/lAW5H5VZmvHhHQ
+# XB2nZuOxlAcMMjmm6huwedgdnHBE44rdxPmVH4o4Qz8BhaVHpz1GsrzlImj3e5zY
+# LD4KIcgtM6y/xYGZMXTBdXHFvrHwI0X0nWv8GWOdo7wExhgLJbtTiQ+zgFDeRe5E
+# f6uUeGSY0/Yo3YfYcGV0+w65E+unD2GpMpbM3rvtY0wYu6lA96BUbiCIcXUY6nq0
+# NHLgIyd3XLaQ6oYlQKvvMw/Ln4K+oiD79rUtGubChbF0D/vIZQKkUgFH3Ukiwb/Y
+# 62usft7sYzMVtyMIj8YPjUFa3Y7FuY/lRT9427rSG0Cx/nFNP+CBorpetOwV4JPd
+# CB9+4VWZCyHek54K++ajSb02MP7nd7KgdZe1LYGIF2Ug99qQAJ/JUswyyjV89T0P
+# 2CvX9SZsyQY0lhbqcFkaMnl5C7aIfw9SSD2/bNiiRC7RTrdyWNOJE5X+RKv414sb
+# bpy8LKBb1WoAr1834dX6EAuYnIbnJo/O8OxuilcLgONOssCgY2GQulVoN3RqtpLb
+# n6GGIrZlJw7stp9CYORnwrXaQQvE04thG7z6H5Er10QHXroprNnF6e9TSFrrgPEo
+# WCHNsAZV+yc/U5BwqQQeVye5MIIGyzCCBLOgAwIBAgIQUp27wriJh/WDgOCw66IG
+# NjANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
+# EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
+# A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
+# Fw0yNjA2MTIxNjQyMTVaFw00MTAyMTIxNzM5MzlaMHIxCzAJBgNVBAYTAlVTMQ4w
+# DAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENv
+# cnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENB
+# IDIwggIiMA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQCfL6vmc02QvDFGmzYH
+# eVpQY1T3Lu9aInnTXfJ/SJfPrltB3Br1uOPyX9KR5eocap9KHYWhp77zQTyYMR/3
+# egjCOzLYJfZxeYrGq0XwckZgHh/rJGEoQPnTCRs7KwvTYhd/78RmdrjiN9+GFXPg
+# 5T+TnbFD8+ciD+4WFzZaT5Jz8IeoCv6VhWQ/PsvLlGoH1/VEoav0kLftbUuBV0cL
+# nR00h2xrdBc+GW1hm5tHeekTgFt+LSOhRbmfk7RrLB43jlH9hUvEDRgaWnU4dV9W
+# eyperxuGfDUtziSMnpc6BeU6XD9rzN7ntO9t25mXd6F7BOa87QCTL+eo5YNL0g8/
+# F3F0bq+msFtK4eXE0A0EBsdOIWCR9mZ/R1liVP8CdkigXECrQcgs+iV/g6BaARPv
+# pKJZKWbZdhEhfBWOl6obSmW9fBEhAHNKIQmPtB5AWcK8fHiBAwg283f7Ib/WvGER
+# tqMa97S1M/eVfg884dUATRAmnhnM8jVhgmSFVGuJVXFVFTgWyDgE/A/oj5guYdvW
+# 1nhEvA4U0uH+AlgOA+UKEKjE6iAXFeDA9lmsPIRFgHRp457FbQ4ppw3hFG71yoXY
+# oq78BvkAvt5gMtUZQ+sQTJhsgwClUqql5tzT+MNCeIL7euRq5ECOBVzybWKn8JCA
+# bUPDhn26VVEBj1VHplrbouxNtQIDAQABo4IBUTCCAU0wEgYDVR0TAQH/BAgwBgEB
+# /wIBADAfBgNVHSMEGDAWgBTdBAkHovV6fVJTEpKV7jiAJQ2mWTBNBggrBgEFBQcB
+# AQRBMD8wPQYIKwYBBQUHMAKGMWh0dHA6Ly9jZXJ0LnNzbC5jb20vU1NMY29tLVJv
+# b3RDQS1SU0EtNDA5Ni1SMS5jZXIwPwYDVR0gBDgwNjA0BgRVHSAAMCwwKgYIKwYB
+# BQUHAgEWHmh0dHBzOi8vd3d3LnNzbC5jb20vcmVwb3NpdG9yeTATBgNVHSUEDDAK
+# BggrBgEFBQcDCDBCBgNVHR8EOzA5MDegNaAzhjFodHRwOi8vY3Jscy5zc2wuY29t
+# L1NTTGNvbS1Sb290Q0EtUlNBLTQwOTYtUjEuY3JsMB0GA1UdDgQWBBRwmmXBQ4Cj
+# /OmxZIlu8TCcCSHJfDAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggIB
+# AGUUW80x6YDqIGIFijnogpCNaFa5Bpgq6jiql/Qok0REC3WDP4ewDZIvfED9X4QD
+# xJE80/1K9fSKz7mYOymli+krJgapg/fpgVbSZsXUXRm1fG6YJRQ79lXmYE0oN/lD
+# g9jtBvR5YB6lRzSs0mv8y+flmJd8k/ENvbGZyDxpEPrnb+ev46uTZQE/QTjeIl0j
+# gsXtWzb1HdIZEthk7EzXkMjhB5uwpGXQoOV/g6ZgYIpzu6ZPGJuRm03ULUpaCd/2
+# Np1T8nCfJJpgQGDHr+/4VULpIY43OJjtNy8j0xX6pjEdQ+U6boBpA/Z1LhuNZeeb
+# zqV0JtSTG04AK6ZJ9P3vTvsk2JVrs9nUgGR3/Y8TUALyCztT79iTUE31dE8iLXmT
+# +4DXEX2h557koaPKIYqSohPtbxCSBRPnN4KKcUqRwpp9kxxE5JVile2a1CoYZHaD
+# i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
+# UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
+# vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
+# MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
+# bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
+# AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
+# DxcNMjYxMjA5MTIzNDE3WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgpVUO6zVsU8NGysSdwNN0iP2afmR9
+# bWzwu0b8xvdzfywwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
+# DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
+# Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCx8j0DFyLO
+# oIbWtTE2UcQQ+L96UY/JKDb/kibexup3vgIgVZIR4IUmA17V+SwAx1NF+jDWHJpW
+# B1ZwNy9Or4yaI1w=
 # SIG # End signature block

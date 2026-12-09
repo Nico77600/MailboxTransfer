@@ -93,6 +93,9 @@ function Build-MbtGuiImportFromPage {
     $g = $script:Gui; $s = $g.S
     $browser = Get-MbtGuiBrowser 'import'
     $left = New-GuiStack @((New-MbtGuiSourceCard -Use import))
+    # a first import: one folder first is the safest way to see the result before the whole file
+    $left.Children.Add((New-GuiMessage -Kind info -Icon info -Text '**First time?** Try one small folder first (**Only what I tick**): look at the result in the mailbox, then import the rest. Nothing is ever imported twice.')) | Out-Null
+    $left.Children.Add((New-MbtGuiTerms -Terms 'PST file', 'Export store', 'EML file')) | Out-Null
     if ($s.ImSrc -in 'pst', 'eml') {
         $what = if ($s.ImSrc -eq 'pst') { 'a PST' } else { 'a folder of EML files' }
         $left.Children.Add((New-GuiMessage -Kind info -Icon info -Text "**Everything imports the whole of $what.** Choose **Only what I tick** to import only the folders you tick: a ticked folder takes the folders below it. Single messages are not chosen here; the folders the tick leaves out are not created.")) | Out-Null
@@ -125,16 +128,89 @@ function Test-MbtGuiSourceHasDeletedItems {
     return $false
 }
 
+function Get-MbtGuiImportTarget {
+    <# The mailbox an import writes into, as shown everywhere: the address on the Exchange Server, the other mailbox opened by its address, or the signed-in one. #>
+    $s = $script:Gui.S
+    if ($s.ImDest -eq 'onprem') { return [string]$s.ExAddress }
+    if ($s.ImShared) { return [string]$s.ImShared }
+    return [string]$s.Mailbox
+}
+
+function Get-MbtGuiWindowsAccount {
+    <# The Windows account that signs in to an Exchange Server: the one running the console (the fake engine of the pictures sets a contoso one in WinAccount). #>
+    $s = $script:Gui.S
+    $set = [string](Get-MbtGuiProp $s 'WinAccount' '')
+    if ($set) { return $set }
+    return "$env:USERDOMAIN\$env:USERNAME"
+}
+
+function Test-MbtGuiExchangeTarget {
+    <# What is wrong with the Exchange Server and the address typed, in plain words; empty when both look right (the connection itself is checked on Verify). #>
+    $s = $script:Gui.S
+    $server = ([string]$s.ExServer).Trim()
+    if (-not $server) { return 'Type the name of the Exchange Server, for instance mail.contoso.com (the name used for Outlook on the web).' }
+    if ($server -match '^http://') { return 'The server must be reached over https: type its name only (mail.contoso.com), or an address that starts with https://.' }
+    if ($server -match '\s') { return 'The server name cannot contain a space.' }
+    $address = ([string]$s.ExAddress).Trim()
+    if (-not $address) { return 'Type the e-mail address of the mailbox to fill (its primary SMTP address).' }
+    if ($address -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return "'$address' is not an e-mail address." }
+    return ''
+}
+
+function New-MbtGuiImportDestinationCard {
+    <# The first question of the To page: is the mailbox in Microsoft 365 or on an Exchange Server of the organisation? #>
+    $s = $script:Gui.S
+    $cloud = New-GuiOption -Type Radio -Group imdest -Title 'In Microsoft 365 (Exchange Online)' -Hint 'The usual case: the mailbox is in the cloud. You sign in with a Microsoft 365 account.' -Checked ($s.ImDest -ne 'onprem') -Margin '0' -OnChange { if ($s.ImDest -ne 'cloud') { $s.ImDest = 'cloud'; $s.ExProblem = ''; Show-MbtGuiPage } }.GetNewClosure()
+    $onprem = New-GuiOption -Type Radio -Group imdest -Title 'On an Exchange Server of your organisation (on-premises)' -Hint 'Exchange 2016, 2019 or Subscription Edition, in your own servers. No Microsoft 365 sign-in: the Windows account running this console signs in to Exchange.' -Checked ($s.ImDest -eq 'onprem') -OnChange { if ($s.ImDest -ne 'onprem') { $s.ImDest = 'onprem'; Show-MbtGuiPage } }.GetNewClosure()
+    $what = New-GuiMore -Summary 'Not sure?' -Content @((New-GuiText 'Open the mailbox in Outlook on the web. If the address in the browser starts with outlook.office.com or outlook.cloud.microsoft, the mailbox is in Microsoft 365. If it is a name of your company (mail.contoso.com/owa), it is on an Exchange Server: that name is the server to type below. Ask your Exchange administrator when in doubt.' 'Hint'))
+    return (New-GuiCard -Title 'Where is the mailbox?' -Content @($cloud, $onprem, $what))
+}
+
+function New-MbtGuiExchangeServerCard {
+    <# The Exchange Server, the address of the mailbox and how the Windows account reaches it. Plain words: what each choice means and who sets it up. #>
+    $s = $script:Gui.S
+    $account = Get-MbtGuiWindowsAccount
+    $items = [Collections.Generic.List[object]]::new()
+    $items.Add((New-GuiText 'Exchange Server' 'Label'))
+    $items.Add((New-GuiTextBox -Text $s.ExServer -Automation 'Exchange Server' -OnChange { param($x, $e) $s.ExServer = $x.Text.Trim() }.GetNewClosure()))
+    $items.Add((New-GuiText 'The name used for Outlook on the web, for instance mail.contoso.com. The tool adds /EWS/Exchange.asmx (Exchange Web Services).' 'Hint'))
+    $items.Add((New-GuiText 'Mailbox to fill' 'Label'))
+    $items.Add((New-GuiTextBox -Text $s.ExAddress -Automation 'Mailbox address' -OnChange { param($x, $e) $s.ExAddress = $x.Text.Trim() }.GetNewClosure()))
+    $items.Add((New-GuiText 'Its e-mail address (primary SMTP address), for instance alex@contoso.com.' 'Hint'))
+    $items.Add((New-GuiText 'How the tool may open it' 'Label'))
+    $items.Add((New-GuiOption -Type Radio -Group exacc -Title 'Impersonation (recommended)' -Hint 'A service account given the ApplicationImpersonation role by an Exchange administrator, limited to the mailboxes to fill. One right for all of them; set up once (Setup guide, chapter 12).' -Checked ($s.ExAccess -ne 'FullAccess') -OnChange { $s.ExAccess = 'Impersonation' }.GetNewClosure()))
+    $items.Add((New-GuiOption -Type Radio -Group exacc -Title 'Full Access on this mailbox' -Hint 'The account was given Full Access on this mailbox (Add-MailboxPermission). Simple for one or two mailboxes. A right just given can take some time to apply.' -Checked ($s.ExAccess -eq 'FullAccess') -OnChange { $s.ExAccess = 'FullAccess' }.GetNewClosure()))
+    $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**Signs in as $account**, the Windows account running this console (Kerberos, else NTLM). To use another account, close the console and start it again as that account (Shift + right-click, Run as different user). No password is typed or kept here."))
+    if ($s.ExProblem) { $items.Add((New-GuiMessage -Kind warn -Icon warn -Text $s.ExProblem)) }
+    $items.Add((New-GuiText 'The connection and the right to open the mailbox are checked on the next page, before anything is written.' 'Hint'))
+    return (New-GuiCard -Title 'Exchange Server' -Info 'on-premises' -Content $items.ToArray())
+}
+
+function New-MbtGuiExchangeCheckRow {
+    <# The line of the Exchange Server on Verify: grey while the check runs, green once it signed in and opened the mailbox, red when it could not. #>
+    $s = $script:Gui.S
+    $who = Get-MbtGuiWindowsAccount
+    $how = if ($s.ExAccess -eq 'FullAccess') { 'Full Access' } else { 'impersonation' }
+    switch ($s.PlanState) {
+        'ok' { return (New-MbtGuiCheckRow -State ok -Text "Exchange Server $($s.ExServer)" -Detail "$who opens $($s.ExAddress) ($how)") }
+        'error' { return (New-MbtGuiCheckRow -State bad -Text "Exchange Server $($s.ExServer)" -Detail 'see the message above: the server, the address or the right of the account') }
+        default { return (New-MbtGuiCheckRow -State wait -Text "Exchange Server $($s.ExServer)" -Detail "the check signs in as $who and opens $($s.ExAddress)") }
+    }
+}
+
 function Build-MbtGuiImportToPage {
     $g = $script:Gui; $s = $g.S
-    $left = New-GuiStack @((New-MbtGuiSignInCard 'import'))
-    $right = if ($s.Signed) {
+    $onprem = $s.ImDest -eq 'onprem'
+    $left = if ($onprem) { New-GuiStack @((New-MbtGuiExchangeServerCard)) } else { New-GuiStack @((New-MbtGuiSignInCard 'import')) }
+    $right = if ($s.Signed -or $onprem) {
         $items = [Collections.Generic.List[object]]::new()
-        if ($s.AuthMode -eq 'app') { $items.Add((New-MbtGuiSharedMailboxSection -Use import)) }
+        if ($onprem) { $items.Add((New-GuiMessage -Kind info -Icon shield -Text '**Into a mailbox of the Exchange Server.** Its Primary mailbox, or its Archive (In-Place archive) when it has one.')) }
+        elseif ($s.AuthMode -eq 'app') { $items.Add((New-MbtGuiSharedMailboxSection -Use import)) }
         else { $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**Into your own mailbox, $($s.Mailbox).** A sign-in as you writes only into your mailbox: its Primary mailbox or its Archive. To write into another mailbox, sign in as the application (Setup).")) }
         $items.Add((New-GuiText 'Part of the mailbox' 'Label'))
         $locs = @($s.Locations | Where-Object { $_.Kind -in 'Primary', 'Archive' })
-        if ($s.ImShared) { $locs = @([pscustomobject]@{ Kind = 'Primary'; Label = "Primary mailbox of $($s.ImShared)"; Hint = 'The primary mailbox. Its archive is not reached by its address.' }) }
+        if ($onprem) { $locs = @([pscustomobject]@{ Kind = 'Primary'; Label = 'Primary mailbox'; Hint = 'The mailbox itself: what the user sees in Outlook.' }, [pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive of the mailbox. It must be enabled first (Enable-Mailbox -Archive).' }) }
+        elseif ($s.ImShared) { $locs = @([pscustomobject]@{ Kind = 'Primary'; Label = "Primary mailbox of $($s.ImShared)"; Hint = 'The primary mailbox. Its archive is not reached by its address.' }) }
         if (-not $locs.Count) { $locs = @([pscustomobject]@{ Kind = 'Primary'; Label = 'Primary mailbox'; Hint = '' }, [pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = '' }) }
         $over = $false
         foreach ($l in $locs) {
@@ -165,13 +241,22 @@ function Build-MbtGuiImportToPage {
         $mapBtn = New-GuiButton -Text 'Use a mapping file...' -Small -Icon open -OnClick { $f = Select-MbtGuiFile -Title 'Mapping file' -Filter 'Mapping (*.psd1;*.json)|*.psd1;*.json'; if ($f) { $s.Mapping = $f; Show-MbtGuiPage } }
         $mapLine = if ($s.Mapping) { New-GuiText "Mapping file: $($s.Mapping)" 'Small' } else { New-GuiText 'For renaming folders while importing (source path to target path). Optional.' 'Hint' }
         $items.Add((New-GuiMore -Summary 'More options' -Content @($mapBtn, $mapLine)))
-        New-GuiCard -Title 'Where to import' -Info $s.Mailbox -Content $items.ToArray()
+        New-GuiCard -Title 'Where to import' -Info (Get-MbtGuiImportTarget) -Content $items.ToArray()
     } else {
         $t = New-GuiText 'Sign in to choose the mailbox.' 'Muted'; $t.TextAlignment = 'Center'; $t.Margin = [Windows.Thickness]::new(10, 40, 10, 40)
         New-GuiCard -Title 'Where to import' -Content @($t)
     }
-    Set-MbtGuiActions -Footer $(if ($s.Signed) { 'Choose the mailbox and where in it the items go.' } else { 'Sign in first.' }) -Label 'Continue to Verify' -Enabled $s.Signed -OnClick { if ($s.TgtMode -eq 'new' -and (Test-MbtGuiFolderName $s.TgtName)) { Show-MbtGuiPage } else { Move-MbtGuiStep 1 } }
-    return (New-GuiStack @((New-GuiText 'Into which mailbox?' 'H2'), (New-GuiTwoColumns -Left $left -Right $right)))
+    $footer = if ($onprem) { 'Type the server and the mailbox, then choose where in it the items go.' } elseif ($s.Signed) { 'Choose the mailbox and where in it the items go.' } else { 'Sign in first.' }
+    Set-MbtGuiActions -Footer $footer -Label 'Continue to Verify' -Enabled ($s.Signed -or $onprem) -OnClick {
+        if ($s.ImDest -eq 'onprem') {
+            $s.ExProblem = Test-MbtGuiExchangeTarget
+            if ($s.ExProblem) { Show-MbtGuiPage; return }
+            $s.ExServer = ([string]$s.ExServer).Trim(); $s.ExAddress = ([string]$s.ExAddress).Trim()
+        }
+        if ($s.TgtMode -eq 'new' -and (Test-MbtGuiFolderName $s.TgtName)) { Show-MbtGuiPage } else { Move-MbtGuiStep 1 }
+    }
+    $left.Children.Add((New-MbtGuiTerms -Terms $(if ($onprem) { @('Exchange Server', 'Primary mailbox', 'Archive', 'Impersonation', 'Full Access') } else { @('Exchange Online', 'Primary mailbox', 'Archive', 'Sign-in as you', 'Application sign-in') }))) | Out-Null
+    return (New-GuiStack @((New-GuiText 'Into which mailbox?' 'H2'), (New-MbtGuiImportDestinationCard), (New-GuiTwoColumns -Left $left -Right $right)))
 }
 
 function New-MbtGuiImportConfirmCard {
@@ -179,8 +264,8 @@ function New-MbtGuiImportConfirmCard {
     param([long]$Items, [long]$Bytes, [string]$ItemsQuantity, [bool]$SizeUnknown)
     $g = $script:Gui; $s = $g.S
     $mid = [char]0x00B7
-    $mailbox = if ($s.ImShared) { $s.ImShared } else { $s.Mailbox }
-    $where = if ($s.TgtLoc -eq 'Archive' -and -not $s.ImShared) { 'Archive' } else { 'Primary' }
+    $mailbox = Get-MbtGuiImportTarget
+    $where = if ($s.TgtLoc -eq 'Archive' -and -not ($s.ImShared -and $s.ImDest -ne 'onprem')) { 'Archive' } else { 'Primary' }
     $folderText = if ($s.TgtMode -eq 'new') { "new folder $($s.TgtName)" } else { 'folders with the same names' }
     $target = [Windows.Controls.Border]::new(); $target.CornerRadius = [Windows.CornerRadius]::new(8); $target.Padding = [Windows.Thickness]::new(14, 10, 14, 12); $target.Margin = [Windows.Thickness]::new(0, 4, 0, 0)
     Set-MbtGuiResource $target ([Windows.Controls.Border]::BackgroundProperty) 'MbtAccentSoft'
@@ -230,24 +315,25 @@ function Build-MbtGuiImportPlanPage {
     $sizeText = if ($sizeUnknown) { 'size unknown before the check' } elseif ($sel.Items -gt 0) { Format-MbtGuiSelectionSize $sel } else { Format-MbtGuiBytes $bytes }
     $srcText = "$([IO.Path]::GetFileName($s.ImPath)) ($(if ($sel.Items -gt 0) { "$itemsQuantity chosen, " })$sizeText$(if ($info -and $info.PSObject.Properties['Parts'] -and $info.Parts) { ", $(Format-MbtGuiQuantity $info.Parts 'part')" }))"
     $etaText = if ($sizeUnknown) { 'depends on the size of the folders chosen; the check below counts it' } else { "**$($eta.Text)**" }
-    $facts = New-GuiFacts @(@('From', $srcText), @('Into', "$(if ($s.ImShared) { $s.ImShared } else { $s.Mailbox }) $([char]0x00B7) $($s.TgtLoc) mailbox"), @('Time', (New-GuiText $etaText 'Body')))
-    $warn = New-GuiMessage -Kind warn -Icon clock -Text '**This is a long job.** Microsoft accepts only about 4 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like; items already done are skipped.'
+    $facts = New-GuiFacts @(@('From', $srcText), @('Into', "$(Get-MbtGuiImportTarget) $([char]0x00B7) $($s.TgtLoc) mailbox$(if ($s.ImDest -eq 'onprem') { " $([char]0x00B7) Exchange Server $($s.ExServer)" })"), @('Time', (New-GuiText $etaText 'Body')))
+    $warn = New-GuiMessage -Kind warn -Icon clock -Text $(if ($s.ImDest -eq 'onprem') { '**This can be a long job.** The speed depends on the Exchange Server and its load. You can stop and continue as often as you like; items already done are skipped.' } else { '**This is a long job.** Microsoft accepts only about 4 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like; items already done are skipped.' })
     $g.PlanHolder = [Windows.Controls.ContentControl]::new(); $g.PlanHolder.Content = New-MbtGuiPlanStateMessage
     $sourceRow = if ($info -and $info.Ok) { New-MbtGuiCheckRow -State ok -Text $(if ($s.ImSrc -eq 'pst') { 'The PST file is clean' } else { 'The source is clean' }) -Detail $(if ($info.PSObject.Properties['Parts'] -and $info.Parts) { "$(Format-MbtGuiQuantity $info.Parts 'part'), $(Format-MbtGuiBytes $info.Bytes)" } else { Format-MbtGuiBytes $info.Bytes }) } else { New-MbtGuiCheckRow -State bad -Text 'The source is not checked' -Detail 'go back to From' }
     $roomRow = $null
     $loc = @($s.Locations | Where-Object { $_.Kind -eq $s.TgtLoc -and $_.PSObject.Properties['Quota'] -and $_.Quota })
-    if ($loc.Count -and -not $s.ImShared) {
+    if ($loc.Count -and -not $s.ImShared -and $s.ImDest -ne 'onprem') {
         $fits = ($bytes -le ([double]$loc[0].Quota - [double]$loc[0].Used))
         $roomRow = New-MbtGuiCheckRow -State $(if ($fits) { 'ok' } else { 'bad' }) -Text $(if ($fits) { 'The mailbox has room' } else { 'The mailbox is probably too small' }) -Detail "$($s.TgtLoc): $(Format-MbtGuiBytes $loc[0].Used) of $(Format-MbtGuiBytes $loc[0].Quota) used"
     }
-    $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, (New-MbtGuiSignInCheckRow), $sourceRow, $roomRow)
+    $accessRow = if ($s.ImDest -eq 'onprem') { $g.AccessHolder = [Windows.Controls.ContentControl]::new(); $g.AccessHolder.Content = New-MbtGuiExchangeCheckRow; $g.AccessHolder } else { New-MbtGuiSignInCheckRow }
+    $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, $accessRow, $sourceRow, $roomRow)
     $left = New-GuiStack @($checks, (New-GuiCard -Title 'What will be done' -Content @($ol, $facts, $warn)))
     $before = New-GuiCard -Title 'Before you start' -Content @((New-GuiText ([char]0x2022 + '  Keep the PC plugged in and awake (the console does this for you).') 'Body'), (New-GuiText ([char]0x2022 + '  The source files must stay where they are until the end.') 'Body'), (New-MbtGuiSleepInfo))
     $right = New-GuiStack @((New-MbtGuiImportConfirmCard -Items $items -Bytes $bytes -ItemsQuantity $itemsQuantity -SizeUnknown $sizeUnknown), $before)
     $key = Get-MbtGuiPlanKey
     if ($s.PlanKey -ne $key) { $s.PlanState = 'idle'; $s.PlanKey = $key; Start-MbtGuiPlanCheck }
     if ($s.ConfirmKey -ne $key) { $s.Confirmed = $false; $s.ConfirmKey = '' }
-    $mailbox = if ($s.ImShared) { $s.ImShared } else { $s.Mailbox }
+    $mailbox = Get-MbtGuiImportTarget
     Set-MbtGuiActions -Footer (Get-MbtGuiPlanFooter) -Label "Start the import into $mailbox" -Icon play -Enabled ($s.Confirmed -and $s.PlanState -eq 'ok') -OnClick { Start-MbtGuiRun }
     return (New-GuiStack @((New-MbtGuiVerifyBottom -Columns (New-GuiTwoColumns -Left $left -Right $right -LeftWidth 520) -Task import -Include @('conc', 'retry', 'reconcile', 'tries', 'awake'))))
 }
@@ -805,10 +891,10 @@ function Build-MbtGuiMailCopyPlanPage {
 #endregion
 
 # SIG # Begin signature block
-# MIImKwYJKoZIhvcNAQcCoIImHDCCJhgCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCOcwCNXdpipA15
-# v9kwsnjJR3ZcRgj7zY1ZiCrZKtmth6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD6QEoKhwc1lI2v
+# RatBzITinatEcqmH50W+IGmLRzcf26CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -880,133 +966,133 @@ function Build-MbtGuiMailCopyPlanPage {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIYEjCCGA4CAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBOq7Q+N/OQ
-# jhQQCXF2aDSMkGCoJYCp3yjqPQB3p8No+DANBgkqhkiG9w0BAQEFAASCAgBz2REn
-# B/rScl2LKDtTbdE6JRGh0R6EtxLIS4MFi8HdBSmi2IIqHUyZdpoAjCafW1AM0rSZ
-# 4cKEiPUEsOcpZ1bnFN9vU6cxAZcJ3TsiNzfyHvhEYQP9UXlgWXVFwS2Xn7F3vjXo
-# n7YZNndXG4uj/sqDITNxMeVOEQF5O511a9rXkfzT351uiDqu+3uFvnMIOR6i6ax1
-# JTjc04A7f9sqBSC7qsInbOi1/FIx4lLmBloJ43MBRCkrkSRctTFh0LcqojLjLpxO
-# 3Ylaj93mQCyGy7kZFR2rp9l/NUwnWKbXNszbRtdjS20Nk9jkUypXAnRJr1xT+Yvh
-# DbtjC5FduPuV7EY2swnogmi55W0n0zvCDyJiRFfwtlTN83UZqMHthNQ2Qa8ODrF4
-# EJA4wn1TweMnEziZPELe3J+aiZ5ksC3YHZuAOR7lNpwUctBTmbjLzBEH4qnrKlOP
-# 45Kii9HEcOSSO6QyFeoe1eBLBf2YhevtszNQuvNrv+KCPflaiFskVcusSlUulu+G
-# vSTfS9pBn2ic03p2950j5PYvSnjBjK7XnSa7AU/53Muu2+Z9VRw6onXyax7GGKkU
-# ERTG0Jv+wOynmwrPxrkKFkUho13SNc4/t6pa+r2skg2HJKB3XKzJWufSP8wb905M
-# 9KdNn/IIoMcYhFWzpsBcmEn5NWTxEETtC1PN+qGCFM8wghTLBgorBgEEAYI3AwMB
-# MYIUuzCCFLcGCSqGSIb3DQEHAqCCFKgwghSkAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
-# BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIJ1qS4i9ER7hLZgajX544x7c+kdIDXWXoiVXUryY1x+tAghrEIOWPmSr
-# 7hgPMjAyNjExMjcwNTI4MTZaMAMCAQECEH98C5V5lqE5TPN2al4tkU2gghGnMIIE
-# 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
-# CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
-# BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
-# c3N1aW5nIFJTQSBDQSAyMB4XDTI2MDYxMjE3MjI0NloXDTM2MDYwOTE3MjI0NVow
-# bjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
-# MREwDwYDVQQKDAhTU0wgQ29ycDEqMCgGA1UEAwwhU1NMLmNvbSBUaW1lc3RhbXBp
-# bmcgVW5pdCAyMDI2IEUxMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6CWLuGYT
-# LkiSOPMLNskOBthXsIhRSA46feOQwvSLcDaNh6vxUzBKEx1KdFBRFs7OHrnH/K0V
-# A6MbDQIFpUg0PaOCAVIwggFOMB8GA1UdIwQYMBaAFHCaZcFDgKP86bFkiW7xMJwJ
-# Icl8ME0GCCsGAQUFBwEBBEEwPzA9BggrBgEFBQcwAoYxaHR0cDovL2NlcnQuc3Ns
-# LmNvbS9TU0wuY29tLXRpbWVTdGFtcGluZy1JLVIyLmNlcjBRBgNVHSAESjBIMDwG
-# DCsGAQQBgqkwAQMGATAsMCoGCCsGAQUFBwIBFh5odHRwczovL3d3dy5zc2wuY29t
-# L3JlcG9zaXRvcnkwCAYGZ4EMAQQCMBYGA1UdJQEB/wQMMAoGCCsGAQUFBwMIMEIG
-# A1UdHwQ7MDkwN6A1oDOGMWh0dHA6Ly9jcmxzLnNzbC5jb20vU1NMLmNvbS10aW1l
-# U3RhbXBpbmctSS1SMi5jcmwwHQYDVR0OBBYEFCesA1a6KGq6FzuDPUB/eagk7MM8
-# MA4GA1UdDwEB/wQEAwIHgDANBgkqhkiG9w0BAQsFAAOCAgEAT3ZuzvwDnsIZTXBn
-# +hjmuBXgzB12fbYxT9uYe6ZvhvpbZWKcyDQgacETkPw8k6yeqnYCYyFZ063lMPEq
-# AhAD2nMG614Zh7PtHW9DWqfsgivxbPYBeN+t7UxgkYT3expbWMdPEqBtWVyHOvLc
-# KvMxgJWfJjANwVkwVDfky/j7cf28+iimN8PKc7S/u8/LenRRnV2W2YfncRnkz9Cf
-# s5nRDzaZguiHrrp2GxwgnNQSH4GBjHOl3PzLsnVbGoZKi4ZEjgXups4mGGOK7+GB
-# 2HAlQn+OS944cHqlkH0gElt2WezoCNRpELph9qaxuBnjSEqXWWfgE6yGBwO0uxKN
-# qpWVTHmAwr6SvBPofxubXIuEn9ivR4CLOuAxUSrJ41ZBg/qqG0oJjF6GkRKbxq7c
-# yWSkEZYJhmKCg2Hg5fXHagOxiwbmn5JPZ1vhWCrbk3v/dTx2gvTK5+erC5H9/rTc
-# ljUI776yd2rfhjfkpvyAsbtXs4D7nrnw8i9wor5+fdtRSJBVxqzLmykFftoL0Up2
-# Q++tyKCUdribdcnrB4HKS3s+t3AjdcbA06DCL8GifQi9fL0yRBRNlA4o6BP+Sr75
-# 5MaCNjURYZDvDyxJHBBT7cqjZIwsiR8s+6860noFbBBtdge2Iw7CPC/1Q31I27hV
-# olS7B0yao3v8X2MtWy3msZlXTcEwggXdMIIDxaADAgECAgh7LJvTFoAymTANBgkq
-# hkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNV
-# BAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8GA1UEAwwo
-# U1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAeFw0xNjAy
-# MTIxNzM5MzlaFw00MTAyMTIxNzM5MzlaMHwxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
-# DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjEYMBYGA1UECgwPU1NMIENvcnBvcmF0
-# aW9uMTEwLwYDVQQDDChTU0wuY29tIFJvb3QgQ2VydGlmaWNhdGlvbiBBdXRob3Jp
-# dHkgUlNBMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA+Q/doyt9y9Aq
-# /uxnhabnLhu6d+Hj9a+k7PpKXZHEV0drGHdrdvL9k+Q9D8IWngtmw1aUnheDhc5W
-# 7/IW/QBi9SIJVOhlF05BueBPRpeqG8i4bmJeabFf2yoCfvxsyvNB2O3Q6Pw/YUjt
-# sAMUHRAOSxngu07shmX/NvNeZwILnYZVYf16OO3+4hkAt2+hUGJ1dDyg+sglkrRu
-# eiLH+B6h47LdkTGrKx0E/6VKBDfphaQzK/3i1lU0fBmkSmjHsqjTt8qhk4jrwZe8
-# jPkd2SKEJHTHBD1qqSmTzOu4W+H+XyWqNFjIwSNUnRuYEcM4nH49hmylD0CGfAL0
-# XAJPKMuucZ8POsgz/hElNer8usVgPdl8GNWyqdN1eANyIso6wx/vLOUuqfqeLLZR
-# Rv2vA9bqYGjqhRY2a4XpHsCz3cQk3IAqgUFtlD7I4MmBQQCeXr9/xQiYohgsQkCz
-# +W84J0tOgPQ9gUfgiHzqHM61dVxRLhwrfxpyKOcAtdF0xtfkn60Hk7ZTNTX8N+TD
-# 9l0WviFz3pIK+KBjaryWkmo++LxlVZve9Q2JJgT8JRqmJWnLwm3KfOJZX5es6+8u
-# yLzXG1k8K8zyGciTaydjGc/86Sb4ynGbf5P+NGeETpnr/LN4CTNwumamdu0bc+sa
-# pQ3EIhMglFYKTixsTrH9z5wJuqIz7YcCAwEAAaNjMGEwHQYDVR0OBBYEFN0ECQei
-# 9Xp9UlMSkpXuOIAlDaZZMA8GA1UdEwEB/wQFMAMBAf8wHwYDVR0jBBgwFoAU3QQJ
-# B6L1en1SUxKSle44gCUNplkwDgYDVR0PAQH/BAQDAgGGMA0GCSqGSIb3DQEBCwUA
-# A4ICAQAgGBGUKfsmnRweHnBh8ZVyk3EkrWiTWI4yrxuzcAP8JSt0hZA9eGr0uYul
-# lzu1GJG7Hqf5QFuR+VWZrx4R0Fwdp2bjsZQHDDI5puobsHnYHZxwROOK3cT5lR+K
-# OEM/AYWlR6c9RrK85SJo93uc2Cw+CiHILTOsv8WBmTF0wXVxxb6x8CNF9J1r/Blj
-# naO8BMYYCyW7U4kPs4BQ3kXuRH+rlHhkmNP2KN2H2HBldPsOuRPrpw9hqTKWzN67
-# 7WNMGLupQPegVG4giHF1GOp6tDRy4CMnd1y2kOqGJUCr7zMPy5+CvqIg+/a1LRrm
-# woWxdA/7yGUCpFIBR91JIsG/2OtrrH7e7GMzFbcjCI/GD41BWt2OxbmP5UU/eNu6
-# 0htAsf5xTT/ggaK6XrTsFeCT3QgffuFVmQsh3pOeCvvmo0m9NjD+53eyoHWXtS2B
-# iBdlIPfakACfyVLMMso1fPU9D9gr1/UmbMkGNJYW6nBZGjJ5eQu2iH8PUkg9v2zY
-# okQu0U63cljTiROV/kSr+NeLG26cvCygW9VqAK9fN+HV+hALmJyG5yaPzvDsbopX
-# C4DjTrLAoGNhkLpVaDd0araS25+hhiK2ZScO7LafQmDkZ8K12kELxNOLYRu8+h+R
-# K9dEB166KazZxenvU0ha64DxKFghzbAGVfsnP1OQcKkEHlcnuTCCBsswggSzoAMC
-# AQICEFKdu8K4iYf1g4DgsOuiBjYwDQYJKoZIhvcNAQELBQAwfDELMAkGA1UEBhMC
-# VVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMRgwFgYDVQQKDA9T
-# U0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5jb20gUm9vdCBDZXJ0aWZpY2F0
-# aW9uIEF1dGhvcml0eSBSU0EwHhcNMjYwNjEyMTY0MjE1WhcNNDEwMjEyMTczOTM5
-# WjByMQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0
-# b24xETAPBgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFt
-# cGluZyBJc3N1aW5nIFJTQSBDQSAyMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIIC
-# CgKCAgEAny+r5nNNkLwxRps2B3laUGNU9y7vWiJ5013yf0iXz65bQdwa9bjj8l/S
-# keXqHGqfSh2Foae+80E8mDEf93oIwjsy2CX2cXmKxqtF8HJGYB4f6yRhKED50wkb
-# OysL02IXf+/EZna44jffhhVz4OU/k52xQ/PnIg/uFhc2Wk+Sc/CHqAr+lYVkPz7L
-# y5RqB9f1RKGr9JC37W1LgVdHC50dNIdsa3QXPhltYZubR3npE4Bbfi0joUW5n5O0
-# ayweN45R/YVLxA0YGlp1OHVfVnsqXq8bhnw1Lc4kjJ6XOgXlOlw/a8ze57TvbduZ
-# l3ehewTmvO0Aky/nqOWDS9IPPxdxdG6vprBbSuHlxNANBAbHTiFgkfZmf0dZYlT/
-# AnZIoFxAq0HILPolf4OgWgET76SiWSlm2XYRIXwVjpeqG0plvXwRIQBzSiEJj7Qe
-# QFnCvHx4gQMINvN3+yG/1rxhEbajGve0tTP3lX4PPOHVAE0QJp4ZzPI1YYJkhVRr
-# iVVxVRU4Fsg4BPwP6I+YLmHb1tZ4RLwOFNLh/gJYDgPlChCoxOogFxXgwPZZrDyE
-# RYB0aeOexW0OKacN4RRu9cqF2KKu/Ab5AL7eYDLVGUPrEEyYbIMApVKqpebc0/jD
-# QniC+3rkauRAjgVc8m1ip/CQgG1Dw4Z9ulVRAY9VR6Za26LsTbUCAwEAAaOCAVEw
-# ggFNMBIGA1UdEwEB/wQIMAYBAf8CAQAwHwYDVR0jBBgwFoAU3QQJB6L1en1SUxKS
-# le44gCUNplkwTQYIKwYBBQUHAQEEQTA/MD0GCCsGAQUFBzAChjFodHRwOi8vY2Vy
-# dC5zc2wuY29tL1NTTGNvbS1Sb290Q0EtUlNBLTQwOTYtUjEuY2VyMD8GA1UdIAQ4
-# MDYwNAYEVR0gADAsMCoGCCsGAQUFBwIBFh5odHRwczovL3d3dy5zc2wuY29tL3Jl
-# cG9zaXRvcnkwEwYDVR0lBAwwCgYIKwYBBQUHAwgwQgYDVR0fBDswOTA3oDWgM4Yx
-# aHR0cDovL2NybHMuc3NsLmNvbS9TU0xjb20tUm9vdENBLVJTQS00MDk2LVIxLmNy
-# bDAdBgNVHQ4EFgQUcJplwUOAo/zpsWSJbvEwnAkhyXwwDgYDVR0PAQH/BAQDAgGG
-# MA0GCSqGSIb3DQEBCwUAA4ICAQBlFFvNMemA6iBiBYo56IKQjWhWuQaYKuo4qpf0
-# KJNERAt1gz+HsA2SL3xA/V+EA8SRPNP9SvX0is+5mDsppYvpKyYGqYP36YFW0mbF
-# 1F0ZtXxumCUUO/ZV5mBNKDf5Q4PY7Qb0eWAepUc0rNJr/Mvn5ZiXfJPxDb2xmcg8
-# aRD652/nr+Ork2UBP0E43iJdI4LF7Vs29R3SGRLYZOxM15DI4QebsKRl0KDlf4Om
-# YGCKc7umTxibkZtN1C1KWgnf9jadU/JwnySaYEBgx6/v+FVC6SGONziY7TcvI9MV
-# +qYxHUPlOm6AaQP2dS4bjWXnm86ldCbUkxtOACumSfT97077JNiVa7PZ1IBkd/2P
-# E1AC8gs7U+/Yk1BN9XRPIi15k/uA1xF9oeee5KGjyiGKkqIT7W8QkgUT5zeCinFK
-# kcKafZMcROSVYpXtmtQqGGR2g4uPYqJ0K1hms6gJXrHt/34p8M9PrV8oNWe0Zl1E
-# rDMtXndUg3qhJL4pA3ZUlo7w5lM5ml+A7ijr/3Gk2v4QRoDeE2ShmTXdHgtqo8L/
-# fT119mYcETycE2NYGRXsBl3N0rzDsHRr8P3TrprqhRrX04iS0P7eQ+lDxgS3yhGn
-# 3OzWGhDt9Gf2x1qe0/qdhFAVOkXxzMZz4Uat6xsAfzX0+/m8GEKW5Ojw/HY+kLvV
-# wzSPOzGCAlcwggJTAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
-# czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
-# JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
-# AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTEyNzA1MjgxNlowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIBJZ
-# +A+PtDdQAtT5ctUGt/CldiToCODD5H688E5TP0IWMIHIBgsqhkiG9w0BCRACLzGB
-# uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
-# dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
-# c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
-# YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIESDBGAiEArsilRieo1lxxj242sLnuUl1aQ/XlElZM7xLLhqnA/cUCIQDi
-# ukyfdhRvsxQ63beyzUFC8fbhtE5OOpeobJu2OmChfA==
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCTCIFnqWz8
+# dTQ8lWe6yipnLHRDNAVLzNEZFyixTi23VjANBgkqhkiG9w0BAQEFAASCAgBcxikK
+# ZhKZ26lOe8MYysZ8ilDNRII+wKVh9MQX/F0UBjUKQt8bbs0gzE0EUALCBTsuTHH6
+# b4ub3x7l+2/9pYTY5NP4d0o6cgYpeDvm6Q/CBYt5aBNjG12og+n4VMPF77SE/32b
+# G9wYHcMJmD82Wg37GnkK7dqTzcIYz7NYZa9FmF3veCn/mf/hnWpAFwSxqVVJtdHk
+# AgJ0qzdH9pQbTjHtpE9h+5b3tvj9KpLQcH/s9iRwCpNMKCQFpWW69uDjbwnK+FmT
+# LPF5o+6987SMatHhZODWvwXUN2C9xVYaqKYYpJYWf0HaJutDUyn5/FZ1+GZ9SSsM
+# 4lEWsaxJw73w+I3jPeVTF4FWJ/xy+jKkvgbQCtDbOdmVbNdkdx5YtuJoZUYrMaL3
+# Yh6KVK8a3UyhRO4OWhqioQiSobWiIjzyrPj365eUYN1q6tlM+PGSUcM5Nw6B/wcZ
+# s2s1mv+DSqHejVAj1Y2IKAdCpg4aJuj8m+bs7MMy76Tx1Y9psnHjgolJHju6+bYs
+# skRsjHg9NUbP52ARRA2f/JHDGuXrNpc497GKUlN9IDwPodHx6kpohgLbJIkLj1IA
+# Bz8IMfcVdCBmbLJtyJFzo8xrWXdKhjP5A/rHt8eAlPA7oigPUgBIQjXzZpNsIUFD
+# SE6DmuGm/8hmhq4Bf/SAkZHAGosiUSEPNKLgeKGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
+# AgEFAAQg9EceCaaK5fKOgt5zgDF4L9P5bx0hGANAhfE8puoOupQCCBWc2DtsjWor
+# GA8yMDI2MTIwOTEyMzQyNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
+# DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
+# BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
+# MjYwNjEyMTcyMjQ2WhcNMzYwNjA5MTcyMjQ1WjBuMQswCQYDVQQGEwJVUzEOMAwG
+# A1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAPBgNVBAoMCFNTTCBDb3Jw
+# MSowKAYDVQQDDCFTU0wuY29tIFRpbWVzdGFtcGluZyBVbml0IDIwMjYgRTEwWTAT
+# BgcqhkjOPQIBBggqhkjOPQMBBwNCAAToJYu4ZhMuSJI48ws2yQ4G2FewiFFIDjp9
+# 45DC9ItwNo2Hq/FTMEoTHUp0UFEWzs4eucf8rRUDoxsNAgWlSDQ9o4IBUjCCAU4w
+# HwYDVR0jBBgwFoAUcJplwUOAo/zpsWSJbvEwnAkhyXwwTQYIKwYBBQUHAQEEQTA/
+# MD0GCCsGAQUFBzAChjFodHRwOi8vY2VydC5zc2wuY29tL1NTTC5jb20tdGltZVN0
+# YW1waW5nLUktUjIuY2VyMFEGA1UdIARKMEgwPAYMKwYBBAGCqTABAwYBMCwwKgYI
+# KwYBBQUHAgEWHmh0dHBzOi8vd3d3LnNzbC5jb20vcmVwb3NpdG9yeTAIBgZngQwB
+# BAIwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwgwQgYDVR0fBDswOTA3oDWgM4YxaHR0
+# cDovL2NybHMuc3NsLmNvbS9TU0wuY29tLXRpbWVTdGFtcGluZy1JLVIyLmNybDAd
+# BgNVHQ4EFgQUJ6wDVrooaroXO4M9QH95qCTswzwwDgYDVR0PAQH/BAQDAgeAMA0G
+# CSqGSIb3DQEBCwUAA4ICAQBPdm7O/AOewhlNcGf6GOa4FeDMHXZ9tjFP25h7pm+G
+# +ltlYpzINCBpwROQ/DyTrJ6qdgJjIVnTreUw8SoCEAPacwbrXhmHs+0db0Nap+yC
+# K/Fs9gF4363tTGCRhPd7GltYx08SoG1ZXIc68twq8zGAlZ8mMA3BWTBUN+TL+Ptx
+# /bz6KKY3w8pztL+7z8t6dFGdXZbZh+dxGeTP0J+zmdEPNpmC6IeuunYbHCCc1BIf
+# gYGMc6Xc/MuydVsahkqLhkSOBe6mziYYY4rv4YHYcCVCf45L3jhweqWQfSASW3ZZ
+# 7OgI1GkQumH2prG4GeNISpdZZ+ATrIYHA7S7Eo2qlZVMeYDCvpK8E+h/G5tci4Sf
+# 2K9HgIs64DFRKsnjVkGD+qobSgmMXoaREpvGrtzJZKQRlgmGYoKDYeDl9cdqA7GL
+# Buafkk9nW+FYKtuTe/91PHaC9Mrn56sLkf3+tNyWNQjvvrJ3at+GN+Sm/ICxu1ez
+# gPueufDyL3Civn5921FIkFXGrMubKQV+2gvRSnZD763IoJR2uJt1yesHgcpLez63
+# cCN1xsDToMIvwaJ9CL18vTJEFE2UDijoE/5KvvnkxoI2NRFhkO8PLEkcEFPtyqNk
+# jCyJHyz7rzrSegVsEG12B7YjDsI8L/VDfUjbuFWiVLsHTJqje/xfYy1bLeaxmVdN
+# wTCCBd0wggPFoAMCAQICCHssm9MWgDKZMA0GCSqGSIb3DQEBCwUAMHwxCzAJBgNV
+# BAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjEYMBYGA1UE
+# CgwPU1NMIENvcnBvcmF0aW9uMTEwLwYDVQQDDChTU0wuY29tIFJvb3QgQ2VydGlm
+# aWNhdGlvbiBBdXRob3JpdHkgUlNBMB4XDTE2MDIxMjE3MzkzOVoXDTQxMDIxMjE3
+# MzkzOVowfDELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdI
+# b3VzdG9uMRgwFgYDVQQKDA9TU0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5j
+# b20gUm9vdCBDZXJ0aWZpY2F0aW9uIEF1dGhvcml0eSBSU0EwggIiMA0GCSqGSIb3
+# DQEBAQUAA4ICDwAwggIKAoICAQD5D92jK33L0Cr+7GeFpucuG7p34eP1r6Ts+kpd
+# kcRXR2sYd2t28v2T5D0PwhaeC2bDVpSeF4OFzlbv8hb9AGL1IglU6GUXTkG54E9G
+# l6obyLhuYl5psV/bKgJ+/GzK80HY7dDo/D9hSO2wAxQdEA5LGeC7TuyGZf82815n
+# AgudhlVh/Xo47f7iGQC3b6FQYnV0PKD6yCWStG56Isf4HqHjst2RMasrHQT/pUoE
+# N+mFpDMr/eLWVTR8GaRKaMeyqNO3yqGTiOvBl7yM+R3ZIoQkdMcEPWqpKZPM67hb
+# 4f5fJao0WMjBI1SdG5gRwzicfj2GbKUPQIZ8AvRcAk8oy65xnw86yDP+ESU16vy6
+# xWA92XwY1bKp03V4A3IiyjrDH+8s5S6p+p4stlFG/a8D1upgaOqFFjZrhekewLPd
+# xCTcgCqBQW2UPsjgyYFBAJ5ev3/FCJiiGCxCQLP5bzgnS06A9D2BR+CIfOoczrV1
+# XFEuHCt/GnIo5wC10XTG1+SfrQeTtlM1Nfw35MP2XRa+IXPekgr4oGNqvJaSaj74
+# vGVVm971DYkmBPwlGqYlacvCbcp84llfl6zr7y7IvNcbWTwrzPIZyJNrJ2MZz/zp
+# JvjKcZt/k/40Z4ROmev8s3gJM3C6ZqZ27Rtz6xqlDcQiEyCUVgpOLGxOsf3PnAm6
+# ojPthwIDAQABo2MwYTAdBgNVHQ4EFgQU3QQJB6L1en1SUxKSle44gCUNplkwDwYD
+# VR0TAQH/BAUwAwEB/zAfBgNVHSMEGDAWgBTdBAkHovV6fVJTEpKV7jiAJQ2mWTAO
+# BgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggIBACAYEZQp+yadHB4ecGHx
+# lXKTcSStaJNYjjKvG7NwA/wlK3SFkD14avS5i6WXO7UYkbsep/lAW5H5VZmvHhHQ
+# XB2nZuOxlAcMMjmm6huwedgdnHBE44rdxPmVH4o4Qz8BhaVHpz1GsrzlImj3e5zY
+# LD4KIcgtM6y/xYGZMXTBdXHFvrHwI0X0nWv8GWOdo7wExhgLJbtTiQ+zgFDeRe5E
+# f6uUeGSY0/Yo3YfYcGV0+w65E+unD2GpMpbM3rvtY0wYu6lA96BUbiCIcXUY6nq0
+# NHLgIyd3XLaQ6oYlQKvvMw/Ln4K+oiD79rUtGubChbF0D/vIZQKkUgFH3Ukiwb/Y
+# 62usft7sYzMVtyMIj8YPjUFa3Y7FuY/lRT9427rSG0Cx/nFNP+CBorpetOwV4JPd
+# CB9+4VWZCyHek54K++ajSb02MP7nd7KgdZe1LYGIF2Ug99qQAJ/JUswyyjV89T0P
+# 2CvX9SZsyQY0lhbqcFkaMnl5C7aIfw9SSD2/bNiiRC7RTrdyWNOJE5X+RKv414sb
+# bpy8LKBb1WoAr1834dX6EAuYnIbnJo/O8OxuilcLgONOssCgY2GQulVoN3RqtpLb
+# n6GGIrZlJw7stp9CYORnwrXaQQvE04thG7z6H5Er10QHXroprNnF6e9TSFrrgPEo
+# WCHNsAZV+yc/U5BwqQQeVye5MIIGyzCCBLOgAwIBAgIQUp27wriJh/WDgOCw66IG
+# NjANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
+# EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
+# A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
+# Fw0yNjA2MTIxNjQyMTVaFw00MTAyMTIxNzM5MzlaMHIxCzAJBgNVBAYTAlVTMQ4w
+# DAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENv
+# cnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENB
+# IDIwggIiMA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQCfL6vmc02QvDFGmzYH
+# eVpQY1T3Lu9aInnTXfJ/SJfPrltB3Br1uOPyX9KR5eocap9KHYWhp77zQTyYMR/3
+# egjCOzLYJfZxeYrGq0XwckZgHh/rJGEoQPnTCRs7KwvTYhd/78RmdrjiN9+GFXPg
+# 5T+TnbFD8+ciD+4WFzZaT5Jz8IeoCv6VhWQ/PsvLlGoH1/VEoav0kLftbUuBV0cL
+# nR00h2xrdBc+GW1hm5tHeekTgFt+LSOhRbmfk7RrLB43jlH9hUvEDRgaWnU4dV9W
+# eyperxuGfDUtziSMnpc6BeU6XD9rzN7ntO9t25mXd6F7BOa87QCTL+eo5YNL0g8/
+# F3F0bq+msFtK4eXE0A0EBsdOIWCR9mZ/R1liVP8CdkigXECrQcgs+iV/g6BaARPv
+# pKJZKWbZdhEhfBWOl6obSmW9fBEhAHNKIQmPtB5AWcK8fHiBAwg283f7Ib/WvGER
+# tqMa97S1M/eVfg884dUATRAmnhnM8jVhgmSFVGuJVXFVFTgWyDgE/A/oj5guYdvW
+# 1nhEvA4U0uH+AlgOA+UKEKjE6iAXFeDA9lmsPIRFgHRp457FbQ4ppw3hFG71yoXY
+# oq78BvkAvt5gMtUZQ+sQTJhsgwClUqql5tzT+MNCeIL7euRq5ECOBVzybWKn8JCA
+# bUPDhn26VVEBj1VHplrbouxNtQIDAQABo4IBUTCCAU0wEgYDVR0TAQH/BAgwBgEB
+# /wIBADAfBgNVHSMEGDAWgBTdBAkHovV6fVJTEpKV7jiAJQ2mWTBNBggrBgEFBQcB
+# AQRBMD8wPQYIKwYBBQUHMAKGMWh0dHA6Ly9jZXJ0LnNzbC5jb20vU1NMY29tLVJv
+# b3RDQS1SU0EtNDA5Ni1SMS5jZXIwPwYDVR0gBDgwNjA0BgRVHSAAMCwwKgYIKwYB
+# BQUHAgEWHmh0dHBzOi8vd3d3LnNzbC5jb20vcmVwb3NpdG9yeTATBgNVHSUEDDAK
+# BggrBgEFBQcDCDBCBgNVHR8EOzA5MDegNaAzhjFodHRwOi8vY3Jscy5zc2wuY29t
+# L1NTTGNvbS1Sb290Q0EtUlNBLTQwOTYtUjEuY3JsMB0GA1UdDgQWBBRwmmXBQ4Cj
+# /OmxZIlu8TCcCSHJfDAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggIB
+# AGUUW80x6YDqIGIFijnogpCNaFa5Bpgq6jiql/Qok0REC3WDP4ewDZIvfED9X4QD
+# xJE80/1K9fSKz7mYOymli+krJgapg/fpgVbSZsXUXRm1fG6YJRQ79lXmYE0oN/lD
+# g9jtBvR5YB6lRzSs0mv8y+flmJd8k/ENvbGZyDxpEPrnb+ev46uTZQE/QTjeIl0j
+# gsXtWzb1HdIZEthk7EzXkMjhB5uwpGXQoOV/g6ZgYIpzu6ZPGJuRm03ULUpaCd/2
+# Np1T8nCfJJpgQGDHr+/4VULpIY43OJjtNy8j0xX6pjEdQ+U6boBpA/Z1LhuNZeeb
+# zqV0JtSTG04AK6ZJ9P3vTvsk2JVrs9nUgGR3/Y8TUALyCztT79iTUE31dE8iLXmT
+# +4DXEX2h557koaPKIYqSohPtbxCSBRPnN4KKcUqRwpp9kxxE5JVile2a1CoYZHaD
+# i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
+# UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
+# vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
+# MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
+# bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
+# AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
+# DxcNMjYxMjA5MTIzNDI1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg/orTt4AXj0A/7/c3GZHUPycvPJl1
+# ezx/BJ1Jv4tZmuwwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
+# DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
+# Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIC5PCsH5O4cj
+# xOXjqzLWF7j6yoLQDq0HnwZ3g59tHg0aAiBHFZ82XOY08FRRjP9nb6VWGoaPqKf8
+# wxE68H7SSUqiSQ==
 # SIG # End signature block

@@ -134,7 +134,9 @@ Describe 'lexical structure: every type' {
         $p[2].AsInt32() | Should -Be -70000
         $p[3].Value | Should -Be 1.5
         $p[4].AsDouble() | Should -Be -2.25
-        $p[5].Value | Should -Be 1234.5678
+        # a currency is a decimal: compared with an exact decimal built from its scaled integer (a double literal, or a string cast in PowerShell 7.7, goes through a double)
+        $p[5].Value | Should -BeOfType [decimal]
+        $p[5].Value | Should -Be ([decimal]::new(12345678, 0, 0, $false, 4))
         $p[6].Value | Should -Be 45000.5
         $p[7].Value | Should -Be ([uint32]2147746055)
         $p[8].AsBool() | Should -BeTrue

@@ -701,11 +701,11 @@ foreach ($theme in 'Light', 'Dark') {
     Check 'copy to another mailbox (Next steps): not finished says that a part that is finished is not done again, and offers Continue' {
         Reset-State; Set-MbtGuiScenario 'DoneCopyMailboxPartial'; Measure-Window $window
         (Find-Text $g.C.Page.Content 'not done again') -and (Find-Text $g.C.Page.Content 'Continue') }
-    Check 'what: as Me the page names your mailbox and offers four tasks; as the application it offers five, with Copy to another mailbox' {
+    Check 'what: as Me the page names your mailbox and shows Copy to another mailbox greyed, with the reason; as the application Copy to another mailbox can be chosen' {
         Reset-State; $g.S.Step = 1; $g.S.Mailbox = 'adele.vance@contoso.com'; $g.S.Account = 'adele.vance@contoso.com'; $g.S.Sel = 'import'; Show-MbtGuiPage; Measure-Window $window
-        $me = (Find-Text $g.C.Page.Content 'your mailbox (adele.vance@contoso.com)') -and -not (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and @(Get-MbtGuiTaskKeys).Count -eq 4 -and (Find-Text $g.C.Page.Content 'Copy part')  -eq $false
+        $me = (Find-Text $g.C.Page.Content 'your mailbox (adele.vance@contoso.com)') -and (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and (Find-Text $g.C.Page.Content 'Not available now.') -and (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and @(Get-MbtGuiTaskKeys).Count -eq 5 -and (Find-Text $g.C.Page.Content 'Copy part')  -eq $false
         $g.S.AuthMode = 'app'; Show-MbtGuiPage; Measure-Window $window
-        $app = (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and @(Get-MbtGuiTaskKeys).Count -eq 5
+        $app = (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and @(Get-MbtGuiTaskKeys).Count -eq 5
         $me -and $app }
     Check 'what: a copy of the application stays in the list of jobs as Me, with the line that says it needs the application sign-in' {
         Reset-State; Set-MbtGuiScenario 'StartJobsMe'; Measure-Window $window
@@ -746,6 +746,13 @@ foreach ($theme in 'Light', 'Dark') {
         $g.S.AuthMode = 'app'; Show-MbtGuiPage; Measure-Window $window
         $b = -not (Find-Text $g.C.Page.Content 'Into your own mailbox')
         $a -and $b }
+    Check 'import (To): an Exchange Server (on-premises) asks for the server, the address and the access, signs in to nothing in Microsoft 365, and the command line names them' {
+        Reset-State; Set-MbtGuiScenario 'ImportToExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Where is the mailbox?') -and (Find-Text $g.C.Page.Content 'Into a mailbox of the Exchange Server') -and (Find-Text $g.C.Page.Content 'Impersonation') -and -not (Find-Text $g.C.Page.Content 'Into your own mailbox')
+        $line = Get-MbtGuiCommandLine -Task import
+        $b = $line -match '-TargetServer mail\.contoso\.com' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -notmatch '-UserPrincipalName'
+        $g.S.ExAddress = 'not an address'; $c = [bool](Test-MbtGuiExchangeTarget)
+        $a -and $b -and $c }
     Check 'setup: as Me the fold Expert holds the boxes Primary mailbox id and Archive mailbox id' {
         Reset-State; Set-MbtGuiScenario 'SetupExpert'; Measure-Window $window
         (Find-Text $g.C.Page.Content 'Primary mailbox id') -and (Find-Text $g.C.Page.Content 'Archive mailbox id') }

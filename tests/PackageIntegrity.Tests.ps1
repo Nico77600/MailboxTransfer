@@ -95,7 +95,7 @@ Describe 'Static package contract' {
         }
     }
     It 'has one version: the module manifest, the module, the entry scripts, product.json and the top of the changelog' {
-        $v = '1.4.0'
+        $v = '1.5.0'
         (Import-PowerShellDataFile -LiteralPath (Join-Path $script:Package 'MailboxTransfer.psd1')).ModuleVersion | Should -Be $v
         [IO.File]::ReadAllText((Join-Path $script:Package 'MailboxTransfer.psm1')) | Should -Match "(?m)^\`$script:ToolVersion = '$v'"
         [IO.File]::ReadAllText((Join-Path $script:Package 'Start-MailboxTransferConsole.ps1')) | Should -Match "(?m)^\`$script:ConsoleVersion = '$v'"
@@ -170,7 +170,7 @@ Describe 'Controlled fixture - real verifier, hash and path logic (signature cal
         (Get-Content -LiteralPath (Join-Path $fx 'PackageIntegrity.psd1') -Raw) | Should -Match 'docs\\images\\picture\.png'
         (Invoke-Verifier -Root $fx -Distribution).ExitCode | Should -Be 0
         Remove-Item -LiteralPath (Join-Path $fx 'docs\images') -Recurse -Force
-        foreach ($guide in 'docs\MailboxTransfer-Guide.md', 'docs\MailboxTransfer-UserGuide.md') { Remove-Item -LiteralPath (Join-Path $fx $guide) }
+        foreach ($guide in 'docs\MailboxTransfer-Guide.md', 'docs\MailboxTransfer-UserGuide.md', 'docs\MailboxTransfer-Setup.md') { Remove-Item -LiteralPath (Join-Path $fx $guide) }
         $r = Invoke-Verifier -Root $fx -Distribution
         $r.ExitCode | Should -Be 0 -Because $r.Text
         (Invoke-Verifier -Root $fx).ExitCode | Should -Be 0

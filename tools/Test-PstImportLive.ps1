@@ -237,7 +237,7 @@ switch ($Step) {
             Write-Host ("{0,-8} sent {1,7} B, re-exported {2,7} B, {3} differences" -f $k, $state.Imported[$k].Bytes, $e.Bytes, $diffs.Count)
         }
         if ($script:countMismatch -eq 0) { Write-Host "counts OK: recipients, attachments and embedded messages of every item are the same as sent" -ForegroundColor Green } else { Write-Host "$($script:countMismatch) ITEM(S) LOST RECIPIENTS OR ATTACHMENTS" -ForegroundColor Red }
-        $rows | Export-Csv -LiteralPath (Join-Path $OutDir "verify-diffs$Generation.csv") -NoTypeInformation -Encoding utf8
+        $rows | Export-Csv -LiteralPath (Join-Path $OutDir "verify-diffs$Generation.csv") -Encoding utf8
         Write-Host "--- by property (how many items)"
         $rows | Group-Object Kind, Property | Sort-Object Name | ForEach-Object { '{0,-70} {1} (items {2})' -f $_.Name, $_.Count, (@($_.Group | Select-Object -ExpandProperty Item -Unique).Count) } | Write-Host
     }
