@@ -393,7 +393,9 @@
     Export: the CSV file of a batch, the mailboxes to export one after the other (see Batch above and the user guide, "Exporting many mailboxes"). The first line names the columns: UserPrincipalName
     (required), Location (Primary, Archive or Both), OutputPst, SelectionFile, Notes. A relative OutputPst or SelectionFile of a row is relative to the folder of the CSV file.
     Import, ImportPst, ImportEml: the CSV file of an import batch (see Import batch above and the user guide, "Importing many mailboxes"): Mailbox, Source, Location, TargetRoot, SourceMailbox, Notes.
-    Copy: the CSV file of a batch of copies (see Copy batch above and the user guide, "Copying many mailboxes"): SourceAddress, SourceLocation, TargetAddress, TargetLocation, TargetRoot, SelectionFile, Notes.
+    Copy: the CSV file of a batch of copies (see Copy batch above and the user guide, "Copying many mailboxes"): SourceAddress, SourceLocation, TargetAddress, TargetLocation, TargetLayout,
+    TargetRoot, TargetArchiveRoot, SelectionFile, Notes.
+    With -TargetServer every target of the list is a mailbox of that Exchange Server, named by its address.
 
 .PARAMETER BatchName
     With -MailboxCsv: the name of the batch (letters, digits, space, dot, dash, underscore; it is the name of its folder and the name in the reports). Without it a name is made of the date and the time.
@@ -436,6 +438,125 @@
 
 .PARAMETER KeepDamagedAttachments
     RepairPst: keep an attachment with unreadable blocks (zero-filled, renamed 'name (damaged).ext') instead of dropping it.
+
+.PARAMETER TargetServer
+    Import, ImportPst, ImportEml, Copy: writes into a mailbox of an Exchange Server (on-premises: 2016, 2019 or Subscription Edition) instead of Exchange Online.
+    The name of the server (mail.contoso.com) or the full EWS URL (https://mail.contoso.com/EWS/Exchange.asmx); https only. The tool talks to Exchange Web Services
+    with a Windows account (Kerberos, else NTLM): no application registration, no Microsoft Graph for the target. The target mailbox is named by its SMTP
+    address: -MailboxId (Import, ImportPst, ImportEml; -Mailbox Primary or Archive) or -TargetMailboxId (Copy; -TargetMailbox Primary or Archive). A copy still
+    reads its source in Exchange Online. Status -Unknown -Check with -TargetServer looks for the items in the Exchange Server. See the Setup guide, chapter
+    "Exchange Server (on-premises)", for the service account and its rights.
+
+.PARAMETER TargetCredential
+    With -TargetServer: the Windows account that signs in to Exchange (Get-Credential, DOMAIN\account). Without it, the account running the tool (the user, the
+    account of a scheduled task, a gMSA). Its password is never written anywhere: a job started with it is continued by running the command again with it.
+    Not with -MailboxCsv: run the batch under that account instead.
+
+.PARAMETER TargetAccess
+    With -TargetServer: how the account reaches the target mailbox. Impersonation (default): the ApplicationImpersonation role, limited by a management scope to
+    the mailboxes to fill (the recommended way: one account, no right on each mailbox). FullAccess: the account has FullAccess on the mailbox
+    (Add-MailboxPermission). Exchange can take some time to apply a right it was just given.
+
+.PARAMETER ConfigPath
+    The configuration file (.psd1) to read. Default: config\MailboxTransfer.config.psd1 of the package, with config\MailboxTransfer.config.local.psd1 read over it when
+    it exists (keep the real values of your tenant there). A parameter given on the command line always beats the configuration.
+
+.PARAMETER TenantId
+    The tenant of Microsoft 365: its id (a GUID) or a domain of it (contoso.onmicrosoft.com). Default: Tenant.TenantId (or Auth.AppTenantId with -AppOnly) of the configuration.
+
+.PARAMETER ClientId
+    The application (client) id of the app registration that signs in. Default: Tenant.ClientId (or Auth.AppClientId with -AppOnly) of the configuration.
+
+.PARAMETER PrimaryMailboxId
+    The physical id of the primary mailbox (MBX:<mailbox guid>@<tenant id>), when Microsoft Graph cannot look it up (no User.Read.All). Exchange Online PowerShell:
+    Get-MailboxLocation -User <upn>, MailboxLocationType Primary.
+
+.PARAMETER ArchiveMailboxId
+    The physical id of the archive mailbox (MBX:<mailbox guid>@<tenant id>), when Microsoft Graph cannot look it up (no User.Read.All). Exchange Online PowerShell:
+    Get-MailboxLocation -User <upn>, MailboxLocationType MainArchive.
+
+.PARAMETER TempPath
+    Folder of the temporary files of a run (the answers of the service before they enter the store, the repaired copy of a PST). Default: <output root>\transfer.
+    Each file is deleted once used; the folder needs room for a few batches, not for the mailbox.
+
+.PARAMETER IntervalSeconds
+    Seconds between two progress lines of a transfer (items, bytes, rate, throttling answers). Default 5.
+
+.PARAMETER SkipInventory
+    Export, Copy: does not list the items of the folders again, and exports only what the store already knows as pending or failed. Quicker to continue a long
+    export that was stopped; the items that arrived since the last listing are not taken (run without it to take them).
+
+.PARAMETER MaxAttempts
+    How many times an item is tried before it stays Failed (1 to 20, default 3). Running the same command again tries the failed items again.
+
+.PARAMETER BatchItems
+    Export, Copy: items asked in one export request (1 to 20, default 20: the maximum of the service).
+
+.PARAMETER BatchMiB
+    Export, Copy: size of the items asked in one export request, in MiB (default 200). A large item is asked alone.
+
+.PARAMETER RepairLevel
+    ImportPst with -Repair, RepairPst: how deep the repair goes. Recompute: counters and checks only. Rebuild (default): the indexes are rebuilt from the data.
+    Salvage: also takes what can be read of damaged messages.
+
+.PARAMETER NoCheck
+    ImportPst: does not check the PST before importing it (quicker for a file that was just checked with -Mode CheckPst).
+
+.PARAMETER EmlPath
+    ExportEml: the folder the .eml files are written into (one subfolder per mailbox folder). ImportEml: the folder of .eml files to import (its subfolders become
+    folders of the mailbox). The manifest and the resume state are kept in that folder.
+
+.PARAMETER EmlSource
+    ExportEml: where the messages are read. Live: the mailbox itself (Microsoft Graph). Store: an export store (-StorePath). Pst: a PST file (-PstPath). Default:
+    Pst with -PstPath, Store with -StorePath, else Live.
+
+.PARAMETER MimeConversion
+    ImportEml: who turns the MIME into a mailbox item. Own (default): this tool, then the item is imported like any other. Exchange: Exchange Online converts it
+    (a draft is created then moved; needs Mail.ReadWrite, Exchange Online only).
+
+.PARAMETER Unread
+    ImportEml: the imported messages are unread (default: read, as an archive usually is).
+
+.PARAMETER NoResume
+    ExportEml, ImportEml: starts again from the beginning instead of skipping what the state file of the folder says is already done.
+
+.PARAMETER NoTransportHeaders
+    ExportEml: does not write the transport headers kept by the mailbox (Received:, the authentication results ...) into the .eml files.
+
+.PARAMETER Unknown
+    Status: lists the import rows in the state Unknown (the answer was lost: the item may exist in the target). With -Check, each is looked up in its target folder.
+
+.PARAMETER Check
+    Status -Unknown: looks for each Unknown item in its target folder (same size, created after the attempt) and says whether it was found.
+
+.PARAMETER ResolveAbsent
+    Status -Unknown -Check: settles as NotImported every Unknown row for which no matching item is in the target folder (the next import tries them again).
+    -WhatIf shows them only.
+
+.PARAMETER ResolveUnknown
+    Status: the import key of one Unknown row to settle by hand (with -As).
+
+.PARAMETER As
+    Status -ResolveUnknown: Imported (the item is in the target: it is never imported again) or NotImported (the next import tries it again).
+
+.PARAMETER TargetItemId
+    Status -ResolveUnknown -As Imported: the id of the item found in the target, recorded with the row.
+
+.PARAMETER DevelopmentMode
+    Runs a source tree that has no package manifest (a checkout, a test copy): the integrity and the publisher of the files are not checked, and a warning says so.
+    Never needed with a published package.
+
+.EXAMPLE
+    .\Invoke-MailboxTransfer.ps1 -Mode Import -StorePath D:\stores\alex -TargetServer mail.contoso.com -MailboxId alex@contoso.com -TargetRoot 'From Microsoft 365'
+
+    Imports an export store into the mailbox alex@contoso.com of an Exchange Server, as the account running the command (impersonation). Add
+    -TargetCredential (Get-Credential) to sign in as another account, -Mailbox Archive for its archive.
+
+.EXAMPLE
+    .\Invoke-MailboxTransfer.ps1 -Mode Copy -UserPrincipalName alex@contoso.com -TargetServer mail.contoso.com -TargetMailboxId alex@contoso.com
+
+    Copies the mailbox of alex in Exchange Online back into his mailbox of the Exchange Server (a move back on-premises, a restore): read with Microsoft Graph,
+    written with EWS.
 
 .EXAMPLE
     .\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\pst\mail.pst
@@ -481,7 +602,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.4.0
+    Version : 1.5.0
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -517,7 +638,7 @@ param(
     [Alias('ArrivedTo')][object]$ReceivedTo,
     [string]$SelectionFile,
     [switch]$SkipInventory,
-    [int]$MaxAttempts = 3,
+    [ValidateRange(1, 20)][int]$MaxAttempts = 3,
     [ValidateRange(0.1, 3600)][double]$RetryWaitSeconds,
     [ValidateRange(0, 100000)][int]$NotReadyTrip = 3,
     [ValidateRange(1, 20)][int]$BatchItems = 20,
@@ -530,6 +651,9 @@ param(
     [string]$TargetArchiveMailboxId,
     [ValidateSet('Mirror', 'Primary', 'Archive')][string]$TargetLayout,
     [string]$TargetArchiveRoot,
+    [string]$TargetServer,
+    [pscredential]$TargetCredential,
+    [ValidateSet('Impersonation', 'FullAccess')][string]$TargetAccess,
     [string[]]$PstPath,
     [switch]$MergeWellKnown,
     [switch]$PerFileSubfolder,
@@ -763,7 +887,7 @@ if ($ResumeJob -or $RemoveJob) {
     $jobRequest = Read-MbtJobRequest -Folder $foundJob.Folder
     if ($null -eq $jobRequest) { throw "The job '$($foundJob.Name)' has no request.json: nothing says what it ran, so it cannot be run again. Run its command again." }
     if ([string](Get-MbtJobField $jobRequest 'Source' '') -eq 'cli') {
-        if ([bool](Get-MbtJobField $jobRequest 'NeedsSecret' $false)) { throw "The job '$($foundJob.Name)' was started with a certificate password, which is never saved. Run its command again with -CertificatePassword." }
+        if ([bool](Get-MbtJobField $jobRequest 'NeedsSecret' $false)) { throw "The job '$($foundJob.Name)' was started with a password (-CertificatePassword or -TargetCredential), which is never saved. Run its command again with it." }
         $jobFolder = [string](Get-MbtJobField $jobRequest 'WorkingDirectory' '')
         if (-not $jobFolder -or -not (Test-Path -LiteralPath $jobFolder -PathType Container)) { throw "The job '$($foundJob.Name)' ran in the folder '$jobFolder', which is not there any more: its journals and its relative paths are relative to it. Create the folder again, or run its command again: $(Get-MbtJobField $jobRequest 'CommandLine' '')" }
         $replay = Get-MbtCliJobParameter -Request $jobRequest
@@ -822,8 +946,38 @@ if (-not $StorePath) { $StorePath = Join-Path $outRoot 'transfer\store' }
 if (-not $TempPath) { $TempPath = Join-Path $outRoot 'transfer' }
 if (-not [IO.Path]::IsPathRooted($StorePath)) { $StorePath = Join-Path (Get-Location).Path $StorePath }
 
-$pstMaxBytes = if ($PSBoundParameters.ContainsKey('PstMaxSizeMiB')) { $PstMaxSizeMiB * 1MB } else { [long]($PstMaxSizeGB * 1024) * 1MB }
+# An Exchange Server (on-premises) as the target of an import or a copy (-TargetServer): reached through Exchange Web Services by a Windows account (the account running the tool,
+# or -TargetCredential), by impersonation or FullAccess (-TargetAccess). Microsoft Graph is not used for the target; a copy still reads its source in Exchange Online.
+$onPremTarget = [bool]$TargetServer
 $batchMode = [bool]($MailboxCsv -or $ResumeBatch)
+$onPremAccess = if ($TargetAccess) { $TargetAccess } else { 'Impersonation' }
+$onPremTargetId = $null
+if (-not $onPremTarget) {
+    foreach ($onPremOnly in 'TargetCredential', 'TargetAccess') {
+        if ($PSBoundParameters.ContainsKey($onPremOnly)) { throw "-$onPremOnly goes with -TargetServer: it says how the tool signs in to an Exchange Server (on-premises). For Exchange Online leave it out." }
+    }
+}
+else {
+    Initialize-MbtEngine
+    try { $TargetServer = [MailboxTransfer.EwsOptions]::NormalizeUrl($TargetServer) } catch { throw $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
+    if ($Mode -notin 'Import', 'ImportPst', 'ImportEml', 'Copy', 'Status') { throw "-TargetServer names the Exchange Server (on-premises) that an import or a copy writes into: it belongs to -Mode Import, ImportPst, ImportEml and Copy (and -Mode Status -Unknown -Check). -Mode $Mode works with Exchange Online only." }
+    if ($batchMode -and $TargetCredential) { throw 'A batch starts a process for each mailbox and cannot hand a password to them. Run the batch under the account that signs in to Exchange (a scheduled task or runas with that account), without -TargetCredential.' }
+    if ($Mode -ne 'Copy' -and $Mailbox -eq 'AuxArchive') { throw '-Mailbox AuxArchive is an auxiliary archive of Exchange Online. A mailbox of an Exchange Server has a Primary and an Archive: -Mailbox Primary or Archive.' }
+    if ($MimeConversion -eq 'Exchange' -and $Mode -eq 'ImportEml') { throw '-MimeConversion Exchange converts the messages with Exchange Online: it is not available for an Exchange Server target. Leave it out (the own conversion is the default).' }
+    foreach ($cloudOnly in 'PrimaryMailboxId', 'ArchiveMailboxId', 'LocationsFile', 'TargetArchiveMailboxId') {
+        if ($PSBoundParameters.ContainsKey($cloudOnly) -and $Mode -ne 'Copy' -or ($cloudOnly -eq 'TargetArchiveMailboxId' -and $PSBoundParameters.ContainsKey($cloudOnly))) {
+            throw "-$cloudOnly is an Exchange Online id: a mailbox of an Exchange Server is named by its SMTP address ($(if ($Mode -eq 'Copy') { '-TargetMailboxId, and -TargetMailbox Archive for its archive' } else { '-MailboxId, and -Mailbox Archive for its archive' }))."
+        }
+    }
+    if ($Mode -in 'Import', 'ImportPst', 'ImportEml' -and -not $batchMode -and -not $ResolveEml) {
+        $onPremAddress = if ($MailboxId) { $MailboxId.Trim() } elseif ($PSBoundParameters.ContainsKey('UserPrincipalName')) { [string]$UserPrincipalName } else { '' }
+        if (-not $onPremAddress) { throw 'With -TargetServer, name the mailbox to write into by its SMTP address: -MailboxId alex@contoso.com (add -Mailbox Archive for its archive). The account of the Microsoft 365 configuration is never assumed for an Exchange Server.' }
+        Initialize-MbtEngine
+        $onPremTargetId = ConvertTo-MbtExchangeMailboxId -Address $onPremAddress -Mailbox $(if ($Mailbox -eq 'Archive') { 'Archive' } else { 'Primary' })
+    }
+}
+
+$pstMaxBytes = if ($PSBoundParameters.ContainsKey('PstMaxSizeMiB')) { $PstMaxSizeMiB * 1MB } else { [long]($PstMaxSizeGB * 1024) * 1MB }
 if ($batchMode) {
     if ($Mode -notin 'Export', 'Import', 'ImportPst', 'ImportEml', 'Copy') { throw '-MailboxCsv and -ResumeBatch belong to -Mode Export, Import, ImportPst, ImportEml and Copy.' }
     if ($BatchName -and $ResumeBatch -and $BatchName.Trim() -ine $ResumeBatch.Trim()) { throw '-BatchName and -ResumeBatch name two batches: give one of them.' }
@@ -909,6 +1063,7 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
     }
     elseif ($MailboxId -and -not (Test-MbtMailboxAddress $MailboxId)) { $copy.SourceId = ConvertTo-MbtMailboxId -Value $MailboxId -TenantId $TenantId }
     $copy.SourceAddress = if ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) { $MailboxId.Trim() } elseif ($MailboxId -or $SelectionFile) { '' } else { [string]$UserPrincipalName }
+    if ($onPremTarget -and -not ($TargetMailboxId -and (Test-MbtMailboxAddress $TargetMailboxId))) { throw 'With -TargetServer, name the mailbox to write into by its SMTP address: -TargetMailboxId alex@contoso.com (the mailbox on the Exchange Server; -TargetMailbox Archive for its archive).' }
     if ($TargetMailboxId -and (Test-MbtMailboxAddress $TargetMailboxId)) { $copy.TargetAddress = $TargetMailboxId.Trim() }
     elseif ($TargetMailboxId) { $copy.TargetId = ConvertTo-MbtMailboxId -Value $TargetMailboxId -TenantId $TenantId }
     elseif (-not $useCertificate) { $copy.TargetAddress = [string]$UserPrincipalName }
@@ -936,15 +1091,21 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
         $copy.Parts = @([pscustomobject]@{ SourceKind = [string]$copy.SourceKind; SourceId = [string]$copy.SourceId; TargetKind = [string]$copy.TargetKind; TargetId = [string]$copy.TargetId; Root = [string]$TargetRoot })
     }
     $copy.SourceText = if ($copy.Both) { 'Primary + Archive' } else { [string]$copy.SourceKind }
+    if ($onPremTarget) {
+        # the target places are mailboxes of the Exchange Server, named by the address: EWS:<address> and EWS:<address>#archive
+        foreach ($part in $copy.Parts) { $part.TargetId = ConvertTo-MbtExchangeMailboxId -Address $copy.TargetAddress -Mailbox $part.TargetKind }
+        if (-not $copy.Both) { $copy.TargetId = @($copy.Parts)[0].TargetId }
+    }
     if ($useCertificate) {
         if (-not $TargetMailboxId) { throw 'The application has no mailbox of its own: give the mailbox to write into with -TargetMailboxId (its address).' }
         if (-not $copy.SourceAddress -and -not $UserPrincipalName) { throw 'Give the mailbox to read: -UserPrincipalName (its address), or -MailboxId.' }
         if (-not $UserPrincipalName) { $UserPrincipalName = $copy.SourceAddress }
     }
-    elseif ($copy.TargetAddress -and $UserPrincipalName -and $copy.TargetAddress -ine $UserPrincipalName) {
+    elseif (-not $onPremTarget -and $copy.TargetAddress -and $UserPrincipalName -and $copy.TargetAddress -ine $UserPrincipalName) {
         throw "A delegated sign-in writes into the mailbox of the signed-in account only ($UserPrincipalName): $($copy.TargetAddress) is another mailbox, and the service refuses a delegated write into another person's or a shared mailbox. Nothing was started, so nothing was read: sign in as the application (-AppOnly) to write into $($copy.TargetAddress), or copy into $UserPrincipalName."
     }
-    foreach ($part in $copy.Parts) {
+    # the same address in Exchange Online and on an Exchange Server are two mailboxes: a copy between them is the point of -TargetServer
+    foreach ($part in @(if (-not $onPremTarget) { $copy.Parts })) {
         if ($part.SourceKind -ceq $part.TargetKind -and (($copy.SourceAddress -and $copy.SourceAddress -ieq $copy.TargetAddress) -or ($part.SourceId -and $part.SourceId -ieq $part.TargetId))) {
             throw "The source and the target are the same mailbox location (the $($part.SourceKind) mailbox of $(if ($copy.SourceAddress) { $copy.SourceAddress } else { $part.SourceId })): a copy writes into another location. Choose another $(if ($copy.Both) { '-TargetLayout, ' })-TargetMailbox, another -TargetMailboxId, or another source."
         }
@@ -1017,6 +1178,7 @@ if ($bannerSource) { $bannerDetails.Source = @('Folder', $bannerSource) }
 if ($OutputPst) { $bannerDetails.Output = @('Folder', $OutputPst) }
 if ($arrivalPeriod) { $bannerDetails.Period = @('Clock', $arrivalPeriod.Describe()) }
 if ($Destination) { $bannerDetails.Output = @('Folder', $Destination) }
+if ($onPremTarget) { $bannerDetails.Exchange = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $TargetServer, $onPremAccess, $(if ($TargetCredential) { $TargetCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME" }))) }
 if ($cliJob) { $bannerDetails.Job = @('Folder', ($cliJob.Name + $(if ($cliJob.Reused) { ' (the same command again: this job continues)' }))) }
 if ($logPath) { $bannerDetails.Log = @('Log', $logPath) }
 Write-MbtBanner -Title 'Mailbox Transfer' -Subtitle $bannerSubtitle -Details $bannerDetails
@@ -1198,6 +1360,19 @@ function Connect-AppOnlyForTransfer {
     return $session
 }
 
+# -TargetServer: signs in to the Exchange Server and opens the target mailbox once (a wrong account, a missing right or a wrong address stops here, before any plan).
+function Connect-OnPremTarget([string]$Id) {
+    $who = if ($TargetCredential) { $TargetCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME (the account running the tool)" }
+    $what = if ($Id) { ' to open the mailbox ' + [MailboxTransfer.EwsMailbox]::Address($Id) + $(if ([MailboxTransfer.EwsMailbox]::IsArchive($Id)) { ' (its archive)' }) } else { '' }
+    Write-MbtItem INFO ("connecting to the Exchange Server {0} as {1}, by {2}{3}" -f $TargetServer, $who, $(if ($onPremAccess -eq 'Impersonation') { 'impersonation' } else { 'FullAccess' }), $what)
+    $arguments = @{ Server = $TargetServer; Access = $onPremAccess; Configuration = $config }
+    if ($TargetCredential) { $arguments.Credential = $TargetCredential }
+    if ($Id) { $arguments.MailboxId = $Id }
+    $x = Connect-MbtExchangeServer @arguments
+    if ($Id) { Write-MbtItem OK ("Exchange Server {0}: signed in as {1}; the mailbox can be opened" -f $x.Url, $x.Account) }
+    else { Write-MbtItem INFO ("Exchange Server {0}: ready for {1} (the sign-in is checked on the first mailbox read)" -f $x.Url, $x.Account) }
+}
+
 function Connect-ForTransfer {
     Resolve-OtherArchive
     if ($useCertificate) { return (Connect-AppOnlyForTransfer) }
@@ -1328,6 +1503,15 @@ function Set-CopySourceId([string]$Kind, [string]$Id) {
 # A copy, after the sign-in and before anything is read: the id of each target mailbox location, whether it can be read, and that it is not the source. A copy that would be refused at the end
 # (the target cannot be written, the target is the source) must be refused before hours of reading.
 function Resolve-CopyTarget {
+    if ($onPremTarget) {
+        Connect-OnPremTarget ([string]@($copy.Parts)[0].TargetId)
+        foreach ($id in @($copy.Parts | ForEach-Object { [string]$_.TargetId } | Select-Object -Unique)) {
+            try { $folders = @((Get-MbtMailboxApi -MailboxId $id).GetFolderTree($id)) }
+            catch { throw "The mailbox $id on the Exchange Server cannot be read, so nothing can be written into it: $($_.Exception.Message). Nothing was read from the source." }
+            Write-MbtItem OK "target: $([MailboxTransfer.EwsMailbox]::Address($id))$(if ([MailboxTransfer.EwsMailbox]::IsArchive($id)) { ' (archive)' }) on the Exchange Server ($(Format-MbtNumber $folders.Count) folders) can be reached"
+        }
+        return
+    }
     $resolved = @{}
     foreach ($part in @($copy.Parts)) {
         $kind = $part.TargetKind
@@ -1543,6 +1727,10 @@ function Invoke-BatchRun {
             & $stop @("The batch $id was started with the period '$(if ($wasPeriod) { $wasPeriod.Describe() } else { 'all dates' })', this run asks '$(if ($nowPeriod) { $nowPeriod.Describe() } else { 'all dates' })'. Continuing it would mix two periods in the stores of the batch. Give the same period, or another -BatchName."); return
         }
     }
+    # an Exchange Server target: given now, or kept by the first run of the batch
+    $batchOnPrem = $onPremTarget -or ($stored.Contains('OnPremises') -and [bool]$stored.OnPremises)
+    if ($onPremTarget) { $pass['TargetServer'] = $TargetServer; $pass['TargetAccess'] = $onPremAccess }
+    elseif ($batchOnPrem) { $script:TargetServer = [string]$pass['TargetServer']; $script:onPremAccess = if ($pass['TargetAccess']) { [string]$pass['TargetAccess'] } else { 'Impersonation' } }
     $givenAuth = $useCertificate -or $boundParameters.ContainsKey('UserPrincipalName') -or $boundParameters.ContainsKey('TenantId') -or $boundParameters.ContainsKey('ClientId')
     $appOnly = [bool]$useCertificate
     $signInUser = if ($appOnly) { '' } else { [string]$UserPrincipalName }
@@ -1562,8 +1750,10 @@ function Invoke-BatchRun {
     $globalOutput = if ($OutputPst) { $OutputPst } elseif ($batch -and $stored.Contains('OutputPst')) { [string]$stored.OutputPst } else { '' }
     $storeBase = if ($boundParameters.ContainsKey('StorePath')) { $StorePath } elseif ($batch -and $stored.Contains('StoreBase') -and $stored.StoreBase) { [string]$stored.StoreBase } else { Join-Path (Join-Path $work 'stores') $id }
     $parallel = if ($boundParameters.ContainsKey('ParallelMailboxes')) { $ParallelMailboxes } elseif ($batch -and $batch.Contains('parallel')) { [int]$batch.parallel } else { 1 }
-    if (-not $appOnly -and -not $signInUser) { & $stop @('Delegated sign-in needs the account that signs in: give -UserPrincipalName (or set Tenant.UserPrincipalName in the configuration), or sign in as the application (-AppOnly).'); return }
-    $option = @{ AppOnly = $appOnly; SignInUser = $signInUser; OutputPst = $globalOutput; StoreBase = $storeBase; Pass = $pass }
+    # an import into an Exchange Server signs in to nothing in Microsoft 365: each line names its mailbox by its address
+    if ($batchOnPrem -and $Mode -ne 'Copy') { $signInUser = '' }
+    if (-not $appOnly -and -not $signInUser -and -not ($batchOnPrem -and $Mode -ne 'Copy')) { & $stop @('Delegated sign-in needs the account that signs in: give -UserPrincipalName (or set Tenant.UserPrincipalName in the configuration), or sign in as the application (-AppOnly).'); return }
+    $option = @{ AppOnly = $appOnly; SignInUser = $signInUser; OutputPst = $globalOutput; StoreBase = $storeBase; Pass = $pass; OnPremises = $batchOnPrem }
 
     # the whole CSV file, before anything starts
     if ($MailboxCsv) {
@@ -1573,9 +1763,9 @@ function Invoke-BatchRun {
             if ($Folder) { $choice.Folder = $Folder }
             if ($arrivalPeriod) { $choice.Period = $arrivalPeriod }
             if ($RecoverableItemsFolders) { $choice.RecoverableItemsFolders = $RecoverableItemsFolders }
-            Read-MbtCopyBatchCsv -Path $MailboxCsv -DefaultSourceLocation $Mailbox -DefaultTargetLocation $TargetMailbox -DefaultTargetLayout $TargetLayout -DefaultTargetRoot $TargetRoot -DefaultTargetArchiveRoot $TargetArchiveRoot -StoreBase $storeBase -Choice $choice -SignedInUser $signInUser -AppOnly:$appOnly
+            Read-MbtCopyBatchCsv -Path $MailboxCsv -DefaultSourceLocation $Mailbox -DefaultTargetLocation $TargetMailbox -DefaultTargetLayout $TargetLayout -DefaultTargetRoot $TargetRoot -DefaultTargetArchiveRoot $TargetArchiveRoot -StoreBase $storeBase -Choice $choice -SignedInUser $signInUser -AppOnly:$appOnly -OnPremisesTarget:$batchOnPrem
         }
-        else { Read-MbtImportBatchCsv -Path $MailboxCsv -Mode $Mode -DefaultLocation $Mailbox -DefaultTargetRoot $TargetRoot -DefaultSourceMailbox $SourceMailbox -MergeWellKnown:$MergeWellKnown -SignedInUser $signInUser -AppOnly:$appOnly -WorkFolder $work }
+        else { Read-MbtImportBatchCsv -Path $MailboxCsv -Mode $Mode -DefaultLocation $Mailbox -DefaultTargetRoot $TargetRoot -DefaultSourceMailbox $SourceMailbox -MergeWellKnown:$MergeWellKnown -SignedInUser $signInUser -AppOnly:$appOnly -WorkFolder $work -OnPremisesTarget:$batchOnPrem }
         if ($csv.Problems.Count) { & $stop $csv.Problems; return }
         if ($batch) {
             $diff = @(if ($Mode -eq 'Export') { Compare-MbtBatchRow -Batch $batch -Row $csv.Rows } elseif ($Mode -eq 'Copy') { Compare-MbtCopyBatchRow -Batch $batch -Row $csv.Rows } else { Compare-MbtImportBatchRow -Batch $batch -Row $csv.Rows })
@@ -1588,7 +1778,7 @@ function Invoke-BatchRun {
             $batch = New-MbtBatch -Id $id -Csv ([IO.Path]::GetFullPath($MailboxCsv)) -Row $csv.Rows -Option $option -Parallel $parallel -Mode $Mode
         }
     }
-    if ($Mode -ne 'Export' -and -not $appOnly) {
+    if ($Mode -ne 'Export' -and -not $appOnly -and -not $batchOnPrem) {
         $foreign = @(@($batch.rows) | Where-Object { [string]$_.upn -ine $signInUser })
         if ($foreign.Count) {
             & $stop @($foreign | Select-Object -First 10 | ForEach-Object { "$($_.upn) is not the signed-in account ($signInUser). A delegated sign-in writes into its own mailbox only: sign in as the application (-AppOnly) to continue this batch." })
@@ -1622,9 +1812,19 @@ function Invoke-BatchRun {
 
     # one sign-in for the whole batch: the account or the application is checked here, and what is cached serves every mailbox silently
     if ($counts.Complete -lt $counts.Total) {
-        if ($appOnly) { $script:UserPrincipalName = if ($Mode -eq 'Copy') { [string]@($batch.rows)[0].sourceUpn } else { [string]@($batch.rows)[0].upn } }
-        $null = Connect-ForTransfer
-        Disconnect-MbtGraph
+        if ($batchOnPrem) {
+            # the account of the Exchange Server, checked on the first line that is not complete (each line opens its own mailbox)
+            $firstRow = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
+            if (-not $firstRow) { $firstRow = @($batch.rows)[0] }
+            $firstKind = if ([string]$firstRow.location -eq 'Archive') { 'Archive' } else { 'Primary' }
+            Connect-OnPremTarget (ConvertTo-MbtExchangeMailboxId -Address ([string]$firstRow.upn) -Mailbox $firstKind)
+            Disconnect-MbtExchangeServer
+        }
+        if (-not ($batchOnPrem -and $Mode -ne 'Copy')) {
+            if ($appOnly) { $script:UserPrincipalName = if ($Mode -eq 'Copy') { [string]@($batch.rows)[0].sourceUpn } else { [string]@($batch.rows)[0].upn } }
+            $null = Connect-ForTransfer
+            Disconnect-MbtGraph
+        }
     }
     try {
         $purge = Invoke-MbtJobRetention -WorkFolder $work -RetentionDays $config.Jobs.RetentionDays -OverviewBudgetSeconds $overviewBudgetSeconds
@@ -1682,7 +1882,7 @@ try {
                 }
                 if ($ResolveAbsent) {
                     if (-not ($Unknown -and $Check)) { throw '-ResolveAbsent needs -Unknown -Check: it settles the rows for which the check found no matching item in the target folder.' }
-                    $null = Connect-ForTransfer
+                    if ($onPremTarget) { Connect-OnPremTarget $null } else { $null = Connect-ForTransfer }
                     $store = Open-MbtExportStore -Path $StorePath
                     $settledRows = @(Resolve-MbtImportUnknown -Store $store -Absent -JobName $(if ($PSBoundParameters.ContainsKey('JobName')) { $JobName }) -WhatIf:$dryRun -Confirm:$false)
                     if ($dryRun) { Write-MbtItem WARN 'WhatIf: no row was settled.' }
@@ -1691,7 +1891,7 @@ try {
                 }
                 $store = Open-MbtExportStore -Path $StorePath -ReadOnly
                 if ($Unknown) {
-                    if ($Check) { $null = Connect-ForTransfer }
+                    if ($Check) { if ($onPremTarget) { Connect-OnPremTarget $null } else { $null = Connect-ForTransfer } }
                     $rows = @(Get-MbtImportUnknown -Store $store -Check:$Check)
                     if (-not $rows) { Write-MbtItem OK 'no import row is Unknown' }
                     foreach ($u in $rows) {
@@ -2017,10 +2217,10 @@ try {
                 if (-not $PstPath) { throw '-PstPath is required: a PST file, several files or a folder of PST files.' }
                 if ($Mailbox -eq 'All') { throw '-Mailbox All is for Export. An import goes into one mailbox: Primary, Archive or AuxArchive (-MailboxId).' }
                 if (-not $TargetRoot -and -not $MergeWellKnown) { throw '-TargetRoot is required: the folder below which the folders of the PST are created (for instance Imported/2019), or -MergeWellKnown.' }
-                $null = Connect-ForTransfer
-                $targetKind = Get-AskedKind
+                if ($onPremTarget) { Connect-OnPremTarget $onPremTargetId; $targetKind = if ($Mailbox -eq 'Archive') { 'Archive' } else { 'Primary' } }
+                else { $null = Connect-ForTransfer; $targetKind = Get-AskedKind }
                 $pstJob = if ($PSBoundParameters.ContainsKey('JobName')) { $JobName } else { 'pstimport' }
-                $r = Import-MbtPst -Path $PstPath -Mailbox $targetKind -MailboxId $MailboxId -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -LocationsFile $LocationsFile `
+                $r = Import-MbtPst -Path $PstPath -Mailbox $targetKind -MailboxId $(if ($onPremTarget) { $onPremTargetId } else { $MailboxId }) -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -LocationsFile $LocationsFile `
                     -TargetFolder $TargetRoot -FolderMap $MappingFile -MergeWellKnown:$MergeWellKnown -PerFileSubfolder:$PerFileSubfolder -NoCheck:$NoCheck -Repair:$Repair -RepairLevel $RepairLevel `
                     -IncludeFolder $IncludeFolder -ExcludeFolder $ExcludeFolder -KeepDamagedAttachments:$KeepDamagedAttachments -JournalPath (Join-Path $TempPath 'pstimport.db') -WorkPath (Join-Path $TempPath 'pstimport-work') -JobName $pstJob `
                     -Concurrency $Concurrency -MaxAttempts $MaxAttempts -NoAutoReconcile:$NoAutoReconcile -ReconcileDelaySeconds $ReconcileDelaySeconds -ReconcileRounds $ReconcileRounds `
@@ -2092,9 +2292,12 @@ try {
                     Write-MbtItem OK ("{0} file(s) settled as {1}: {2}" -f $settled.Count, $ResolveEml, ($settled -join ', '))
                     break
                 }
-                $null = Connect-ForTransfer
-                $targetKind = Get-AskedKind
-                $targetId = Resolve-MbtMailboxId -Mailbox $targetKind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $MailboxId -LocationsFile $LocationsFile
+                if ($onPremTarget) { Connect-OnPremTarget $onPremTargetId; $targetId = $onPremTargetId }
+                else {
+                    $null = Connect-ForTransfer
+                    $targetKind = Get-AskedKind
+                    $targetId = Resolve-MbtMailboxId -Mailbox $targetKind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $MailboxId -LocationsFile $LocationsFile
+                }
                 $r = Import-MbtEml -Path $EmlPath -MailboxId $targetId -TargetRoot $TargetRoot -MimeConversion $MimeConversion -Unread:$Unread -NoResume:$NoResume -IncludeFolder $IncludeFolder -ExcludeFolder $ExcludeFolder -CancellationToken (Get-MbtStopToken) -WhatIf:$dryRun -Confirm:$false
                 Write-MbtItem OK ("imported {0}, already done {1}, failed {2}, unknown {3}; {4} folder(s) created; state {5}" -f $r.Done, $r.Resumed, $r.Failed, $r.Unknown, $r.FoldersCreated, $r.StatePath)
                 if ($r.Filtered) { Write-MbtItem INFO ("{0} file(s) left out: their folder is not chosen (-IncludeFolder / -ExcludeFolder)" -f $r.Filtered) }
@@ -2170,10 +2373,18 @@ try {
                 }
                 $sourceId = Get-StoreMailboxId $sourceKind
                 Write-MbtJobStep -Id check -State done -Msg 'The export store is open.'
-                if ($Mode -ne 'Copy') { $null = Connect-ForTransfer }
-                $targetKind = Get-AskedKind
-                $targetId = Resolve-MbtMailboxId -Mailbox $targetKind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId `
-                    -MailboxId $MailboxId -Store $store -LocationsFile $LocationsFile
+                if ($onPremTarget) {
+                    # an Exchange Server mailbox: named by its address (a copy set it for this part), nothing to look up in Exchange Online
+                    $targetKind = if ($Mode -eq 'Copy') { [string]$Mailbox } elseif ($Mailbox -eq 'Archive') { 'Archive' } else { 'Primary' }
+                    $targetId = if ($Mode -eq 'Copy') { [string]$MailboxId } else { $onPremTargetId }
+                    if ($Mode -ne 'Copy') { Connect-OnPremTarget $targetId }
+                }
+                else {
+                    if ($Mode -ne 'Copy') { $null = Connect-ForTransfer }
+                    $targetKind = Get-AskedKind
+                    $targetId = Resolve-MbtMailboxId -Mailbox $targetKind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId `
+                        -MailboxId $MailboxId -Store $store -LocationsFile $LocationsFile
+                }
                 if ($targetKind -eq 'AuxArchive') {
                     # an auxiliary archive named by the operator is recorded as such (the import itself learns the others from the redirects)
                     $null = Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -AuxArchiveMailboxId $targetId -SkipGraph -Verbose:$false
@@ -2257,10 +2468,10 @@ try {
 exit $exitCode
 
 # SIG # Begin signature block
-# MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDKd2jaTpuhOmuP
-# FBhoicq/mwyuH3NAm6OR16HJDBB3l6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCGH7lcN7Eo8XiE
+# Ngft2eJPrOJT2BMTGfnfpryNP5ZpYaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -2332,133 +2543,133 @@ exit $exitCode
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIYETCCGA0CAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCD69nwY06o3
-# G6yHQ8wro0ccGSjKdxAsjWboqI80ihcCNTANBgkqhkiG9w0BAQEFAASCAgAaDNud
-# T8ABX+EovdghKy9iyZgVm5gmINCUgQWkpqUyLbEbB3t4U0hZhtx7OGCzcUYeUShW
-# 6DYYdiG1mYA1/LT7P4xrxMcrdsipgaYsgmc76o+kxt5MsBMJFxol++AhSPeGdepu
-# Jbk6PuD+2ZY83xYGCabb5ED0NevPJvtL0MZHjb7ZpqYLN5FXesRz2Mf6IvZ2XiPl
-# 3yt6mbtaSWxZ57w071is1RIN7eKGd301QFUCvzL+sxi8G1T1dxH+9BTfEbWqY1sC
-# xgXSL0tmI8CxlfnYhdPGC39pcV94pzWao7jeDOzfoYNf00s2YUdpmP9dFegz0D8Z
-# XUzlpqFYi5SQt3xPW6d7I72K178Teh+/ZsmUuwj+Xi+z8YnTGzk4sJjmxfnYf2qF
-# 7gKX61c9630awY11qhl4Ad+TtGo6P3+eEK0lGPJO9ZbFLUoC1O+zC25ykkwRJwAY
-# azCMC/D7ZUlQdMUvxfmIvwafcnobo/HTtWd4GvBzHVWfBwE+vMsUjZ3TrWGIHsIL
-# hkjHyj0qWuCaZlXkFBDxYSgrbgPho77Ckj4kBC3As9m9jJ8YRY1q1UqLJZeWNPBd
-# M4iiHUwM3TVEQ+dA+yDtUeYg6cpNie/p887QXt6d/NAxOiwN4FPI9fLKij+ZsngX
-# pHKKEeFEmpNjxJReNBf7z0bJ+wgkbBI5M9SqFKGCFM4wghTKBgorBgEEAYI3AwMB
-# MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
-# BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIK6tba0xv1+EjlUmmeZJyPY7idgXiD6hGXyRxKgwlvVLAggPE4TyWC5e
-# dRgPMjAyNjExMjcwNTI2NDNaMAMCAQECECFAMWoGtql22tt6gbgZaU2gghGnMIIE
-# 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
-# CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
-# BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
-# c3N1aW5nIFJTQSBDQSAyMB4XDTI2MDYxMjE3MjI0NloXDTM2MDYwOTE3MjI0NVow
-# bjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
-# MREwDwYDVQQKDAhTU0wgQ29ycDEqMCgGA1UEAwwhU1NMLmNvbSBUaW1lc3RhbXBp
-# bmcgVW5pdCAyMDI2IEUxMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6CWLuGYT
-# LkiSOPMLNskOBthXsIhRSA46feOQwvSLcDaNh6vxUzBKEx1KdFBRFs7OHrnH/K0V
-# A6MbDQIFpUg0PaOCAVIwggFOMB8GA1UdIwQYMBaAFHCaZcFDgKP86bFkiW7xMJwJ
-# Icl8ME0GCCsGAQUFBwEBBEEwPzA9BggrBgEFBQcwAoYxaHR0cDovL2NlcnQuc3Ns
-# LmNvbS9TU0wuY29tLXRpbWVTdGFtcGluZy1JLVIyLmNlcjBRBgNVHSAESjBIMDwG
-# DCsGAQQBgqkwAQMGATAsMCoGCCsGAQUFBwIBFh5odHRwczovL3d3dy5zc2wuY29t
-# L3JlcG9zaXRvcnkwCAYGZ4EMAQQCMBYGA1UdJQEB/wQMMAoGCCsGAQUFBwMIMEIG
-# A1UdHwQ7MDkwN6A1oDOGMWh0dHA6Ly9jcmxzLnNzbC5jb20vU1NMLmNvbS10aW1l
-# U3RhbXBpbmctSS1SMi5jcmwwHQYDVR0OBBYEFCesA1a6KGq6FzuDPUB/eagk7MM8
-# MA4GA1UdDwEB/wQEAwIHgDANBgkqhkiG9w0BAQsFAAOCAgEAT3ZuzvwDnsIZTXBn
-# +hjmuBXgzB12fbYxT9uYe6ZvhvpbZWKcyDQgacETkPw8k6yeqnYCYyFZ063lMPEq
-# AhAD2nMG614Zh7PtHW9DWqfsgivxbPYBeN+t7UxgkYT3expbWMdPEqBtWVyHOvLc
-# KvMxgJWfJjANwVkwVDfky/j7cf28+iimN8PKc7S/u8/LenRRnV2W2YfncRnkz9Cf
-# s5nRDzaZguiHrrp2GxwgnNQSH4GBjHOl3PzLsnVbGoZKi4ZEjgXups4mGGOK7+GB
-# 2HAlQn+OS944cHqlkH0gElt2WezoCNRpELph9qaxuBnjSEqXWWfgE6yGBwO0uxKN
-# qpWVTHmAwr6SvBPofxubXIuEn9ivR4CLOuAxUSrJ41ZBg/qqG0oJjF6GkRKbxq7c
-# yWSkEZYJhmKCg2Hg5fXHagOxiwbmn5JPZ1vhWCrbk3v/dTx2gvTK5+erC5H9/rTc
-# ljUI776yd2rfhjfkpvyAsbtXs4D7nrnw8i9wor5+fdtRSJBVxqzLmykFftoL0Up2
-# Q++tyKCUdribdcnrB4HKS3s+t3AjdcbA06DCL8GifQi9fL0yRBRNlA4o6BP+Sr75
-# 5MaCNjURYZDvDyxJHBBT7cqjZIwsiR8s+6860noFbBBtdge2Iw7CPC/1Q31I27hV
-# olS7B0yao3v8X2MtWy3msZlXTcEwggXdMIIDxaADAgECAgh7LJvTFoAymTANBgkq
-# hkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNV
-# BAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8GA1UEAwwo
-# U1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAeFw0xNjAy
-# MTIxNzM5MzlaFw00MTAyMTIxNzM5MzlaMHwxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
-# DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjEYMBYGA1UECgwPU1NMIENvcnBvcmF0
-# aW9uMTEwLwYDVQQDDChTU0wuY29tIFJvb3QgQ2VydGlmaWNhdGlvbiBBdXRob3Jp
-# dHkgUlNBMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA+Q/doyt9y9Aq
-# /uxnhabnLhu6d+Hj9a+k7PpKXZHEV0drGHdrdvL9k+Q9D8IWngtmw1aUnheDhc5W
-# 7/IW/QBi9SIJVOhlF05BueBPRpeqG8i4bmJeabFf2yoCfvxsyvNB2O3Q6Pw/YUjt
-# sAMUHRAOSxngu07shmX/NvNeZwILnYZVYf16OO3+4hkAt2+hUGJ1dDyg+sglkrRu
-# eiLH+B6h47LdkTGrKx0E/6VKBDfphaQzK/3i1lU0fBmkSmjHsqjTt8qhk4jrwZe8
-# jPkd2SKEJHTHBD1qqSmTzOu4W+H+XyWqNFjIwSNUnRuYEcM4nH49hmylD0CGfAL0
-# XAJPKMuucZ8POsgz/hElNer8usVgPdl8GNWyqdN1eANyIso6wx/vLOUuqfqeLLZR
-# Rv2vA9bqYGjqhRY2a4XpHsCz3cQk3IAqgUFtlD7I4MmBQQCeXr9/xQiYohgsQkCz
-# +W84J0tOgPQ9gUfgiHzqHM61dVxRLhwrfxpyKOcAtdF0xtfkn60Hk7ZTNTX8N+TD
-# 9l0WviFz3pIK+KBjaryWkmo++LxlVZve9Q2JJgT8JRqmJWnLwm3KfOJZX5es6+8u
-# yLzXG1k8K8zyGciTaydjGc/86Sb4ynGbf5P+NGeETpnr/LN4CTNwumamdu0bc+sa
-# pQ3EIhMglFYKTixsTrH9z5wJuqIz7YcCAwEAAaNjMGEwHQYDVR0OBBYEFN0ECQei
-# 9Xp9UlMSkpXuOIAlDaZZMA8GA1UdEwEB/wQFMAMBAf8wHwYDVR0jBBgwFoAU3QQJ
-# B6L1en1SUxKSle44gCUNplkwDgYDVR0PAQH/BAQDAgGGMA0GCSqGSIb3DQEBCwUA
-# A4ICAQAgGBGUKfsmnRweHnBh8ZVyk3EkrWiTWI4yrxuzcAP8JSt0hZA9eGr0uYul
-# lzu1GJG7Hqf5QFuR+VWZrx4R0Fwdp2bjsZQHDDI5puobsHnYHZxwROOK3cT5lR+K
-# OEM/AYWlR6c9RrK85SJo93uc2Cw+CiHILTOsv8WBmTF0wXVxxb6x8CNF9J1r/Blj
-# naO8BMYYCyW7U4kPs4BQ3kXuRH+rlHhkmNP2KN2H2HBldPsOuRPrpw9hqTKWzN67
-# 7WNMGLupQPegVG4giHF1GOp6tDRy4CMnd1y2kOqGJUCr7zMPy5+CvqIg+/a1LRrm
-# woWxdA/7yGUCpFIBR91JIsG/2OtrrH7e7GMzFbcjCI/GD41BWt2OxbmP5UU/eNu6
-# 0htAsf5xTT/ggaK6XrTsFeCT3QgffuFVmQsh3pOeCvvmo0m9NjD+53eyoHWXtS2B
-# iBdlIPfakACfyVLMMso1fPU9D9gr1/UmbMkGNJYW6nBZGjJ5eQu2iH8PUkg9v2zY
-# okQu0U63cljTiROV/kSr+NeLG26cvCygW9VqAK9fN+HV+hALmJyG5yaPzvDsbopX
-# C4DjTrLAoGNhkLpVaDd0araS25+hhiK2ZScO7LafQmDkZ8K12kELxNOLYRu8+h+R
-# K9dEB166KazZxenvU0ha64DxKFghzbAGVfsnP1OQcKkEHlcnuTCCBsswggSzoAMC
-# AQICEFKdu8K4iYf1g4DgsOuiBjYwDQYJKoZIhvcNAQELBQAwfDELMAkGA1UEBhMC
-# VVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMRgwFgYDVQQKDA9T
-# U0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5jb20gUm9vdCBDZXJ0aWZpY2F0
-# aW9uIEF1dGhvcml0eSBSU0EwHhcNMjYwNjEyMTY0MjE1WhcNNDEwMjEyMTczOTM5
-# WjByMQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0
-# b24xETAPBgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFt
-# cGluZyBJc3N1aW5nIFJTQSBDQSAyMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIIC
-# CgKCAgEAny+r5nNNkLwxRps2B3laUGNU9y7vWiJ5013yf0iXz65bQdwa9bjj8l/S
-# keXqHGqfSh2Foae+80E8mDEf93oIwjsy2CX2cXmKxqtF8HJGYB4f6yRhKED50wkb
-# OysL02IXf+/EZna44jffhhVz4OU/k52xQ/PnIg/uFhc2Wk+Sc/CHqAr+lYVkPz7L
-# y5RqB9f1RKGr9JC37W1LgVdHC50dNIdsa3QXPhltYZubR3npE4Bbfi0joUW5n5O0
-# ayweN45R/YVLxA0YGlp1OHVfVnsqXq8bhnw1Lc4kjJ6XOgXlOlw/a8ze57TvbduZ
-# l3ehewTmvO0Aky/nqOWDS9IPPxdxdG6vprBbSuHlxNANBAbHTiFgkfZmf0dZYlT/
-# AnZIoFxAq0HILPolf4OgWgET76SiWSlm2XYRIXwVjpeqG0plvXwRIQBzSiEJj7Qe
-# QFnCvHx4gQMINvN3+yG/1rxhEbajGve0tTP3lX4PPOHVAE0QJp4ZzPI1YYJkhVRr
-# iVVxVRU4Fsg4BPwP6I+YLmHb1tZ4RLwOFNLh/gJYDgPlChCoxOogFxXgwPZZrDyE
-# RYB0aeOexW0OKacN4RRu9cqF2KKu/Ab5AL7eYDLVGUPrEEyYbIMApVKqpebc0/jD
-# QniC+3rkauRAjgVc8m1ip/CQgG1Dw4Z9ulVRAY9VR6Za26LsTbUCAwEAAaOCAVEw
-# ggFNMBIGA1UdEwEB/wQIMAYBAf8CAQAwHwYDVR0jBBgwFoAU3QQJB6L1en1SUxKS
-# le44gCUNplkwTQYIKwYBBQUHAQEEQTA/MD0GCCsGAQUFBzAChjFodHRwOi8vY2Vy
-# dC5zc2wuY29tL1NTTGNvbS1Sb290Q0EtUlNBLTQwOTYtUjEuY2VyMD8GA1UdIAQ4
-# MDYwNAYEVR0gADAsMCoGCCsGAQUFBwIBFh5odHRwczovL3d3dy5zc2wuY29tL3Jl
-# cG9zaXRvcnkwEwYDVR0lBAwwCgYIKwYBBQUHAwgwQgYDVR0fBDswOTA3oDWgM4Yx
-# aHR0cDovL2NybHMuc3NsLmNvbS9TU0xjb20tUm9vdENBLVJTQS00MDk2LVIxLmNy
-# bDAdBgNVHQ4EFgQUcJplwUOAo/zpsWSJbvEwnAkhyXwwDgYDVR0PAQH/BAQDAgGG
-# MA0GCSqGSIb3DQEBCwUAA4ICAQBlFFvNMemA6iBiBYo56IKQjWhWuQaYKuo4qpf0
-# KJNERAt1gz+HsA2SL3xA/V+EA8SRPNP9SvX0is+5mDsppYvpKyYGqYP36YFW0mbF
-# 1F0ZtXxumCUUO/ZV5mBNKDf5Q4PY7Qb0eWAepUc0rNJr/Mvn5ZiXfJPxDb2xmcg8
-# aRD652/nr+Ork2UBP0E43iJdI4LF7Vs29R3SGRLYZOxM15DI4QebsKRl0KDlf4Om
-# YGCKc7umTxibkZtN1C1KWgnf9jadU/JwnySaYEBgx6/v+FVC6SGONziY7TcvI9MV
-# +qYxHUPlOm6AaQP2dS4bjWXnm86ldCbUkxtOACumSfT97077JNiVa7PZ1IBkd/2P
-# E1AC8gs7U+/Yk1BN9XRPIi15k/uA1xF9oeee5KGjyiGKkqIT7W8QkgUT5zeCinFK
-# kcKafZMcROSVYpXtmtQqGGR2g4uPYqJ0K1hms6gJXrHt/34p8M9PrV8oNWe0Zl1E
-# rDMtXndUg3qhJL4pA3ZUlo7w5lM5ml+A7ijr/3Gk2v4QRoDeE2ShmTXdHgtqo8L/
-# fT119mYcETycE2NYGRXsBl3N0rzDsHRr8P3TrprqhRrX04iS0P7eQ+lDxgS3yhGn
-# 3OzWGhDt9Gf2x1qe0/qdhFAVOkXxzMZz4Uat6xsAfzX0+/m8GEKW5Ojw/HY+kLvV
-# wzSPOzGCAlYwggJSAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
-# czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
-# JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
-# AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTEyNzA1MjY0M1owKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIJib
-# elvCd6lxb6R2ZAIWk3M6BO9+t+ibYSU9Vd/ECeKNMIHIBgsqhkiG9w0BCRACLzGB
-# uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
-# dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
-# c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
-# YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEAzKj499N7XWtD4YMZVKTy/WoacMXEl7e8xBAtEQGNTKECIGEi
-# JlcUJTo/9jb+Kbs8PzXmwDVs5TdA7gLTR4dXX3v7
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDXWU/jmG+Y
+# R4IY9oaEsWb/RjfUwO1hbMMcFUDliuXe9DANBgkqhkiG9w0BAQEFAASCAgCDta5L
+# DiZJMASxhhfJO2m74iIxYxa9qCAng6RYqIlgxvBEqtvA3rWVRDiYJ48VbHnE0BSH
+# sK4J4npxjFx8b9DYZDrbJg2LUz1js6qhhS+x2WqUcv1F11s5lOEE6HSC5ySujqvA
+# cUcRbb6xAb7tl1AEVzF2pp7CuWZXDs0TquKW9m32Obz2cl89hYZbhqTUXHc2G3wp
+# ZRF+gDCBteaiNvPezwgM31Cdxju/4+6iFnMvcWqqLCxM1ISWooiVCGDdvzvhZmLp
+# 4CvV/2IzZTsaisokR3xO0noRKYGODHJU2Grx+3Qtr0O5wVmGknnCtSTWWZy+2zwR
+# lDTHUxelLoA5/ihVHt0vA7TOhcsn/FSaHpE0O1LD3qqoDNa6M3I1wx6dusg3RyiO
+# 20kHWu1jXanatykFpLjCx96mXB0+C7Ek6FldEDcTAqyEicaKIKKXXhQJZ3gsfidF
+# JnEm1cknjalUS9icyTpGTOESuWML7jYeK5fiDxrHzH5DpTBeBhV3E+WfsuhgaGzD
+# M49p7KLwH+rEvUwHC9a58F3nAGzFNrLNYesunjRopZ2v+QnddqMKL6bGmADY+OlG
+# 9WDXS0uIeRau4+lqufgNuMwYCGVXUcfb6a/GuJ4p4Ng9DsWSXZpWoxF61em1Aba/
+# 2xs8hicEUZpSybrEQtVinRLSBzJ0SAOj2Ey6A6GCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
+# AgEFAAQgdcqN1F193/XQThoEKweEP9gU/FG2hEaJ+d/AQ+C3w40CCHlCtYSEbQPj
+# GA8yMDI2MTIwOTEyMzQxNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
+# DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
+# BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
+# MjYwNjEyMTcyMjQ2WhcNMzYwNjA5MTcyMjQ1WjBuMQswCQYDVQQGEwJVUzEOMAwG
+# A1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAPBgNVBAoMCFNTTCBDb3Jw
+# MSowKAYDVQQDDCFTU0wuY29tIFRpbWVzdGFtcGluZyBVbml0IDIwMjYgRTEwWTAT
+# BgcqhkjOPQIBBggqhkjOPQMBBwNCAAToJYu4ZhMuSJI48ws2yQ4G2FewiFFIDjp9
+# 45DC9ItwNo2Hq/FTMEoTHUp0UFEWzs4eucf8rRUDoxsNAgWlSDQ9o4IBUjCCAU4w
+# HwYDVR0jBBgwFoAUcJplwUOAo/zpsWSJbvEwnAkhyXwwTQYIKwYBBQUHAQEEQTA/
+# MD0GCCsGAQUFBzAChjFodHRwOi8vY2VydC5zc2wuY29tL1NTTC5jb20tdGltZVN0
+# YW1waW5nLUktUjIuY2VyMFEGA1UdIARKMEgwPAYMKwYBBAGCqTABAwYBMCwwKgYI
+# KwYBBQUHAgEWHmh0dHBzOi8vd3d3LnNzbC5jb20vcmVwb3NpdG9yeTAIBgZngQwB
+# BAIwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwgwQgYDVR0fBDswOTA3oDWgM4YxaHR0
+# cDovL2NybHMuc3NsLmNvbS9TU0wuY29tLXRpbWVTdGFtcGluZy1JLVIyLmNybDAd
+# BgNVHQ4EFgQUJ6wDVrooaroXO4M9QH95qCTswzwwDgYDVR0PAQH/BAQDAgeAMA0G
+# CSqGSIb3DQEBCwUAA4ICAQBPdm7O/AOewhlNcGf6GOa4FeDMHXZ9tjFP25h7pm+G
+# +ltlYpzINCBpwROQ/DyTrJ6qdgJjIVnTreUw8SoCEAPacwbrXhmHs+0db0Nap+yC
+# K/Fs9gF4363tTGCRhPd7GltYx08SoG1ZXIc68twq8zGAlZ8mMA3BWTBUN+TL+Ptx
+# /bz6KKY3w8pztL+7z8t6dFGdXZbZh+dxGeTP0J+zmdEPNpmC6IeuunYbHCCc1BIf
+# gYGMc6Xc/MuydVsahkqLhkSOBe6mziYYY4rv4YHYcCVCf45L3jhweqWQfSASW3ZZ
+# 7OgI1GkQumH2prG4GeNISpdZZ+ATrIYHA7S7Eo2qlZVMeYDCvpK8E+h/G5tci4Sf
+# 2K9HgIs64DFRKsnjVkGD+qobSgmMXoaREpvGrtzJZKQRlgmGYoKDYeDl9cdqA7GL
+# Buafkk9nW+FYKtuTe/91PHaC9Mrn56sLkf3+tNyWNQjvvrJ3at+GN+Sm/ICxu1ez
+# gPueufDyL3Civn5921FIkFXGrMubKQV+2gvRSnZD763IoJR2uJt1yesHgcpLez63
+# cCN1xsDToMIvwaJ9CL18vTJEFE2UDijoE/5KvvnkxoI2NRFhkO8PLEkcEFPtyqNk
+# jCyJHyz7rzrSegVsEG12B7YjDsI8L/VDfUjbuFWiVLsHTJqje/xfYy1bLeaxmVdN
+# wTCCBd0wggPFoAMCAQICCHssm9MWgDKZMA0GCSqGSIb3DQEBCwUAMHwxCzAJBgNV
+# BAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjEYMBYGA1UE
+# CgwPU1NMIENvcnBvcmF0aW9uMTEwLwYDVQQDDChTU0wuY29tIFJvb3QgQ2VydGlm
+# aWNhdGlvbiBBdXRob3JpdHkgUlNBMB4XDTE2MDIxMjE3MzkzOVoXDTQxMDIxMjE3
+# MzkzOVowfDELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdI
+# b3VzdG9uMRgwFgYDVQQKDA9TU0wgQ29ycG9yYXRpb24xMTAvBgNVBAMMKFNTTC5j
+# b20gUm9vdCBDZXJ0aWZpY2F0aW9uIEF1dGhvcml0eSBSU0EwggIiMA0GCSqGSIb3
+# DQEBAQUAA4ICDwAwggIKAoICAQD5D92jK33L0Cr+7GeFpucuG7p34eP1r6Ts+kpd
+# kcRXR2sYd2t28v2T5D0PwhaeC2bDVpSeF4OFzlbv8hb9AGL1IglU6GUXTkG54E9G
+# l6obyLhuYl5psV/bKgJ+/GzK80HY7dDo/D9hSO2wAxQdEA5LGeC7TuyGZf82815n
+# AgudhlVh/Xo47f7iGQC3b6FQYnV0PKD6yCWStG56Isf4HqHjst2RMasrHQT/pUoE
+# N+mFpDMr/eLWVTR8GaRKaMeyqNO3yqGTiOvBl7yM+R3ZIoQkdMcEPWqpKZPM67hb
+# 4f5fJao0WMjBI1SdG5gRwzicfj2GbKUPQIZ8AvRcAk8oy65xnw86yDP+ESU16vy6
+# xWA92XwY1bKp03V4A3IiyjrDH+8s5S6p+p4stlFG/a8D1upgaOqFFjZrhekewLPd
+# xCTcgCqBQW2UPsjgyYFBAJ5ev3/FCJiiGCxCQLP5bzgnS06A9D2BR+CIfOoczrV1
+# XFEuHCt/GnIo5wC10XTG1+SfrQeTtlM1Nfw35MP2XRa+IXPekgr4oGNqvJaSaj74
+# vGVVm971DYkmBPwlGqYlacvCbcp84llfl6zr7y7IvNcbWTwrzPIZyJNrJ2MZz/zp
+# JvjKcZt/k/40Z4ROmev8s3gJM3C6ZqZ27Rtz6xqlDcQiEyCUVgpOLGxOsf3PnAm6
+# ojPthwIDAQABo2MwYTAdBgNVHQ4EFgQU3QQJB6L1en1SUxKSle44gCUNplkwDwYD
+# VR0TAQH/BAUwAwEB/zAfBgNVHSMEGDAWgBTdBAkHovV6fVJTEpKV7jiAJQ2mWTAO
+# BgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggIBACAYEZQp+yadHB4ecGHx
+# lXKTcSStaJNYjjKvG7NwA/wlK3SFkD14avS5i6WXO7UYkbsep/lAW5H5VZmvHhHQ
+# XB2nZuOxlAcMMjmm6huwedgdnHBE44rdxPmVH4o4Qz8BhaVHpz1GsrzlImj3e5zY
+# LD4KIcgtM6y/xYGZMXTBdXHFvrHwI0X0nWv8GWOdo7wExhgLJbtTiQ+zgFDeRe5E
+# f6uUeGSY0/Yo3YfYcGV0+w65E+unD2GpMpbM3rvtY0wYu6lA96BUbiCIcXUY6nq0
+# NHLgIyd3XLaQ6oYlQKvvMw/Ln4K+oiD79rUtGubChbF0D/vIZQKkUgFH3Ukiwb/Y
+# 62usft7sYzMVtyMIj8YPjUFa3Y7FuY/lRT9427rSG0Cx/nFNP+CBorpetOwV4JPd
+# CB9+4VWZCyHek54K++ajSb02MP7nd7KgdZe1LYGIF2Ug99qQAJ/JUswyyjV89T0P
+# 2CvX9SZsyQY0lhbqcFkaMnl5C7aIfw9SSD2/bNiiRC7RTrdyWNOJE5X+RKv414sb
+# bpy8LKBb1WoAr1834dX6EAuYnIbnJo/O8OxuilcLgONOssCgY2GQulVoN3RqtpLb
+# n6GGIrZlJw7stp9CYORnwrXaQQvE04thG7z6H5Er10QHXroprNnF6e9TSFrrgPEo
+# WCHNsAZV+yc/U5BwqQQeVye5MIIGyzCCBLOgAwIBAgIQUp27wriJh/WDgOCw66IG
+# NjANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
+# EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
+# A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
+# Fw0yNjA2MTIxNjQyMTVaFw00MTAyMTIxNzM5MzlaMHIxCzAJBgNVBAYTAlVTMQ4w
+# DAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENv
+# cnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENB
+# IDIwggIiMA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQCfL6vmc02QvDFGmzYH
+# eVpQY1T3Lu9aInnTXfJ/SJfPrltB3Br1uOPyX9KR5eocap9KHYWhp77zQTyYMR/3
+# egjCOzLYJfZxeYrGq0XwckZgHh/rJGEoQPnTCRs7KwvTYhd/78RmdrjiN9+GFXPg
+# 5T+TnbFD8+ciD+4WFzZaT5Jz8IeoCv6VhWQ/PsvLlGoH1/VEoav0kLftbUuBV0cL
+# nR00h2xrdBc+GW1hm5tHeekTgFt+LSOhRbmfk7RrLB43jlH9hUvEDRgaWnU4dV9W
+# eyperxuGfDUtziSMnpc6BeU6XD9rzN7ntO9t25mXd6F7BOa87QCTL+eo5YNL0g8/
+# F3F0bq+msFtK4eXE0A0EBsdOIWCR9mZ/R1liVP8CdkigXECrQcgs+iV/g6BaARPv
+# pKJZKWbZdhEhfBWOl6obSmW9fBEhAHNKIQmPtB5AWcK8fHiBAwg283f7Ib/WvGER
+# tqMa97S1M/eVfg884dUATRAmnhnM8jVhgmSFVGuJVXFVFTgWyDgE/A/oj5guYdvW
+# 1nhEvA4U0uH+AlgOA+UKEKjE6iAXFeDA9lmsPIRFgHRp457FbQ4ppw3hFG71yoXY
+# oq78BvkAvt5gMtUZQ+sQTJhsgwClUqql5tzT+MNCeIL7euRq5ECOBVzybWKn8JCA
+# bUPDhn26VVEBj1VHplrbouxNtQIDAQABo4IBUTCCAU0wEgYDVR0TAQH/BAgwBgEB
+# /wIBADAfBgNVHSMEGDAWgBTdBAkHovV6fVJTEpKV7jiAJQ2mWTBNBggrBgEFBQcB
+# AQRBMD8wPQYIKwYBBQUHMAKGMWh0dHA6Ly9jZXJ0LnNzbC5jb20vU1NMY29tLVJv
+# b3RDQS1SU0EtNDA5Ni1SMS5jZXIwPwYDVR0gBDgwNjA0BgRVHSAAMCwwKgYIKwYB
+# BQUHAgEWHmh0dHBzOi8vd3d3LnNzbC5jb20vcmVwb3NpdG9yeTATBgNVHSUEDDAK
+# BggrBgEFBQcDCDBCBgNVHR8EOzA5MDegNaAzhjFodHRwOi8vY3Jscy5zc2wuY29t
+# L1NTTGNvbS1Sb290Q0EtUlNBLTQwOTYtUjEuY3JsMB0GA1UdDgQWBBRwmmXBQ4Cj
+# /OmxZIlu8TCcCSHJfDAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggIB
+# AGUUW80x6YDqIGIFijnogpCNaFa5Bpgq6jiql/Qok0REC3WDP4ewDZIvfED9X4QD
+# xJE80/1K9fSKz7mYOymli+krJgapg/fpgVbSZsXUXRm1fG6YJRQ79lXmYE0oN/lD
+# g9jtBvR5YB6lRzSs0mv8y+flmJd8k/ENvbGZyDxpEPrnb+ev46uTZQE/QTjeIl0j
+# gsXtWzb1HdIZEthk7EzXkMjhB5uwpGXQoOV/g6ZgYIpzu6ZPGJuRm03ULUpaCd/2
+# Np1T8nCfJJpgQGDHr+/4VULpIY43OJjtNy8j0xX6pjEdQ+U6boBpA/Z1LhuNZeeb
+# zqV0JtSTG04AK6ZJ9P3vTvsk2JVrs9nUgGR3/Y8TUALyCztT79iTUE31dE8iLXmT
+# +4DXEX2h557koaPKIYqSohPtbxCSBRPnN4KKcUqRwpp9kxxE5JVile2a1CoYZHaD
+# i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
+# UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
+# vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
+# cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
+# MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
+# bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
+# AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
+# DxcNMjYxMjA5MTIzNDE2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgxNnetoqiyGPHzYbuhhFQl4v7/kdg
+# jVSevww8L0kWl88wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
+# DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
+# Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQC2e+4fnwZJ
+# Z/dQbTOaIzh76vx0L84OPNlSEgQvs5/+2wIhAJbUw2WWoAOf1rxDm99S7cRFfZ7+
+# uRRclrhr4IwrBEuZ
 # SIG # End signature block

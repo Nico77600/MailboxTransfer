@@ -8,7 +8,7 @@
         Invoke-MailboxTransfer.ps1, Start-MailboxTransferConsole.ps1 and .cmd, MailboxTransfer.psd1 and .psm1, PackageIntegrity.psd1,
         product.json, README.md, LICENSE, THIRD-PARTY-NOTICES.md, CHANGELOG.md and SECURITY.md (copied from the repository root),
         module\ (console, events, EML), src\ (C# engine sources and the verifier), lib\sqlite\, config\MailboxTransfer.config.psd1,
-        docs\ (the two HTML guides, which carry their pictures, and the events contract).
+        docs\ (the three HTML guides, which carry their pictures, and the events contract).
     It never copies tests\, tools\, out\, the local configuration (config\*.local.psd1) or the Markdown guides and the pictures of
     docs\images (the HTML guides are self-contained).
 
@@ -128,7 +128,7 @@ foreach ($path in @($Destination, "$Destination.zip")) {
 
 # ---- Files needed at run time (paths relative to package\, the same as in the extracted ZIP) -----------------
 $skipDirectories = @('docs\images')
-$skipFiles = @('docs\MailboxTransfer-Guide.md', 'docs\MailboxTransfer-UserGuide.md', 'config\MailboxTransfer.config.local.psd1', 'config\MailboxTransfer.config.cache')
+$skipFiles = @('docs\MailboxTransfer-Guide.md', 'docs\MailboxTransfer-UserGuide.md', 'docs\MailboxTransfer-Setup.md', 'config\MailboxTransfer.config.local.psd1', 'config\MailboxTransfer.config.cache')
 $files = [Collections.Generic.List[string]]::new()
 foreach ($file in Get-ChildItem -LiteralPath $packageRoot -Recurse -File -Force) {
     $relative = [IO.Path]::GetRelativePath($packageRoot, $file.FullName)
@@ -155,7 +155,7 @@ foreach ($name in 'tests', 'tools', 'out', 'logs', 'data', 'bin') {
     if (Test-Path -LiteralPath (Join-Path $Destination $name)) { $problems.Add("Folder $name\ must not be in the package.") }
 }
 foreach ($required in 'Invoke-MailboxTransfer.ps1', 'Start-MailboxTransferConsole.ps1', 'Start-MailboxTransferConsole.cmd', 'MailboxTransfer.psd1', 'MailboxTransfer.psm1', 'product.json',
-    'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'CHANGELOG.md', 'SECURITY.md', 'config\MailboxTransfer.config.psd1', 'docs\MailboxTransfer-Guide.html', 'docs\MailboxTransfer-UserGuide.html', 'src\Test-PackageIntegrity.ps1') {
+    'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'CHANGELOG.md', 'SECURITY.md', 'config\MailboxTransfer.config.psd1', 'docs\MailboxTransfer-Guide.html', 'docs\MailboxTransfer-UserGuide.html', 'docs\MailboxTransfer-Setup.html', 'src\Test-PackageIntegrity.ps1') {
     if (-not (Test-Path -LiteralPath (Join-Path $Destination $required) -PathType Leaf)) { $problems.Add("Expected file missing from the package: $required") }
 }
 if (-not $DevelopmentMode -and -not (Test-Path -LiteralPath (Join-Path $Destination 'PackageIntegrity.psd1'))) { $problems.Add('PackageIntegrity.psd1 is missing.') }

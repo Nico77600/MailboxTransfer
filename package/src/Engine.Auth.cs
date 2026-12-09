@@ -624,9 +624,22 @@ namespace MailboxTransfer
                     {
                         throw new InvalidOperationException("The application " + ClientId + " is not found in the tenant " + TenantId + " (check -ClientId and -TenantId). " + ex.Message, ex);
                     }
+                    catch (Exception ex) when (KeyFailure(ex) != null)
+                    {
+                        throw new InvalidOperationException("The private key of the certificate " + CertificateThumbprint + " cannot be used by the account running the tool (" + KeyFailure(ex).Message.Trim()
+                            + "): for a certificate of LocalMachine\\My, give that account Read on its private key (certlm.msc > the certificate > All Tasks > Manage Private Keys).", ex);
+                    }
                 }
                 return _current.AccessToken;
             }
+        }
+
+        /// <summary>The error of the private key in an error of the sign-in (Keyset does not exist, access denied to the key), or null.</summary>
+        static Exception KeyFailure(Exception ex)
+        {
+            for (Exception e = ex; e != null; e = e.InnerException)
+                if (e is CryptographicException) return e;
+            return null;
         }
 
         /// <summary>The token source expected by GraphClient.</summary>

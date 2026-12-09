@@ -128,8 +128,37 @@ namespace MailboxTransfer
         /// request was sent to, the mailbox id of the Location, and the Location without its query. It runs on the thread of the request.
         /// </summary>
         public Action<string, string, string> MailboxRedirected;
+        /// <summary>
+        /// An Exchange Server front end (EWS) says why it failed in the header X-CasErrorCode when the body is empty (ServerLocatorError: no server for the mailbox, its database is
+        /// not mounted). True: that header is the error code when the body has none. Off for Microsoft Graph, whose answers are read as they were measured.
+        /// </summary>
+        public bool UseCasErrorCode;
 
         public ThrottleEvent[] GetThrottleEvents() { lock (_lock) { return ThrottleEvents.ToArray(); } }
+
+        /// <summary>
+        /// A refusal that is not an HTTP 429 / 503, such as ErrorServerBusy of an Exchange Server (a SOAP fault with the wait in BackOffMilliseconds), treated as one: counted,
+        /// shown to the observer (the jobs lower their concurrency), every worker waits until it is over. Returns after the wait.
+        /// </summary>
+        public void ReportThrottle(int status, double seconds, string method, string url, CancellationToken ct = default(CancellationToken))
+        {
+            TimeSpan delay = TimeSpan.FromSeconds(Math.Max(0, Math.Min(seconds, Options.MaxRetryAfterSeconds)));
+            TimeSpan scaled = TimeSpan.FromTicks((long)(delay.Ticks * Options.DelayScale));
+            ThrottleEvent ev;
+            lock (_lock)
+            {
+                RetryCount++; Delays.Add(delay);
+                if (status == 429) Throttled429++; else if (status == 503) Unavailable503++;
+                if (scaled > TimeSpan.Zero && DateTime.UtcNow + scaled > _gateUntilUtc) _gateUntilUtc = DateTime.UtcNow + scaled;
+                Uri u;
+                ev = new ThrottleEvent { Utc = DateTime.UtcNow, Status = status, WaitSeconds = delay.TotalSeconds, HadRetryAfter = true, Method = method, Host = url != null && Uri.TryCreate(url, UriKind.Absolute, out u) ? u.Host : null };
+                if (ThrottleEvents.Count >= 2000) ThrottleEvents.RemoveAt(0);
+                ThrottleEvents.Add(ev);
+            }
+            if (ThrottleHandler != null) { try { ThrottleHandler(ev); } catch (Exception) { } }
+            if (scaled > TimeSpan.Zero) ct.WaitHandle.WaitOne(scaled);
+            ct.ThrowIfCancellationRequested();
+        }
 
         public GraphClient(Func<string> tokenProvider, GraphOptions options = null, HttpMessageHandler handler = null)
         {
@@ -292,6 +321,8 @@ namespace MailboxTransfer
                 string body = ReadErrorBody(resp);
                 string code, message;
                 ParseError(body, out code, out message);
+                IEnumerable<string> cas;
+                if (UseCasErrorCode && string.IsNullOrEmpty(code) && resp.Headers.TryGetValues("X-CasErrorCode", out cas)) foreach (string v in cas) { code = v; break; }
                 resp.Dispose();
                 throw new GraphException(status, code,
                     method + " " + Redact(url) + " -> " + status + " " + (code ?? "") + (message == null ? "" : ": " + message), Redact(url));
@@ -374,11 +405,29 @@ namespace MailboxTransfer
             catch { return ""; }
         }
 
-        /// <summary>Graph answers {"error":{"code","message"}}; the Outlook endpoint answers {"Message":"..."}.</summary>
+        static readonly Regex XmlResponseCode = new Regex(@"<(?:\w+:)?ResponseCode>(?<v>[^<]+)</", RegexOptions.Compiled);
+        static readonly Regex XmlMessageText = new Regex(@"<(?:\w+:)?(?:MessageText|Message|faultstring)>(?<v>[^<]+)</", RegexOptions.Compiled);
+        static readonly Regex XmlFaultCode = new Regex(@"<faultcode[^>]*>(?:\w+:)?(?<v>[^<]+)</", RegexOptions.Compiled);
+        static readonly Regex XmlBackOff = new Regex(@"Name=""BackOffMilliseconds""\s*>(?<v>\d+)<", RegexOptions.Compiled);
+
+        /// <summary>
+        /// Graph answers {"error":{"code","message"}}; the Outlook endpoint answers {"Message":"..."}; an Exchange Server (EWS) answers a SOAP fault, whose ResponseCode is the code
+        /// and MessageText (or faultstring) the message; the wait of ErrorServerBusy is added to the message as "BackOffMilliseconds=n".
+        /// </summary>
         static void ParseError(string body, out string code, out string message)
         {
             code = null; message = null;
             if (string.IsNullOrWhiteSpace(body)) return;
+            if (body.TrimStart().StartsWith("<", StringComparison.Ordinal))
+            {
+                Match c = XmlResponseCode.Match(body), m = XmlMessageText.Match(body), b = XmlBackOff.Match(body);
+                if (!c.Success) c = XmlFaultCode.Match(body);
+                if (c.Success) code = System.Net.WebUtility.HtmlDecode(c.Groups["v"].Value.Trim());
+                if (m.Success) message = System.Net.WebUtility.HtmlDecode(m.Groups["v"].Value.Trim());
+                else if (!c.Success) message = body.Length > 300 ? body.Substring(0, 300) : body;
+                if (b.Success) message = (message ?? "") + " (BackOffMilliseconds=" + b.Groups["v"].Value + ")";
+                return;
+            }
             try
             {
                 using (var doc = JsonDocument.Parse(body))

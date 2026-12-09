@@ -2,6 +2,22 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
+## 1.5.0 — 2026-12-09
+
+### Added
+- **Import into an Exchange Server (on-premises)**: an import (export store, PST, `.eml` files) or a copy from Exchange Online can write into a mailbox of Exchange 2016, 2019 or Subscription Edition, its Primary or its Archive, through Exchange Web Services (`-TargetServer`, `-TargetAccess Impersonation|FullAccess`, `-TargetCredential`; console: **Where is the mailbox? › On an Exchange Server**). Resumable, nothing created twice, batches included. No app registration for that side.
+- **Setup guide**: a new guide for the administrators (app registration, certificate, the server variant in the machine store, the Exchange Server account).
+- **The console explains more**: what the words mean, numbered steps after a job that needs something from you, a first-time hint, and *Copy to another mailbox* shown with the reason when it is not available.
+
+### Changed
+- The certificate made by the setup script is RSA 4096 with a non-exportable key; the tool checks that the account can use the private key and says how to grant it (instead of *Keyset does not exist*).
+- SQLite libraries: Microsoft.Data.Sqlite 11.0.0, SQLitePCLRaw 3.0.5, SQLite 3.55.0 (stores of earlier versions open as before).
+- Every parameter of the command line has its help (`Get-Help .\Invoke-MailboxTransfer.ps1 -Parameter *`); `-MaxAttempts` is checked (1 to 20) as in the console.
+
+### Fixed
+- The console's *Reset* of *Tries per item* came back to 6 instead of the default 3.
+- PowerShell 7.7 printed a warning (*NoTypeInformation is obsolete*) when a report was written to CSV.
+
 ## 1.4.0 — 2026-11-27
 
 ### Added
