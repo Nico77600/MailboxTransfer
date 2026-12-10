@@ -502,7 +502,7 @@ function Set-MbtGuiScenario {
         'ExportFromEverythingArchive' { Initialize-MbtGuiScenarioExport -Kinds Archive; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportPlanEverything' { Initialize-MbtGuiScenarioExport; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage }
         'ImportFromTicks' { Set-MbtGuiScenario 'ImportFrom'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; Show-MbtGuiPage }
-        'ExportFromExchangeServerConnect' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerConnect' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage; Scroll-MbtGuiScenarioLeftColumn }
         'ExportFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromExchangeServerEverything' { Initialize-MbtGuiScenarioExchangeSource; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromExchangeServerOtherAccount' { Initialize-MbtGuiScenarioExchangeSource -Disconnected -Other; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
@@ -566,6 +566,20 @@ function Set-MbtGuiScenario {
     }
     if ($Name -in 'ImportFrom') { Open-MbtGuiFirstFolder 'import' }
     if ($Name -in 'ImportTo', 'ImportPlan') { }
+}
+
+function Scroll-MbtGuiScenarioLeftColumn {
+    <# The left column of a page with two columns is scrolled to its end (the picture of the Connect button of the Exchange Server). #>
+    $script:Gui.Window.Content.UpdateLayout()
+    $find = $null
+    $find = {
+        param($node)
+        if ($node -is [Windows.Controls.ScrollViewer] -and $node.ScrollableHeight -gt 0 -and $node -ne $script:Gui.C.PageScroll) { $node.ScrollToEnd(); return $true }
+        for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($node); $i++) { if (& $find ([Windows.Media.VisualTreeHelper]::GetChild($node, $i))) { return $true } }
+        return $false
+    }
+    $null = & $find $script:Gui.C.Page
+    $script:Gui.Window.Content.UpdateLayout()
 }
 
 function Get-MbtGuiScenarioStep {

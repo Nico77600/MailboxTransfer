@@ -209,6 +209,34 @@ function Test-MbtGuiOnPremSource {
     return ((Get-MbtGuiProp $S 'Task' '') -in 'export', 'mailcopy') -and ((Get-MbtGuiProp $S 'SrcKind' 'cloud') -eq 'onprem')
 }
 
+function Get-MbtGuiSourceOnPrem {
+    <# The export or the copy being set up reads a mailbox of an Exchange Server (on-premises). #>
+    return (Test-MbtGuiOnPremSource -S $script:Gui.S)
+}
+
+function Get-MbtGuiSourceMailbox {
+    <# The mailbox that is read, as every page names it: the address on the Exchange Server, the other mailbox opened by its address, or the signed-in one. #>
+    $s = $script:Gui.S
+    if (Get-MbtGuiSourceOnPrem) { return [string]$s.SrcAddress }
+    if ($s.Task -in 'export', 'mailcopy' -and $s.Shared) { return [string]$s.Shared }
+    return [string]$s.Mailbox
+}
+
+function Get-MbtGuiSourceTitle {
+    <# The mailbox that is read, with the Exchange Server it is on when it is on one. #>
+    $s = $script:Gui.S
+    if (Get-MbtGuiSourceOnPrem) { return "$($s.SrcAddress) (Exchange Server $(Get-MbtGuiServerHost $s.SrcServer))" }
+    return [string]$s.Mailbox
+}
+
+function Get-MbtGuiStoreMailboxName {
+    <# The name that the store of an export or of a copy is made of: the mailbox, and for an Exchange Server the server too (the same address in the cloud is another mailbox). #>
+    $s = $script:Gui.S
+    if (Get-MbtGuiSourceOnPrem) { return "exchange-$((Get-MbtGuiServerHost $s.SrcServer).ToLowerInvariant())-$($s.SrcAddress)" }
+    if ($s.Task -eq 'mailcopy' -and $s.Shared) { return [string]$s.Shared }
+    return [string]$s.Mailbox
+}
+
 function Get-MbtGuiServerHost {
     <# The name of the host of an Exchange Server as typed (mail.contoso.com, or the https address of its Exchange Web Services). #>
     param([string]$Server)

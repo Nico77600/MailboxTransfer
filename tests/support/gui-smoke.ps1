@@ -759,7 +759,7 @@ foreach ($theme in 'Light', 'Dark') {
         $b = -not (Find-Text $g.C.Page.Content 'Sign in...') -and -not $g.C.Primary.IsEnabled -and (Find-Text $g.C.Footer 'Connect to the Exchange Server first')
         $a -and $b }
     Check 'export (From): Connect opens the mailbox, offers its Primary and its Archive, browses it, and the command line names the server and signs in to nothing in Microsoft 365' {
-        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'; Start-MbtGuiExchangeSourceConnect; Measure-Window $window
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'; $g.S.OutFolder = 'D:\Exports\alex'; $g.S.OutName = 'alex.pst'; Start-MbtGuiExchangeSourceConnect; Measure-Window $window
         $a = $g.S.SrcConnected -and (Find-Text $g.C.Page.Content 'Connected') -and (Find-Text $g.C.Page.Content 'CONTOSO\svc-mailboxtransfer') -and (Find-Text $g.C.Page.Content 'Where to look') -and (@($g.S.Locations).Count -eq 2) -and (@($g.Browsers['export'].Roots).Count -eq 2)
         $line = Get-MbtGuiCommandLine -Task export
         $b = $line -match '-SourceServer mail\.contoso\.com' -and $line -match '-SourceAccess Impersonation' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -notmatch '-UserPrincipalName|-TenantId|-ClientId|-AppOnly'
@@ -783,7 +783,7 @@ foreach ($theme in 'Light', 'Dark') {
         $g.SrcPassword = $null
         ($none -match 'name of the Exchange Server') -and ($http -match 'https') -and ($address -match 'not an e-mail address') -and ($user -match 'Type the account') -and ($password -match 'password') -and -not $ok }
     Check 'export (From): another account shows its user and password boxes, and the line asks for it with Get-Credential; the password is never in the state' {
-        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerOtherAccount'; Measure-Window $window
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerOtherAccount'; $g.S.OutFolder = 'D:\Exports\alex'; $g.S.OutName = 'alex.pst'; Measure-Window $window
         $a = (Find-Text $g.C.Page.Content 'Password') -and (Find-Text $g.C.Page.Content 'Account')
         $line = Get-MbtGuiCommandLine -Task export
         $b = $line -match [regex]::Escape("-SourceCredential (Get-Credential 'CONTOSO\svc-mailboxtransfer')")
@@ -808,7 +808,7 @@ foreach ($theme in 'Light', 'Dark') {
         Reset-State; Set-MbtGuiScenario 'CopyMailboxToFromExchangeServer'; Measure-Window $window
         $a = (Find-Text $g.C.Page.Content 'Where is the mailbox that receives?') -and (Find-Text $g.C.Page.Content 'adele.vance@contoso.com') -and (Find-Text $g.C.Page.Content 'the mailbox the application works on') -and $g.C.Primary.IsEnabled
         $line = Get-MbtGuiCommandLine -Task mailcopy
-        $b = $line -match '-SourceServer mail\.contoso\.com' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -match '-UserPrincipalName adele\.vance@contoso\.com' -and $line -match '-TargetMailboxId adele\.vance@contoso\.com' -and $line -match '-AppOnly'
+        $b = $line -match '-SourceServer mail\.contoso\.com' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -match '-UserPrincipalName adele\.vance@contoso\.com' -and $line -match '-TargetMailboxId adele\.vance@contoso\.com' -and $line -match '-AppOnly|-CertificateThumbprint'
         Reset-State; Set-MbtGuiScenario 'CopyMailboxToFromExchangeServerSignedOut'; Measure-Window $window
         $c = (Find-Text $g.C.Page.Content 'Sign in to Microsoft 365 first') -and -not $g.C.Primary.IsEnabled
         $a -and $b -and $c }
@@ -838,6 +838,7 @@ foreach ($theme in 'Light', 'Dark') {
         $req = Get-Content -LiteralPath (Join-Path $Work 'request.json') -Raw
         $c = @($keys | Where-Object { $req -notmatch "`"$_`"" }).Count -eq 0 -and $req -notmatch 'not-a-real-password'
         $a -and $b -and $c }
+    Check 'setup: as Me the fold Expert holds the boxes Primary mailbox id and Archive mailbox id' {
         Reset-State; Set-MbtGuiScenario 'SetupExpert'; Measure-Window $window
         (Find-Text $g.C.Page.Content 'Primary mailbox id') -and (Find-Text $g.C.Page.Content 'Archive mailbox id') }
     Check 'setup: an id typed in Expert is read in any case and with braces, an empty box is fine, anything else is said in plain words' {

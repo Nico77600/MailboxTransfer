@@ -342,39 +342,11 @@ function Build-MbtGuiImportPlanPage {
 
 #region An Exchange Server (on-premises) as the source of an export or a copy ---------------------------------------------------
 
-function Get-MbtGuiSourceOnPrem {
-    <# The export or the copy being set up reads a mailbox of an Exchange Server (on-premises). #>
-    return (Test-MbtGuiOnPremSource -S $script:Gui.S)
-}
-
 function Get-MbtGuiSourceReady {
     <# The mailbox that is read can be looked into: the sign-in to Microsoft 365 is made, or the Exchange Server is connected. #>
     $s = $script:Gui.S
     if (Get-MbtGuiSourceOnPrem) { return [bool]$s.SrcConnected }
     return [bool]$s.Signed
-}
-
-function Get-MbtGuiSourceMailbox {
-    <# The mailbox that is read, as every page names it: the address on the Exchange Server, the other mailbox opened by its address, or the signed-in one. #>
-    $s = $script:Gui.S
-    if (Get-MbtGuiSourceOnPrem) { return [string]$s.SrcAddress }
-    if ($s.Task -in 'export', 'mailcopy' -and $s.Shared) { return [string]$s.Shared }
-    return [string]$s.Mailbox
-}
-
-function Get-MbtGuiSourceTitle {
-    <# The mailbox that is read, with the Exchange Server it is on when it is on one. #>
-    $s = $script:Gui.S
-    if (Get-MbtGuiSourceOnPrem) { return "$($s.SrcAddress) (Exchange Server $(Get-MbtGuiServerHost $s.SrcServer))" }
-    return [string]$s.Mailbox
-}
-
-function Get-MbtGuiStoreMailboxName {
-    <# The name that the store of an export or of a copy is made of: the mailbox, and for an Exchange Server the server too (the same address in the cloud is another mailbox). #>
-    $s = $script:Gui.S
-    if (Get-MbtGuiSourceOnPrem) { return "exchange-$((Get-MbtGuiServerHost $s.SrcServer).ToLowerInvariant())-$($s.SrcAddress)" }
-    if ($s.Task -eq 'mailcopy' -and $s.Shared) { return [string]$s.Shared }
-    return [string]$s.Mailbox
 }
 
 function Get-MbtGuiSourceAccount {
@@ -937,11 +909,11 @@ function New-MbtGuiMailCopyFolderOptions {
 
 function New-MbtGuiCopyDestinationCard {
     <# The first question of the To page of a copy: is the mailbox that receives in Microsoft 365 or on an Exchange Server of the organisation? #>
-    $s = $script:Gui.S
+    $g = $script:Gui; $s = $g.S
     $setKind = {
         param($kind)
         if ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -eq $kind) { return }
-        $s.McDest = $kind; $s.ExProblem = ''; $s.PlanState = 'idle'; $s.Confirmed = $false; $script:Gui.McTargetArchive = $null
+        $s.McDest = $kind; $s.ExProblem = ''; $s.PlanState = 'idle'; $s.Confirmed = $false; $g.McTargetArchive = $null
         Show-MbtGuiPage
     }.GetNewClosure()
     $cloud = New-GuiOption -Type Radio -Group mcdest -Title 'In Microsoft 365 (Exchange Online)' -Hint 'The usual case: the mailbox is in the cloud.' -Checked ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -ne 'onprem') -Margin '0' -OnChange { & $setKind 'cloud' }.GetNewClosure()

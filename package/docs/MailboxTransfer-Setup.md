@@ -12,7 +12,7 @@ scope: The tool never gets more than you grant
 
 > For the **Entra ID administrator**. You register the tool once for the whole company, then give the operator **two values**, or three with a certificate. The operator does the rest with the [User guide](MailboxTransfer-UserGuide.md).
 
-> Writing into mailboxes of an **Exchange Server** (on-premises)? That side needs no app registration: see [chapter 12](#12-import-into-an-exchange-server-on-premises), for the Exchange administrator.
+> Reading from or writing into mailboxes of an **Exchange Server** (on-premises)? That side needs no app registration: see [chapter 12](#12-exchange-server-on-premises-reading-and-writing), for the Exchange administrator.
 
 | At the end you give the operator | Looks like |
 |---|---|
@@ -23,7 +23,7 @@ scope: The tool never gets more than you grant
 <!-- icon: flow -->
 ## 1. What you are setting up
 
-Mailbox Transfer talks to Exchange Online through Microsoft Graph. Microsoft requires an **app registration** for that: the identity of the tool in your Entra ID.
+Mailbox Transfer talks to Exchange Online through Microsoft Graph. Microsoft requires an **app registration** for that: the identity of the tool in your Entra ID. A mailbox of an **Exchange Server** (on-premises), read or written, is reached through Exchange Web Services with a Windows account instead: it needs **no app registration** (chapter 12).
 
 ```flow
 key | App registration | created once, by you
@@ -112,6 +112,8 @@ Anyone else now gets an error at sign-in.
 | Run scheduled or bulk jobs | ✓ | ✓ |
 | Read the archive of another mailbox | ✓ | ✓ |
 | Only check or repair PST files | — | — |
+| Read or write mailboxes of an Exchange Server only (no Exchange Online side) | — (chapter 12) | — |
+| Copy from an Exchange Server into Exchange Online | ✓ (Exchange Online side) | only to write into another user's mailbox |
 
 <!-- icon: shield -->
 ## 3. Admin roles you need
@@ -390,17 +392,22 @@ Remove the old one | From the app registration, then from the PC.
 ```
 
 <!-- icon: server -->
-## 12. Import into an Exchange Server (on-premises)
+## 12. Exchange Server (on-premises): reading and writing
 
-> For the **Exchange administrator**. Only needed to **write into mailboxes of an Exchange Server** (2016, 2019 or Subscription Edition): an import, or a copy from Exchange Online back to Exchange Server. No app registration, no Microsoft Graph for that side. About 10 minutes.
+> For the **Exchange administrator**. Only needed to **read** mailboxes of an Exchange Server (2016, 2019 or Subscription Edition), to export, browse or copy them, or to **write** into them: an import, or a copy. No app registration, no Microsoft Graph for that side. About 10 minutes.
 
-The tool talks to **Exchange Web Services (EWS)** with a **Windows account**, by Kerberos, else NTLM. It reaches each target mailbox in one of two ways:
+The tool talks to **Exchange Web Services (EWS)** with a **Windows account**, by Kerberos, else NTLM. It reaches each mailbox, to read it or to write into it, in one of two ways:
 
 | | Impersonation (recommended) | Full Access |
 |---|---|---|
 | Right | The role `ApplicationImpersonation`, limited by a **management scope** | `FullAccess` on each mailbox |
 | Good for | Many mailboxes, one right for all | One or two mailboxes |
-| Option of the tool | `-TargetAccess Impersonation` (default) | `-TargetAccess FullAccess` |
+| Option of the tool, to write | `-TargetAccess Impersonation` (default) | `-TargetAccess FullAccess` |
+| Option of the tool, to read | `-SourceAccess Impersonation` (default) | `-SourceAccess FullAccess` |
+
+**Reading needs no write right.** The same account can serve both directions, read and write: the rights below are the same. Give the account the scope or the permission of the mailboxes to read, and of the mailboxes to fill. Reading and writing are two connections: the server to read (`-SourceServer`) and the server to write (`-TargetServer`) may be the same or two different servers, and each has its own account (`-SourceCredential`, `-TargetCredential`).
+
+Migrating from an Exchange Server to Microsoft 365 needs this chapter for the **read** side only. The Microsoft 365 side is the app registration of chapters 4 to 7.
 
 ### 12.1 Create the service account
 
@@ -413,7 +420,7 @@ New-ADUser -Name 'svc-mailboxtransfer' -UserPrincipalName 'svc-mailboxtransfer@c
 
 ### 12.2 Give it the right (Exchange Management Shell)
 
-**Impersonation**, limited to the mailboxes you mark:
+**Impersonation**, limited to the mailboxes you mark. The same scope and role serve the mailboxes to **read** and the mailboxes to **write**: mark each mailbox the tool must open, whichever way:
 
 ```powershell
 # The scope: only the mailboxes whose CustomAttribute1 is MailboxTransfer
@@ -423,8 +430,15 @@ New-ManagementScope -Name 'MailboxTransfer targets' -RecipientRestrictionFilter 
 New-ManagementRoleAssignment -Name 'MailboxTransfer impersonation' -Role ApplicationImpersonation `
     -User 'svc-mailboxtransfer' -CustomRecipientWriteScope 'MailboxTransfer targets'
 
-# Mark each mailbox to fill
+# Mark each mailbox to read or to fill
 Set-Mailbox 'alex@contoso.com' -CustomAttribute1 'MailboxTransfer'
+```
+
+Check what the account has:
+
+```powershell
+Get-ManagementRoleAssignment -Role ApplicationImpersonation | Format-Table Name, RoleAssignee, CustomRecipientWriteScope
+Get-Mailbox -Filter "CustomAttribute1 -eq 'MailboxTransfer'" | Format-Table Name, PrimarySmtpAddress
 ```
 
 **Or Full Access**, mailbox by mailbox:
@@ -450,20 +464,31 @@ The certificate | The PC that runs the tool must **trust** the certificate of th
 
 ### 12.4 Run the tool as that account
 
-The tool signs in to Exchange as **the Windows account that runs it**. No password is stored.
+The tool signs in to Exchange as **the Windows account that runs it**, unless you give it another account. **A password is never saved**, not in the configuration, not in a job, not in a batch file or its CSV.
 
 | How it runs | What to do |
 |---|---|
-| The console | Start it as the account: Shift + right-click `Start-MailboxTransferConsole.cmd` › **Run as different user**. On the *Into which mailbox?* page, choose **On an Exchange Server**. |
-| A command, now | `-TargetServer mail.contoso.com -TargetCredential (Get-Credential)` |
-| A scheduled task, a batch | The task runs as the service account (or a gMSA). No `-TargetCredential`. |
+| The console, as the account | Start it as the account: Shift + right-click `Start-MailboxTransferConsole.cmd` › **Run as different user**. |
+| The console, another account | On the page, choose **Another account** (**Sign in as**) and type its name (`CONTOSO\svc-mailboxtransfer`) and its password. The password stays in memory and is never saved; the console asks for it again when you continue such a job. For a mailbox to **read**, it is on the **From** page; for a mailbox to **write**, choose **On an Exchange Server** on the *Into which mailbox?* page and start the console as the account. |
+| A command, now | `-SourceServer mail.contoso.com -SourceCredential (Get-Credential)` to read, `-TargetServer mail.contoso.com -TargetCredential (Get-Credential)` to write. |
+| A command under another account | `runas /netonly /user:CONTOSO\svc-mailboxtransfer "pwsh -File C:\Tools\MailboxTransfer\Invoke-MailboxTransfer.ps1 ..."`: Windows asks for the password, the tool is not given it. |
+| A scheduled task, a batch | The task runs as the service account (or a gMSA). No `-SourceCredential`, no `-TargetCredential`: a batch refuses them. |
+
+Reading, from an Exchange Server into a store and PST files:
+
+```powershell
+.\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -MailboxId alex@contoso.com `
+    -Mailbox All -StorePath D:\stores\alex -OutputPst D:\pst\alex.pst
+```
+
+Writing, from a store into an Exchange Server:
 
 ```powershell
 .\Invoke-MailboxTransfer.ps1 -Mode Import -StorePath D:\stores\alex -TargetServer mail.contoso.com `
     -MailboxId alex@contoso.com -TargetRoot 'From Microsoft 365'
 ```
 
-The mailbox is named by its **SMTP address**. `-Mailbox Archive` writes into its archive (In-Place archive, enabled first with `Enable-Mailbox -Archive`).
+Each mailbox is named by its **SMTP address**. `-Mailbox Archive` reads or writes its archive (In-Place archive, enabled first with `Enable-Mailbox -Archive`); `-Mailbox All` reads the Primary and the Archive. A mailbox of an Exchange Server has no auxiliary archive.
 
 ### 12.5 If it fails
 
@@ -471,7 +496,7 @@ The mailbox is named by its **SMTP address**. `-Mailbox Archive` writes into its
 |---|---|---|
 | `Exchange refused the sign-in of ...` (401) | Wrong account or password, or Windows authentication off on EWS | 12.1, 12.3 |
 | `... may not impersonate ...` | No `ApplicationImpersonation`, or the mailbox is outside the scope | 12.2: mark the mailbox, wait a few minutes |
-| `... cannot open the mailbox ...` with `-TargetAccess FullAccess` | No Full Access yet | 12.2: wait up to 2 hours |
+| `... cannot open the mailbox ...` with `-TargetAccess FullAccess` or `-SourceAccess FullAccess` | No Full Access yet | 12.2: wait up to 2 hours |
 | `Exchange has no mailbox ...` | Not the primary SMTP address | `Get-Mailbox <name> | Select PrimarySmtpAddress` |
 | `Exchange cannot reach the server of ...` (`ServerLocatorError`) | The mailbox database is not mounted, or the server is down | `Get-MailboxDatabase -Status`, the DAG |
 | `The archive of ... cannot be found` | No archive, or enabled just now | `Enable-Mailbox -Archive`; recycle `MSExchangeServicesAppPool` |

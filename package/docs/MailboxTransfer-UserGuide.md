@@ -3,7 +3,7 @@ title: Mailbox Transfer
 subtitle: User guide
 version: 1.6.0
 author: Nicolas Fabert
-updated: 2026-12-08
+updated: 2026-12-11
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---
@@ -37,6 +37,9 @@ scope: Export only reads · Import only adds
 | copy one mailbox into another, in one task | **Copy to another mailbox** | Yes, it only adds | 8 |
 
 ![The five task cards: Browse and export, Import, Copy to another mailbox, Check and repair a PST, Open an export or a PST](images/readme-tasks-light.png)
+
+> [!NOTE]
+> **My mailbox is on an Exchange Server of my company** (on-premises, not in Microsoft 365)? You can export it, browse it and copy it like any other mailbox: on the **From** page, choose **On an Exchange Server of your organisation**. See *My mailbox is on an Exchange Server of my company* in 4.2, and in chapter 8 for a copy.
 
 ### The path: five pages
 
@@ -136,6 +139,9 @@ Get-ChildItem Cert:\CurrentUser\My | Format-Table Subject, NotAfter, Thumbprint
 > [!NOTE]
 > **Check and repair a PST** and **Open an export or a PST** need no sign-in at all. They work on files and never contact Microsoft.
 
+> [!NOTE]
+> **A mailbox on an Exchange Server of your company** (on-premises) is not reached through Microsoft 365. A **Windows account** opens it: the account that runs the console, or another one you type. No tenant id, no application id and no certificate are needed for that mailbox. A copy that writes into Microsoft 365 still signs in as above, for the mailbox that receives.
+
 ### What your admin gives you
 
 Your admin does a one-time setup for the whole company. It is described in the [Setup guide](MailboxTransfer-Setup.md). You receive:
@@ -150,6 +156,7 @@ Also ask for:
 
 - **FullAccess** on each shared or other mailbox you must export with **Me**. It can take up to 60 minutes to apply.
 - The certificate itself, installed on **your** PC, if you need **The application (certificate)**.
+- For a mailbox on an **Exchange Server** of your company, ask your **Exchange administrator** (not the Entra ID admin) for: the name of the server (the one of Outlook on the web, for example `mail.contoso.com`); the Windows account to use (for example `CONTOSO\svc-mailboxtransfer`) and its password, unless it is your own account; and the confirmation that this account may open your mailbox: the role **ApplicationImpersonation** limited to the mailboxes, or **FullAccess** on your mailbox. Reading needs no write right. It is described in the [Setup guide, chapter 12](MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing).
 
 <details>
 <summary>Which permission does each task need? (for your admin)</summary>
@@ -364,6 +371,37 @@ They win over the configuration file for this run only. A wrong value turns red.
 
 </details>
 
+#### My mailbox is on an Exchange Server of my company
+
+For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers. **Nobody signs in to Microsoft** for it: a Windows account opens the mailbox. Your Exchange administrator prepares that account once ([Setup guide, chapter 12](MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing)): ask for the name of the server, the account and its right (**Impersonation** or **Full Access**), as in chapter 2.
+
+**Do:**
+
+1. On **From**, under **Where is the mailbox?**, choose **On an Exchange Server of your organisation (on-premises)**. The other choice, **In Microsoft 365 (Exchange Online)**, is the usual sign-in above.
+2. In the card **Exchange Server**, type the **Exchange Server** (a name such as `mail.contoso.com`) and, in **Mailbox to read**, the SMTP address of the mailbox.
+3. Under **Sign in as**, keep **The Windows account running this console**, or choose **Another account** and type its name (`DOMAIN\account`) and its password. The password stays in memory only and is never saved.
+4. Under **How the tool may open it**, keep **Impersonation (recommended)**, or choose **Full Access on this mailbox** if that is the right your administrator gave.
+5. Click **Connect to the Exchange Server**.
+
+![The From page with an Exchange Server, before Connect (the card is scrolled to its end). 1: Sign in as: the account of the console, or another account. 2: how the tool may open the mailbox. 3: Connect to the Exchange Server](images/console-from-exchange-server-connect-light.png)
+
+**You should see:** a **Connected** pill, then the usual cards: **Where to look**, **Everything** or **Only what I tick**, the folders, the messages with the reading pane at the right, and the period on the received date. The rest of this chapter (4.3 to 4.10) is the same.
+
+![Connected to the Exchange Server. 1: Where is the mailbox? 2: the card Exchange Server, connected. 3: Where to look. 4: the folders. 5: the messages and the reading pane, as for a mailbox in Microsoft 365](images/console-from-exchange-server-light.png)
+
+**If not:** a red message, in plain words, says what is missing: the account, its right, the address of the mailbox or the server. Send it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) lists every case.
+
+<details>
+<summary>What is different with an Exchange Server</summary>
+
+- **Where to look:** **Primary mailbox**, **Archive** when the mailbox has one, and **Include deleted items (Recoverable Items)**. There is no auxiliary archive: you see one Archive.
+- **The period** uses the **received date** that the Exchange Server gives. A message without one, or an item that is not a message (a calendar item, a contact), uses its arrival date in the mailbox; the end of the job says so.
+- **The recipients (To, Cc)** shown in the list come from display names: they can be names, not addresses.
+- **No Microsoft 365 sign-in** is asked on Setup or on Verify when you export to a store, to PST files or to `.eml` files.
+- **Continue.** The job, its store, the reports and **Next steps** name the source *Exchange Server mail.contoso.com*. If you used **Another account**, the console asks for its password again when you continue the job: it was never saved.
+
+</details>
+
 ### 4.3 Pick the places to look
 
 **Do:** in **Where to look**, tick **Primary mailbox**, **Archive**, or both.
@@ -468,6 +506,10 @@ When ready, click **Continue to destination**.
 - **The same from the command line**, with **Copy**.
 
 ![The Verify page of an export. 1: checks. 2: what will be done, with the time range. 3: what is in it. 4: the command line. 5: Start](images/console-verify-export-light.png)
+
+From an Exchange Server, a line such as *Exchange Server mail.contoso.com: CONTOSO\svc-mailboxtransfer opens alex@contoso.com (impersonation)* replaces the sign-in line, and **The same from the command line** shows the command with `-SourceServer`.
+
+![The Verify page of an export from an Exchange Server. 1: the Exchange Server line. 2: the plan. 3: the command line](images/console-verify-export-exchange-server-light.png)
 
 After **Start**, the button reads *Starting...*, then the Run page opens on *Preparing*.
 
@@ -603,7 +645,7 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 
 #### On an Exchange Server (on-premises)
 
-For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers. There is no Microsoft 365 sign-in: the **Windows account that runs the console** signs in to Exchange. Your Exchange administrator prepares that account once ([Setup guide, chapter 12](MailboxTransfer-Setup.md#12-import-into-an-exchange-server-on-premises)).
+For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers. There is no Microsoft 365 sign-in: the **Windows account that runs the console** signs in to Exchange. Your Exchange administrator prepares that account once ([Setup guide, chapter 12](MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing)).
 
 **Do:**
 
@@ -825,6 +867,10 @@ mail | Target mailbox | only gets new items
 
 **If not:** the button stays grey until a place or an item is ticked.
 
+#### The mailbox you copy from is on an Exchange Server
+
+On **From**, under **Where is the mailbox?**, choose **On an Exchange Server of your organisation**, then fill the card **Exchange Server** and click **Connect to the Exchange Server**, exactly as in 4.2. The places, the choice **Everything** or **Only what I tick** and the period are the same. A copy that writes into Microsoft 365 still needs **The application (certificate)** chosen on Setup.
+
 ### 8.2 Pick the mailbox that receives
 
 **Do:**
@@ -844,6 +890,14 @@ mail | Target mailbox | only gets new items
 ![Both places, Mirror: each part has its own folder](images/console-copy-to-both-light.png)
 
 A new folder whose name already exists in the target is used as it is.
+
+#### The mailbox that receives is on an Exchange Server, or the one you copy from is
+
+The **To** page asks the same first question, **Where is the mailbox?**, for the mailbox that **receives** the copy: **In Microsoft 365** or **On an Exchange Server**. For an Exchange Server, fill the server, the address and the access as in 5.2.
+
+When the source is on an Exchange Server and the target is in Microsoft 365, a card at the left signs the application in (Setup chooses the application) for the mailbox that receives the copy: type its address in that card and press **Connect**. The page asks where each part goes once it is connected; **Continue to Verify** stays grey until then.
+
+![The To page of a copy whose source is an Exchange Server and whose target is Microsoft 365. 1: Where is the mailbox that receives? 2: the card that signs the application in for the mailbox that receives. 3: where each part goes](images/console-copy-to-exchange-server-source-light.png)
 
 **If not:** *This is the mailbox you copy from* means a part would write into the place it reads. A bad folder name (empty, starting with a dash, two slashes) shows an amber line.
 
@@ -980,6 +1034,8 @@ Microsoft limits how much goes into one mailbox, on purpose. Your PC does not ch
 
 A job started from the command line is in the same list. A job of a batch continues from the command line only: a dialog gives the command.
 
+**A job that reads an Exchange Server** continues from the same server. If you signed in with **Another account**, the console asks for its password again: it is never saved. From the command line, a job started with `-SourceCredential` is run again with it; `-ResumeJob` alone refuses and says so.
+
 ### 9.4 Delete a job you do not need
 
 **Do:** on **Task**, in **Continue a job**, click **Delete** on the line. Read the dialog, then click **Delete the job**. Nothing is deleted before you click; **Cancel** keeps everything. An unfinished job cannot be continued once deleted.
@@ -1062,6 +1118,7 @@ alex.wilber@contoso.com;Primary;;
 - **Disk:** a store can be as big as its mailbox. Plan the disk for all of them.
 - **Sign in once**, before the first line. Use **The application (certificate)** (`-AppOnly`): it does not expire at night and reaches every allowed mailbox. With **Me**, the sign-in must stay valid for the whole run: sign in just before you start.
 - **With Me**, only lines that write into **your own** mailbox are accepted, and only your own archive is read.
+- **From an Exchange Server:** add `-SourceServer mail.contoso.com`; each line names its mailbox by its SMTP address (`UserPrincipalName`, or `SourceAddress` for a copy). Nothing is signed in to in Microsoft 365 unless a copy writes into Exchange Online. Run the batch **as the Windows account** that may read (a scheduled task, or `runas /netonly`): a batch refuses `-SourceCredential`, so no password goes in a batch or in its CSV. The same command again, or `-ResumeBatch`, reads the same server.
 - **Into an Exchange Server:** add `-TargetServer mail.contoso.com`; each line names its mailbox by its address. Run the batch **as the Windows account** that may write there (no password in a batch).
 - **Stop** with **Ctrl+C**, or create `stop.request` in `<work folder>\batches\<name>\`. Nothing is lost.
 - **Never twice.** A line run again adds only what is not there yet.
@@ -1093,7 +1150,8 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 | *Your sign-in has expired* | Your company asks for a new sign-in | Sign in again, then **Continue** |
 | **Continue to destination** grey, *Sign in first.* | You are not signed in | Sign in on **From** (4.2) |
 | **Copy to another mailbox** is grey, *Not available now* | You chose **Me** | Choose **The application (certificate)** on Setup |
-| **Exchange Server** red on Verify | The Windows account, its right or the address | The message names it; see [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) |
+| **Exchange Server** red on Verify, or a red message after **Connect to the Exchange Server** | The Windows account, its right, the server or the address of the mailbox | The message names it; see [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) |
+| *This job was started with a password … which is never saved* (from the command line) | A job started with `-SourceCredential`, `-TargetCredential` or a certificate password | Run its command again with it. In the console, **Another account** asks for the password again |
 | The certificate sign-in fails | The certificate may have expired | Check its end date (chapter 2), then ask your admin |
 
 ### Mailboxes and Microsoft
@@ -1159,18 +1217,21 @@ Every word below is a word you see on the screen or in this guide. **Where to lo
 | Word | What it is | Where to look |
 |---|---|---|
 | **Admin** | The person who registers the tool in Entra ID and grants the permissions. | The [Setup guide](MailboxTransfer-Setup.md). |
+| **Another account** | On the **From** page with an Exchange Server: a Windows account other than the one running the console. You type its name (`DOMAIN\account`) and its password; the password stays in memory and is never saved. | **Sign in as**, in the card **Exchange Server**. |
 | **App registration** | The tool's identity in Microsoft Entra ID, created once by the admin. Not an account. | The [Setup guide](MailboxTransfer-Setup.md). |
 | **Archive** | A second mailbox for old mail. The console shows it as one place. | **Where to look**, second line. |
 | **Certificate** | A file on your PC that proves the tool's identity for **The application (certificate)**. | The box **Sign-in** of the **Setup** page. |
 | **Check / Repair** | Check: a read-only test of a PST file. Repair: writing a new, repaired PST from a damaged one. | The **From** and **To** pages of *Check and repair a PST*. |
 | **Command line** | The same job written as one line of text. The console shows it, with **Copy**. | **The same from the command line**, on **Verify** and **Next steps**. |
 | **Configuration file** | `config\MailboxTransfer.config.local.psd1`: your tenant id and application id. | The box **Files and folders** of the **Setup** page. |
+| **Connect** | The button that opens the Exchange Server with the server, the mailbox and the account you typed. A **Connected** pill says it worked. | **Connect to the Exchange Server**, on the **From** page. |
 | **Continue** | Run a job again: only what is left is done. | The **Task** page, and the **Next steps** page. |
 | **Device code** | A short code you type on a web page, on any device, to sign in. | **Use a code instead**. |
-| **Exchange Server** | Exchange in your organisation's own servers (on-premises), not in Microsoft 365. | **Where is the mailbox?** on the **To** page of an import. |
+| **Exchange Server** | Exchange in your organisation's own servers (on-premises), not in Microsoft 365. | **Where is the mailbox?** on the **From** page of an export or a copy, and on the **To** page of an import or a copy. |
 | **Expert mode** | Four tuning numbers and **Keep this PC awake while it runs**. Not needed. | The bottom of the **Verify** page. |
 | **Export store** | A folder holding what the tool downloaded, checked item by item. Only this tool reads it. | The **To** page, *Export store only*. |
-| **FullAccess** | An Exchange right that lets you open another mailbox. | Ask your admin (chapter 2). |
+| **FullAccess** | An Exchange right that lets you open another mailbox. On an Exchange Server, **Full Access on this mailbox**. | Ask your admin (chapter 2). |
+| **Impersonation** | An Exchange right that lets one account open the mailboxes of a list, as if it were their owner. The recommended way to open a mailbox on an Exchange Server. Reading needs no write right. | **How the tool may open it**, in the card **Exchange Server**. |
 | **Item** | One thing in a mailbox: a message, an appointment, a contact. | The counts next to each folder. |
 | **Job** | One run: an export, an import, a copy, a check. | **Continue a job** on the **Task** page. |
 | **Log file** | A text file of what a run did, line by line, with the time. Send it when something fails. | **Open the log**, on the **Next steps** page. |
