@@ -1,7 +1,7 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 <#
 .SYNOPSIS
-    Builds Docs\Exchange2019Migration-Guide.html from Docs\Exchange2019Migration-Guide.md.
+    Builds a self-contained HTML guide of Mailbox Transfer (package\docs\MailboxTransfer-*.html) from its Markdown.
 
 .DESCRIPTION
     The Markdown guide stays readable as plain text (and on GitHub / Azure DevOps). This script
@@ -29,7 +29,9 @@
     Author  : Nicolas Fabert
     Version : 2.0.0
     Part of : Mailbox Transfer documentation (copy of the house builder; needs PowerShell 7 for ConvertFrom-Markdown)
-    Usage   : .\Build-Documentation.ps1 -Source ..\docs\MailboxTransfer-Setup.md   (the .html is written next to the .md)
+    Usage   : .\Build-Documentation.ps1 -Source ..\package\docs\MailboxTransfer-Setup.md   (the .html is written next to the .md)
+    Links   : a link to another guide (MailboxTransfer-*.md) becomes a link to its .html, which the release ships instead;
+              a GitHub anchor (#12-import-...) becomes the id of the HTML heading. An anchor that matches no heading stops the build.
     Origin  : same builder as Purview DLP Report, so that both guides share one format
     PowerShell pitfall: never name a variable $matches - every -match overwrites the automatic
     $Matches, and variable names are case-insensitive.
@@ -101,7 +103,7 @@ function ConvertTo-Inline([string]$Text) {
 # ---- Front matter --------------------------------------------------------------------------------
 $markdown = [IO.File]::ReadAllText($Source) -replace "`r`n", "`n"
 # requires / scope: the two badges of the header (front matter of the guide).
-$meta = @{ title = 'Guide'; subtitle = ''; version = ''; author = ''; updated = ''; requires = 'Windows PowerShell 5.1'; scope = 'Inventory, Simulate, Apply' }
+$meta = @{ title = 'Guide'; subtitle = ''; version = ''; author = ''; updated = ''; requires = ''; scope = '' }
 $front = [regex]::Match($markdown, '(?s)\A---\n(.*?)\n---\n')
 if ($front.Success) {
     foreach ($line in $front.Groups[1].Value -split "`n") { if ($line -match '^\s*(\w+)\s*:\s*(.*)$') { $meta[$Matches[1]] = $Matches[2].Trim() } }
@@ -163,6 +165,45 @@ $html = [regex]::Replace($html, '<p><img src="([^"]+)" alt="([^"]*)" /></p>', {
         "<figure><img loading=""lazy"" src=""$src"" alt=""$($m.Groups[2].Value)"" title=""Click to enlarge""><figcaption>$($m.Groups[2].Value)</figcaption></figure>"
     })
 $html = $html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
+
+# Links between the guides. GitHub reads the .md and anchors with the chapter number (#12-import-...); the release ships the
+# .html, whose heading ids have no number (import-...) and number repeated headings (if-it-fails-1). The headings of the
+# Markdown and of the HTML are matched in order, so every anchor lands on its own heading.
+function Get-MbtDocAnchorMap {
+    param([Parameter(Mandatory)][string]$Path)
+    $text = [IO.File]::ReadAllText($Path) -replace "`r`n", "`n"
+    $fm = [regex]::Match($text, '(?s)\A---\n(.*?)\n---\n')
+    if ($fm.Success) { $text = $text.Substring($fm.Length) }
+    $ids = @([regex]::Matches((ConvertFrom-Markdown -InputObject $text).Html, '<h[1-6] id="([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+    $slugs = [Collections.Generic.List[string]]::new(); $seen = @{}; $fence = $false
+    foreach ($line in $text -split "`n") {
+        if ($line -match '^\s*```') { $fence = -not $fence; continue }
+        if ($fence -or $line -notmatch '^#{1,6}\s+(.*?)\s*$') { continue }
+        $s = (($Matches[1] -replace '<[^>]+>', '' -replace '[`*_]', '').ToLowerInvariant() -replace '[^\p{L}\p{Nd}\- ]', '') -replace ' ', '-'
+        $n = [int]$seen[$s]; $seen[$s] = $n + 1
+        $slugs.Add($(if ($n) { "$s-$n" } else { $s }))
+    }
+    if ($slugs.Count -ne $ids.Count) { throw "Headings of ${Path}: $($slugs.Count) in the Markdown, $($ids.Count) in the HTML." }
+    $map = @{}
+    for ($i = 0; $i -lt $ids.Count; $i++) { $map[$slugs[$i]] = $ids[$i]; $map[$ids[$i]] = $ids[$i] }
+    $map
+}
+$anchorMaps = @{}
+$html = [regex]::Replace($html, '<a href="(?:(?<file>MailboxTransfer-[\w-]+)\.md)?(?:#(?<frag>[^"]*))?"', {
+        param($m)
+        $file = $m.Groups['file'].Value; $frag = $m.Groups['frag'].Value
+        if (-not $file -and -not $m.Groups['frag'].Success) { return $m.Value }
+        $path = if ($file) { Join-Path $docs "$file.md" } else { $Source }
+        if (-not (Test-Path -LiteralPath $path)) { throw "Link to a guide that does not exist: $($m.Value)" }
+        # the release ships the HTML of the three guides; another Markdown file (the events contract) is shipped as it is
+        $target = if (-not $file) { '' } elseif (Test-Path -LiteralPath (Join-Path $docs "$file.html")) { "$file.html" } else { "$file.md" }
+        if (-not $frag) { return "<a href=""$target""" }
+        if ($target -like '*.md') { return "<a href=""$target#$frag""" }
+        if (-not $anchorMaps.ContainsKey($path)) { $anchorMaps[$path] = Get-MbtDocAnchorMap -Path $path }
+        $id = $anchorMaps[$path][$frag]
+        if (-not $id) { throw "Anchor that matches no heading of $([IO.Path]::GetFileName($path)): #$frag" }
+        "<a href=""$target#$id"""
+    })
 $html = $html -replace '<p class="markdown-alert-title"><svg viewBox="0 0 16 16"', '<p class="markdown-alert-title"><svg class="icon-sm" viewBox="0 0 16 16" fill="currentColor"'
 
 # ---- Parts and chapters ------------------------------------------------------------------------------------
@@ -383,7 +424,7 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <aside><div class="brand"><div class="brand-logo">$(Get-Icon 'shield')</div><div><div class="brand-name">$(& $enc $meta.title)</div><div class="brand-sub">$(& $enc $meta.subtitle) &middot; v$($meta.version)</div></div></div>
 <nav aria-label="Contents">$($nav.ToString())</nav></aside>
 <main>$hero$($body.ToString())
-<footer>$(& $enc $meta.title) $($meta.version) &middot; $(& $enc $meta.author) &middot; generated $(Get-Date -Format 'yyyy-MM-dd HH:mm') from Exchange2019Migration-Guide.md</footer></main>
+<footer>$(& $enc $meta.title) $($meta.version) &middot; $(& $enc $meta.author) &middot; generated $(Get-Date -Format 'yyyy-MM-dd HH:mm') from $(& $enc ([IO.Path]::GetFileName($Source)))</footer></main>
 <button type="button" id="to-top" title="Back to top">$(Get-Icon 'up' 'icon-sm')</button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>

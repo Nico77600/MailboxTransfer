@@ -602,7 +602,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.5.1
+    Version : 1.5.2
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -1347,7 +1347,7 @@ function Connect-AppOnlyForTransfer {
     $missing = @(Get-MbtMissingAppPermission -Token $t -Mode $Mode -Mailbox $kind -ExchangeConversion:($MimeConversion -eq 'Exchange'))
     # A token without roles is normal when the permissions are granted only through Exchange RBAC for Applications (Exchange decides, nothing to see in the token): not an error.
     if (-not @($t.Roles).Count) { Write-MbtItem INFO 'the token holds no application permission (no roles): fine if they are granted only through Exchange RBAC for Applications (check: Test-ServicePrincipalAuthorization -Identity <application id> -Resource <mailbox>); otherwise admin consent has not been granted yet.' }
-    elseif ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + ' (ignore it if Exchange RBAC for Applications grants it). Otherwise an administrator adds the application permission to the app registration and grants admin consent (tools\New-MbtAppOnlyLab.ps1 shows the steps); then sign in again.') }
+    elseif ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + ' (ignore it if Exchange RBAC for Applications grants it). Otherwise an administrator adds the application permission to the app registration and grants admin consent (Setup guide, chapter 6); then sign in again.') }
     # Primary mailbox of -UserPrincipalName with no id given: found by its address like a -MailboxId address (settings/exchange needs User.Read.All, which RBAC for Applications cannot grant; the import-export API answers for a mailbox in the scope)
     if (-not $MailboxId -and -not $PrimaryMailboxId -and -not $LocationsFile -and $Mailbox -eq 'Primary') { $script:MailboxId = $UserPrincipalName }
     # -MailboxId given as an address: resolved to its physical id (User.Read.All, else the import-export API); the Exchange RBAC for Applications scope must include the mailbox
@@ -2468,10 +2468,10 @@ try {
 exit $exitCode
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCIGzZzQ/2euMo7
-# TWhKuhL88dHMx1CX001DHHdTBoz5haCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD42Yk2g/AkeCq5
+# V0XK8asPymCneZuNODmO0OJtXly4vKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -2543,28 +2543,28 @@ exit $exitCode
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDqvb0omTAW
-# Kudg+oqYNaTvTCPP2GmOV5XgKmtaRQ89ADANBgkqhkiG9w0BAQEFAASCAgCEj7zo
-# 8BlXmX4eJ7GAMy6Ijd26ZxvTQqCEdjOkuSJHgQLOrgW9XVA6d37E4qEc1lYxCMSU
-# MU8rJ9TYtYXymBnqU6mMDAFtIluS79H45cnKXzYN7KZmmlNy7nysKoZNXxKIV+nj
-# TnN/FXk67vSQQ4W3DkNtyIUOOnFa0womxafV4rzJsVuDU8bVt7ZlYsTgk0jhkgZA
-# QKeA3Po5QqAFpv2OifVG0WNfVWyRTMG+UwuhozLlOqGMvvCY6geWLHdR/x+qAZKj
-# TG3dgEC0OnRAnSl3ufumTS71L7Aq+qDJGETHrrJFcsY0JYuPv7lFSKoG2USXqkIJ
-# UmAnZ3QYfyLFOJqiFT4tVuG6w8IRCXldhsjqcv/fyFod/Mlf3nh6PzD0n/+ofeaq
-# izfkL6q8Zq+k9xt84sQ6yhAZPgYh3UF3Bm7fJpVDNDgOpb8iWplhji4Lsjlc3mVd
-# qnLPFP9NocRLjzjp4jOx/iTcm9+ZZpqrlPE3j4V16YJkIgS5bBl/p5ZmJG+rh3x3
-# eCVWVQkvigtclk1ITPtrCk1VzDMH6i/3snIQgX+VzUd1Pk7mkGE8Vjxaros7AESk
-# MlfErXGrWQa5MMcWJRqz43YnOv5Hb05CJSeujxVaqQkSbO6mIIIQC6sdZ9Vr5JGH
-# xP2Zc1+Y3G4DwlG9MyIG5Lzh88IaTBVjFQHQOqGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCyTpdjfkzc
+# 2dRqLp+HVgFJf3F0lEK8hXHXJlnMbr08+jANBgkqhkiG9w0BAQEFAASCAgAiIs8B
+# qCsNaVmw5XYcVorweVudchLBKNNhuDpMgeItjHnVFiStqaLXbklCMVMEU//6dWB3
+# NjXmq/F/0OhlJFZYPlogaD6icE9iyHCEqfFIfuLGstDF3mUIIU09wWOzs1QCRqPU
+# jmyHHXBn6VrCcRyICFmf5GS0JTidlytdUmxQtc15aEoeoalQk/Yai8WwKVV6iwRu
+# WFN//X51HQOR7u3R+HBZRWgMHxblbEoAlcOpbig61qHBptcVkiac5grTy5tTBYhX
+# sQh7eL1hc3GLhcPIj1ulAWy5eMQFvECBhBdIVhm9tNPx/87+dW0vl0QZVTIxB6Hi
+# lAKthmXxVTv3Df64h++2BU+H+fuAhOS4H4orOyk/I1nouRvTRLr3IvX+lSeP2bmo
+# kOQkwjFn1sr9nhqKjWnVNm6cxve2Qix4a8L2DqhX7h7Qz87GGicnWZEGrM7MYXDx
+# i7DVY2UhuZT/Tr2iLW8LCBgVdkamBWlFB57xLBPG+FdNN62HadXqwh6WzFZSWh/W
+# 9ghVE6hi+ddvMZeUzdfsg5KS0b0igWJORoNgKXtRE6ebkjDFRXudOE56PsDlWK4e
+# Eo4AET8jgzp/tX1FxcqAVD5m6XcyaJ5fpNtEXOAlTGH3+cuLB+Vu++MApHa8kqSV
+# fHCNL2+TTSQgYzIupiF3pYXBRfC7QnKhWI0AlaGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgNkqs+uM+C4QLzT2rP4lrEN/eHDgr43Qij5yYlC6OuiUCCB+ittBWdYbV
-# GA8yMDI2MTIxMDA4NTUwMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgllESLwMcHpum9KNlgwzE6OQd4b3Wqq2jpG/CsbROhnQCCBa7h1OIMR1X
+# GA8yMDI2MTIxMDIwMTkxOVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -2658,18 +2658,18 @@ exit $exitCode
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjEwMDg1NTAxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgaKJ3katSY3bb4Q/u1RC9qFxCIo38
-# lWAvVicWqg+zyIUwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjEwMjAxOTE5WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgQzW5kAM2wYFcOk4m9S5fjAVppBtT
+# VjkFZzpPrsWKvDUwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIGNt8dHyH8mm
-# PXiHSd35YFr6FZ1Vdgc24npVPwoQgsGDAiA/T0vK5LNoburGluqb7mL25QjQFAlO
-# yMrPEk6Dzx63Cg==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQD5AyAv5RcD
+# IuZjd1q+BwkAD8Z0x49912K7GRfxN/TdagIgNib4JbIgX/g9qyaGrZNiE2/3uX+A
+# S5SvUSJdYOOrpwY=
 # SIG # End signature block

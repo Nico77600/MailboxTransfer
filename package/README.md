@@ -1,8 +1,8 @@
 # Mailbox Transfer
 
-Exports Exchange Online mailboxes (primary mailbox and archive) to a verified local store or to PST files, imports PST files, stores and `.eml` files into a mailbox of Exchange Online or of an Exchange Server (on-premises), copies a mailbox into another, and checks and repairs PST files. A guided Windows console and a PowerShell 7 command line. Author: Nicolas Fabert. Version 1.5.1.
+Exports Exchange Online mailboxes (primary mailbox and archive) to a verified local store or to PST files, imports PST files, stores and `.eml` files into a mailbox of Exchange Online or of an Exchange Server (on-premises), copies a mailbox into another, and checks and repairs PST files. A guided Windows console and a PowerShell 7 command line. Author: Nicolas Fabert. Version 1.5.2.
 
-This folder contains everything needed to run the tool: the command line (`Invoke-MailboxTransfer.ps1`), the console (`Start-MailboxTransferConsole.ps1` and `.cmd`, `module\`), the C# engine (`src\`), SQLite (`lib\sqlite\`), the configuration and the two guides (user guide and reference guide, HTML with their pictures). Tests and build tools stay outside it, in the repository.
+This folder contains everything needed to run the tool: the command line (`Invoke-MailboxTransfer.ps1`), the console (`Start-MailboxTransferConsole.ps1` and `.cmd`, `module\`), the C# engine (`src\`), SQLite (`lib\sqlite\`), the configuration, the app registration script (`setup\`) and the three guides (setup guide, user guide and reference guide, HTML with their pictures). Tests and build tools stay outside it, in the repository.
 
 > [!IMPORTANT]
 > Windows marks files downloaded from the Internet. Once the ZIP is extracted, check the publisher first (right-click a `.ps1`, for example `Invoke-MailboxTransfer.ps1`, Properties, Digital Signatures: `Nicolas Fabert`), then unblock the extracted folder once:
