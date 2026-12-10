@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: Reference guide
-version: 1.5.1
+version: 1.5.2
 author: Nicolas Fabert
 updated: 2026-12-08
 requires: PowerShell 7.6+
@@ -558,7 +558,7 @@ An id typed in the console is kept for that mailbox until sign-out. `Get-MbtMail
 
 - A mailbox in the scope is found from its address alone. `-MailboxId` works as with Me.
 - In the console, the mailbox address is typed on From.
-- `tools\New-MbtAppOnlyLab.ps1` (optional, developer) creates an app registration and a self-signed certificate and prints the steps (`-WhatIf` first). The product never runs it.
+- `setup\New-MbtAppRegistration.ps1` (in the release) creates the app registration, the certificate and the permissions (`-WhatIf` first): [Setup guide, chapter 4](MailboxTransfer-Setup.md#4-register-the-app-with-the-script).
 
 ### Exchange RBAC for Applications
 
@@ -857,7 +857,7 @@ Imported items show the import date as **created** date. The original **received
 
 ### A list of imports (batch)
 
-`-Mode Import`, `ImportPst` or `ImportEml` with `-MailboxCsv <file>`: one ordinary import job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Step by step: User guide, "Importing many mailboxes".
+`-Mode Import`, `ImportPst` or `ImportEml` with `-MailboxCsv <file>`: one ordinary import job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes-batch).
 
 - Each line is an ordinary job (folder, events, `status.json`, `report.html`, `request.json`). The batch lives in `batches\<name>\` (chapter 9).
 - The same command, or `-ResumeBatch <name>` with the same `-Mode`, skips complete lines and continues the others.
@@ -973,7 +973,7 @@ Copy exit codes (whole job): 0 complete; 1 an error, or a refused request (nothi
 
 ### A list of copies (batch)
 
-`-Mode Copy -MailboxCsv <file>`: one copy job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Batch folder as for imports (`batch.json` with `mode: Copy`). Continue with the same command or `-ResumeBatch <name> -Mode Copy`. Step by step: User guide, "Copying many mailboxes".
+`-Mode Copy -MailboxCsv <file>`: one copy job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Batch folder as for imports (`batch.json` with `mode: Copy`). Continue with the same command or `-ResumeBatch <name> -Mode Copy`. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes-batch).
 
 | Column | Required | Meaning (empty value) |
 |---|:-:|---|

@@ -20,10 +20,10 @@
 </p>
 
 **Author:** Nicolas Fabert  
-**Version:** 1.5.1 ([changelog](CHANGELOG.md))
+**Version:** 1.5.2 ([changelog](CHANGELOG.md))
 
 > [!TIP]
-> **Download** **`MailboxTransfer-1.5.1.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
+> **Download** **`MailboxTransfer-1.5.2.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
 
 > [!IMPORTANT]
 > **PowerShell 7.6 or later** (`pwsh.exe`) is required, for the console and the command line. Windows PowerShell 5.1 is refused. Install it once: `winget install Microsoft.PowerShell`.
@@ -253,9 +253,9 @@ The HTML guides are single files with a light and a dark theme, pictures include
 
 | Path | Role |
 |---|---|
-| `package\` | What a release contains: the console (`Start-MailboxTransferConsole.cmd`), the command line (`Invoke-MailboxTransfer.ps1`), the module, the C# engine (`src\`), SQLite (`lib\sqlite\`), the configuration and the guides |
+| `package\` | What a release contains: the console (`Start-MailboxTransferConsole.cmd`), the command line (`Invoke-MailboxTransfer.ps1`), the module, the C# engine (`src\`), SQLite (`lib\sqlite\`), the app registration script (`setup\`), the configuration and the guides |
 | `tests\` | Pester tests, no network: `Invoke-Pester -Path .\tests` |
-| `tools\` | The package builder, the signing helpers, the app registration script (`New-MbtAppRegistration.ps1`), the pictures of the documentation |
+| `tools\` | The package builder, the signing helpers, the pictures of the documentation |
 
 </details>
 

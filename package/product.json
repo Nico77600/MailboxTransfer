@@ -1,6 +1,6 @@
 {
   "name": "MailboxTransfer",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "visibility": "public",
   "status": "release",
   "runtimeIdentifier": ["win-x64", "win-arm64"],

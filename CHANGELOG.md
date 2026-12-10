@@ -2,6 +2,15 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
+## 1.5.2 — 2026-12-10
+
+### Fixed
+- The app registration script of the Setup guide is now in the release ZIP (`setup\New-MbtAppRegistration.ps1`, signed); 1.5.0 and 1.5.1 did not ship it.
+- A message about a missing application permission pointed to a developer script that is not in the release; it now points to the Setup guide.
+- User guide: the pictures and explanations that 1.5.0 had dropped are back (resume pages, partial and error results, copy checks, export steps, batches, the glossary with *Where to look*).
+- HTML guides of the ZIP: links between the guides and to their chapters work (they pointed to Markdown files that are not shipped), and the footer names the right source.
+- README: the visual style of 1.4.0 is back, with links that work.
+
 ## 1.5.1 — 2026-12-10
 
 The same content as 1.5.0, whose release was published without its package: download 1.5.1.

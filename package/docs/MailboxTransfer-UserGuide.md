@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: User guide
-version: 1.5.1
+version: 1.5.2
 author: Nicolas Fabert
 updated: 2026-12-08
 requires: PowerShell 7.6+
@@ -23,6 +23,8 @@ scope: Export only reads · Import only adds
 | **For** | the operator: the person who runs the tool |
 | **Time** | 5 minutes to read |
 | **You get** | the task you need, and the path every task follows |
+
+![Three ideas: a mailbox (Primary and Archive); a PST file or an export store, checked and in parts; another mailbox, which only gets new items](images/readme-why-light.png)
 
 ### Which task is mine?
 
@@ -48,11 +50,13 @@ Run | Wait. You can stop and continue later.
 Next steps | Read the result in plain words. Buttons offer what to do next.
 ```
 
+![The path in five pages: Setup, Task (What, From, To), Verify, Run, Next steps](images/readme-path-light.png)
+
 ### The screen in four places
 
 | Where | What it is |
 |---|---|
-| **Top: the row of five circles** | The stepper. The crimson circle is your page; a tick is a page you finished. Click a finished page to go back. |
+| **Top: the row of five circles** | The stepper. The crimson circle is your page; a tick is a page you finished. Click a finished page to go back. Nothing can be clicked there while a job runs. A short line at its right end recalls what you chose. |
 | **Top right** | **System**, **Light**, **Dark** (the look), the version, and the links **User guide** and **Latest release**. |
 | **Middle** | One question per page. The answer marked **recommended** is the safe one. |
 | **Bottom strip** | **Back** on the left, the main button on the right. If the main button is grey, the sentence between them says why. |
@@ -65,6 +69,10 @@ Next steps | Read the result in plain words. Buttons offer what to do next.
 ### The example in this guide
 
 The pictures use `contoso.com` and the mailbox `adele.vance@contoso.com`. Replace them with your company and your mailbox. Paths such as `D:\Exports\adele` are examples too.
+
+An export gives an **export store** (the tool's own folder, checked item by item, that a stopped job continues from), **PST files** (what Outlook opens), or both:
+
+![An export store (a folder with catalog.db and packs) next to PST files (adele.pst, adele-002.pst and a manifest)](images/readme-formats-light.png)
 
 <!-- icon: checklist -->
 ## 2. Before you start
@@ -86,6 +94,14 @@ If one box stays empty, stop and ask.
 - [ ] For a first try I have a **test mailbox** or a small folder.
 - [ ] My admin gave me the values below.
 - [ ] I know who to call if a step fails.
+
+### Who does what
+
+| Who | Does |
+|---|---|
+| **You** (the operator) | Run the tool and read the result. |
+| **Your admin** | Registers the tool once and gives you the values below (Setup guide). |
+| **The owner of the mail** | Decides what is copied, where it is kept and who may read the copy. A PST file or an export store holds private mail. |
 
 ### How you sign in
 
@@ -151,6 +167,8 @@ Also ask for:
 
 With **The application (certificate)**, the same names end in `.All`. The exact list is in the [Setup guide](MailboxTransfer-Setup.md).
 
+![Which task needs which permission: a table with one row per task and one column per permission](images/readme-permissions-light.png)
+
 </details>
 
 <!-- icon: download -->
@@ -167,7 +185,7 @@ With **The application (certificate)**, the same names end in `.All`. The exact 
 **Do:**
 
 1. Open **https://github.com/Nico77600/MailboxTransfer/releases/latest**.
-2. Under **Assets**, click **`MailboxTransfer-1.5.1.zip`** (the number may be newer). Not *Source code*.
+2. Under **Assets**, click **`MailboxTransfer-1.5.2.zip`** (the number may be newer). Not *Source code*.
 3. Right-click the ZIP › **Extract All** into a folder such as `C:\Tools\MailboxTransfer`.
 
 **You should see:** `Start-MailboxTransferConsole.cmd` directly in that folder, not one level deeper.
@@ -214,6 +232,8 @@ Get-ChildItem "C:\Tools\MailboxTransfer" -Recurse -File -Force | Unblock-File
 
 **If not:** keep the quotes and braces exactly as shown. A missing brace gives a red message when the console opens.
 
+A file written for version 1.1.0, with a `Lab` section instead of `Tenant`, still works.
+
 <details>
 <summary>With the certificate: the <code>Auth</code> section</summary>
 
@@ -240,11 +260,16 @@ Your admin usually fills it in. The console then reads it by itself at each run.
 
 ### 3.5 Open the console
 
-**Do:** double-click **`Start-MailboxTransferConsole.cmd`** in the tool's folder.
+**Do:** double-click **`Start-MailboxTransferConsole.cmd`** in the tool's folder. Or, in PowerShell 7:
+
+```powershell
+cd C:\Tools\MailboxTransfer
+.\Start-MailboxTransferConsole.ps1
+```
 
 **You should see:** after a few seconds, the window on its first page, **Setup**. The first start takes a little longer. Nothing is installed.
 
-**If not:** a message about the PowerShell version means you need **PowerShell 7.6** or later. Ask your admin (`winget upgrade Microsoft.PowerShell`). Windows PowerShell 5.1 is not enough.
+**If not:** a message about the PowerShell version means you need **PowerShell 7.6** or later. Ask your admin: `winget install Microsoft.PowerShell` if PowerShell 7 is not there, `winget upgrade Microsoft.PowerShell` if it is older. Windows PowerShell 5.1 is not enough.
 
 > [!TIP]
 > **Look around safely.** In PowerShell 7, in the tool's folder, run `.\Start-MailboxTransferConsole.ps1 -Demo`. The window shows made-up data and touches nothing.
@@ -265,18 +290,20 @@ The Setup page opens each time. It answers one question: *Is this PC ready?*
 
 | Box | What it shows |
 |---|---|
-| **This computer** | Five lights: PowerShell 7.6, **Sign-in component (MSAL)**, **Work folder** (needs 5 GiB free), **Network connection**, **Files unblocked**. **Check again** looks again. |
-| **Sign-in** | The mode, and the values read from the configuration file. **Change for this run** lets you type others; nothing is saved. |
-| **Files and folders** | The configuration file (**Reload**, **Open**) and the work folder. **Choose a folder...** changes it for this run only. |
+| **This computer** | Five lights: PowerShell 7.6, **Sign-in component (MSAL)**, **Work folder** (red if it cannot be created or written to, or has less than 5 GiB free), **Network connection**, **Files unblocked**. **Check again** looks again. If the Windows sign-in window cannot load, the console signs in with a code instead. |
+| **Sign-in** | The mode, and the values read from the configuration file. **Change for this run** lets you type others; nothing is saved, and a changed value is marked *modified · this run only*. |
+| **Files and folders** | The configuration file (**Reload**; **Open** shows it in your editor) and the work folder. **Choose a folder...** changes it for this run only. |
 
 **If not:** a red light says what to fix. Fix it, then click **Check again**. The two file tasks work even with a red network light.
+
+![The Setup page with The application (certificate) chosen: the values come from the configuration file; one of them is marked as changed for this run only](images/console-setup-application-light.png)
 
 <details>
 <summary>Expert: the ids of your mailbox (only with Me)</summary>
 
 Without `User.Read.All`, Microsoft may not say where your archive is. Then the archive is missing from the list.
 
-1. Ask your admin for the ids. They find them with `Get-MailboxLocation -User <your address>`.
+1. Ask your admin for the ids. They find them with `Get-MailboxLocation -User <your address>` (the archive is the *MainArchive* line), or `(Get-Mailbox <your address>).ArchiveGuid` for the archive.
 2. Open the **Expert** fold of **Sign-in**.
 3. Type **Primary mailbox id** and **Archive mailbox id**: a bare guid or `MBX:<guid>@<tenant>`.
 
@@ -308,6 +335,8 @@ They win over the configuration file for this run only. A wrong value turns red.
 
 **You should see:** the card turns pink, and **From** turns crimson under **Task**.
 
+**If not:** **Continue** is grey while no card is chosen.
+
 ### 4.2 Sign in
 
 **Do:**
@@ -316,12 +345,12 @@ They win over the configuration file for this run only. A wrong value turns red.
 2. Click **Sign in...**.
 3. In the Microsoft window that opens over the console, sign in with your work account.
 
-**You should see:** a green line: *Signed in as adele.vance@contoso.com.*
+**You should see:** a green line: *Signed in as adele.vance@contoso.com.* The sign-in is a Windows window; nothing opens in your browser. To switch between **Me** and **The application (certificate)**, go **Back** to Setup (**Change in Setup**).
 
 ![Before signing in. 1: the Sign in box. 2: the address. 3: the Sign in button](images/console-signin-light.png)
 
 > [!TIP]
-> If Windows asks whether to stay signed in to all your apps, choose **No, sign in to this app only**.
+> If Windows asks whether to stay signed in to all your apps, choose **No, sign in to this app only**: the account is used by this tool only and is not added to Windows.
 
 <details>
 <summary>If not: the window does not open, or a red message appears</summary>
@@ -346,7 +375,7 @@ They win over the configuration file for this run only. A wrong value turns red.
 
 - **"Some folders of the archive may not be ready yet".** Normal on a very big archive. Those folders say **not ready**. The tool tries them later; nothing is exported empty.
 - **This mailbox has no archive.** There is nothing to find.
-- **The archive could not be looked up.** `User.Read.All` is missing. Ask your admin for it, or for the archive id. Type the id in **Archive mailbox id**, then click **Look again**.
+- **The archive could not be looked up.** `User.Read.All` is missing. Ask your admin for it, or for the archive id. Type the id in **Archive mailbox id**, then click **Look again**. Without an id, the box **The archive is missing from this list** explains how to load a locations file instead.
 
 </details>
 
@@ -362,7 +391,7 @@ They win over the configuration file for this run only. A wrong value turns red.
 
 **Do:** above the tree, choose one:
 
-- **Everything (recommended)**: all the places ticked in **Where to look**. Nothing more to tick.
+- **Everything (recommended)**: all the places ticked in **Where to look**. Nothing more to tick. Ticks made before are kept but not used; a blue line says so. Verify counts everything.
 - **Only what I tick**: tick folders in the tree, or open a folder and tick single messages.
 
 **You should see:** the line at the bottom counts your choice, for example *3 folders ticked: 1,240 items*. A half-filled box means "part of this folder".
@@ -370,6 +399,8 @@ They win over the configuration file for this run only. A wrong value turns red.
 ![Browsing. 1: Mailbox. 2: Where to look. 3: folders and messages. 4: reading pane. 5: deleted items and your selection. 6: Period. 7: Everything or Only what I tick](images/console-from-browse-light.png)
 
 **If not:** messages without a subject mean `Mail.Read` is missing; you can still export. A very big archive may show only sizes and dates for some folders: that is normal.
+
+![Everything chosen: all the places ticked in Where to look are taken, nothing more to tick](images/console-from-everything-light.png)
 
 > [!NOTE]
 > **Browsing is read only.** Clicking a message shows it in the reading pane. Nothing in the mailbox changes.
@@ -392,7 +423,7 @@ They win over the configuration file for this run only. A wrong value turns red.
 <summary>What "received" means, and what is left out</summary>
 
 - The period uses the **received date**: the date Outlook shows. Both days count, in this PC's time zone.
-- It needs `Mail.Read`. Without it, or in a folder Microsoft will not read, the **arrival date** is used. The end of the job says so in **Date used**.
+- It needs `Mail.Read` (or `Mail.ReadBasic`). Without it, or in a folder Microsoft will not read, the **arrival date** is used. In an archive, the arrival date is the day the item was moved there. The end of the job says so in **Date used**, in orange.
 - Calendar items, contacts, tasks and notes have no received date. They use their arrival date.
 - An item with no date at all is kept.
 - A message you tick one by one is always exported, whatever its date.
@@ -406,7 +437,7 @@ When ready, click **Continue to destination**.
 
 **Do:**
 
-1. Pick a format: **PST files** (Outlook opens them), **Export store only** (quick to import later), or **EML files** (one file per message).
+1. Pick a format: **PST files** (Outlook opens them), **Export store only** (quick to import later; only this tool reads it, Outlook does not), or **EML files** (one file per message).
 2. Pick a folder on this PC and a file name.
 3. Click **Continue to Verify**.
 
@@ -420,7 +451,7 @@ When ready, click **Continue to destination**.
 <summary>Split PST files, reserved names, the working store</summary>
 
 - A big PST is **split** into parts of about 50 GB: `adele.pst`, `adele-002.pst`… Keep them together. **More options** changes the size.
-- Windows reserves some names (`AUX`, `CON`, `NUL`, `COM1`…). The box refuses them.
+- Windows reserves some names (`AUX`, `CON`, `NUL`, `COM1`…), and Outlook crashes on a PST named so. The box refuses them.
 - **Keep the working store** (ticked by default) lets you rewrite the PST or import later without downloading again. It uses more disk.
 
 </details>
@@ -431,12 +462,14 @@ When ready, click **Continue to destination**.
 
 **You should see:**
 
-- **Checks**: a green tick each.
+- **Checks**: a green tick each: every folder found, the sign-in, the disk space, nothing overwritten.
 - **What will be done**: the steps, where it is saved, the size and the **time** as a range.
 - **What is in it**: the folders, items and sizes.
 - **The same from the command line**, with **Copy**.
 
 ![The Verify page of an export. 1: checks. 2: what will be done, with the time range. 3: what is in it. 4: the command line. 5: Start](images/console-verify-export-light.png)
+
+After **Start**, the button reads *Starting...*, then the Run page opens on *Preparing*.
 
 **If not:** amber is a warning to read. Red means something does not fit: go **Back**. *Microsoft did not answer correctly* is a service hiccup: click **Check again**.
 
@@ -446,7 +479,12 @@ When ready, click **Continue to destination**.
 - **Start unlocks when the plan is checked.** The first check reads the folders, for example *1,240 folders read, 34 s*. On a big mailbox it takes up to a minute.
 - **Size unknown.** Microsoft gives no size for big calendar, contact or task folders in advance.
 - **With a period, numbers say "at most".** The exact count comes at the end of the job.
-- **Expert mode** (bottom) holds four tuning numbers and **Keep this PC awake while it runs**. For this run only; you do not need them.
+- **Expert mode** (bottom) holds four tuning numbers (the [Reference guide](MailboxTransfer-Guide.md) explains each) and **Keep this PC awake while it runs**. For this run only; you do not need them.
+- **What if this PC sleeps, or I close the window?** The page answers it before you start (chapter 9).
+
+![The Verify page while the plan is checked: Checking the plan with the service, with the folders read so far and the time. Start waits](images/console-verify-export-checking-light.png)
+
+![The Verify page of an export with a period. 1: the checks. 2: the Period line of what will be done. 3: the note under what is in it. 4: the command line with the two days. 5: the Start button](images/console-verify-export-period-light.png)
 
 </details>
 
@@ -467,7 +505,20 @@ When ready, click **Continue to destination**.
 | *Resumed after sleep* | The PC slept | Nothing |
 | A **red** message | A real problem | Chapter 10 |
 
-To stop, click **Stop and keep progress**, or **Pause** on the running step. Nothing is lost (chapter 9).
+![The Run page while an export prepares: the folder tree is being read, 1,240 folders so far](images/console-run-export-preparing-light.png)
+
+What the steps mean:
+
+| Step | What happens |
+|---|---|
+| Read the folder tree | The tool asks Microsoft for the list of folders. |
+| List the items you chose | It lists the items in them. |
+| Download the items | It downloads them, 20 at a time, and checks each one. An item that fails is tried again. |
+| Check the downloads | It checks everything it downloaded. |
+| Write the PST files | It writes the PST parts. |
+| Check every PST file | It reads each part back. |
+
+To stop, click **Stop and keep progress**, or **Pause** on the running step. Both ask you to confirm. Nothing is lost (chapter 9). After a stop, the button reads **Resume** and carries on.
 
 ### 4.9 Next steps
 
@@ -483,10 +534,14 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Not
 
 ![The end of an export: complete. 1: the result and the files. 2: what to do next. 3: the command line](images/console-done-export-complete-light.png)
 
-**You should see:** **What to do next** with buttons, for example **Import into a mailbox** or **Continue**. **Reports and log** opens the report.
+**You should see:** **What to do next** with buttons, for example **Import into a mailbox**, **How to open the PST in Outlook** or **Continue**. **Reports and log** opens the report, the log (**Open the log**) or the folder (**Open the folder**). **Start another task** (bottom right) goes back to the Task page.
+
+![The end of an export that is not finished: a folder was not ready at Microsoft, with the button Continue](images/console-done-export-partial-light.png)
+
+![The end of an export with an error: the message, and the button Try again](images/console-done-export-error-light.png)
 
 > [!NOTE]
-> **The report** (`report.html`) is written at the end of every job. It holds the result, the steps with times, the waits, the warnings and one row per folder. It needs no network and can be sent as is. With a period, it counts **Items kept**, **Outside the period** and **Kept without a date**.
+> **The report** (`report.html`) is written at the end of every job. It holds the result, the steps with times, the waits, the warnings and one row per folder. It needs no network and can be sent as is. With a period, it counts **Items kept**, **Outside the period** and **Kept without a date**. `report.csv`, next to it, opens in a spreadsheet; a job made by an older version has only the CSV.
 
 ### 4.10 Open the PST in Outlook
 
@@ -523,7 +578,7 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Not
 **If not:** an amber line *the file has errors* means the file is damaged. Repair it first (chapter 6), or import anyway: unreadable items are listed and skipped.
 
 > [!TIP]
-> **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them.
+> **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. Nothing ticked still means everything.
 
 ### 5.2 Choose the destination
 
@@ -532,14 +587,16 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Not
 1. Under **Where is the mailbox?**, keep **In Microsoft 365** (the usual case), or see *On an Exchange Server* below.
 2. Sign in, as in 4.2.
 3. Pick **Primary mailbox** or **Archive**.
-4. Choose **a new folder** (recommended) or **the same folder names**.
+4. Choose **a new folder** (recommended) or **the same folder names** (items go into the folders that already have those names, which are created when missing).
 5. Click **Continue to Verify**.
 
 **You should see:** the mailbox, and for an archive its size and quota when known. The new folder is named for you, for example *Imported archive-2019 2026-11-12*.
 
+![Importing: the destination. 1: Where is the mailbox? In Microsoft 365 or on an Exchange Server. 2: the mailbox you sign in to. 3: where to import: the part of the mailbox, its room, and the folder](images/console-import-to-light.png)
+
 ![Importing as Me: it goes into your own mailbox, Primary or Archive; no other address can be typed](images/console-import-to-me-light.png)
 
-**If not:** with **Me**, there is no box for another address: you import into your own mailbox. For a shared or other mailbox, choose **The application (certificate)** on Setup.
+**If not:** with **Me**, there is no box for another address: you import into your own mailbox. For a shared or other mailbox, choose **The application (certificate)** on Setup. **Use a code instead**, for an import, is on this **To** page.
 
 > [!WARNING]
 > **"The same folder names" twice creates duplicates.** The tool adds; it does not compare with what is there. Use a new folder each time.
@@ -565,7 +622,7 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 <details>
 <summary>Deleted items in the source</summary>
 
-Exchange does not accept an import into the hidden deleted-items folder. So deleted items come back as ordinary items, in a folder named **Restored deleted items**. The page says so in a blue box.
+Exchange does not accept an import into the hidden deleted-items folder. So deleted items come back as ordinary items, in a folder named **Restored deleted items**, inside your new folder. The page says so in a blue box.
 
 </details>
 
@@ -584,6 +641,8 @@ Exchange does not accept an import into the hidden deleted-items folder. So dele
 
 **If not:** **Start** stays grey until you tick. If you go **Back** and change anything, the tick clears: tick again.
 
+![The import, after you ticked the box: Start is ready](images/console-verify-import-ticked-light.png)
+
 ### 5.4 Run
 
 **Do:** nothing. A big import takes hours: Microsoft accepts only a few GiB per hour per mailbox. A faster PC does not help.
@@ -596,6 +655,14 @@ Exchange does not accept an import into the hidden deleted-items folder. So dele
 > The time left is measured on the last 30 minutes. It stays empty for the first 10 minutes, and again after a sleep.
 
 ### 5.5 Check in Outlook
+
+The end of the import has the same titles as an export (4.9):
+
+![The end of an import: complete](images/console-done-import-complete-light.png)
+
+![The end of an import that is not finished: press Continue later](images/console-done-import-partial-light.png)
+
+![The end of an import stopped by an error, here an expired sign-in: the message, what is kept, and Continue](images/console-done-import-error-light.png)
 
 **Do:** open the mailbox in Outlook or Outlook on the web. Find the new folder.
 
@@ -618,6 +685,8 @@ Sometimes Microsoft never answers for an item sent. Five minutes later, the tool
 | **It arrived: mark done** | Counts it as imported. | If it is not there, one item is missing. |
 | **It did not arrive: send again** | Sends it again. | If it was there, it appears twice. |
 | **Decide later** | Leaves it. The job ends *needs a decision*. | None. |
+
+![The end of an import that needs a decision: the item, the matches found, and the buttons](images/console-done-import-decision-light.png)
 
 > [!TIP]
 > **Command line:** an import is `-Mode ImportPst`, `ImportEml` or `Import`. Copy the exact line from the Verify page. Details in the [Reference guide](MailboxTransfer-Guide.md).
@@ -644,6 +713,8 @@ Sometimes Microsoft never answers for an item sent. Five minutes later, the tool
 
 **If not:** if the file is clean, the page says so: nothing to repair. The **Exit code** line is for your admin: 0 clean, 2 warnings, 1 errors.
 
+![The result of the check on a clean file: nothing to repair](images/console-repair-from-clean-light.png)
+
 ### 6.2 Repair into a new file
 
 **Do:**
@@ -655,6 +726,10 @@ Sometimes Microsoft never answers for an item sent. Five minutes later, the tool
 **You should see:** the Run page, step by step.
 
 ![Repair: the new file and the room it needs](images/console-repair-to-light.png)
+
+![Repair, Verify: what will be done, and the same from the command line](images/console-verify-repair-light.png)
+
+![Repair running, step by step](images/console-run-repair-light.png)
 
 <details>
 <summary>Repair levels and damaged attachments</summary>
@@ -680,7 +755,7 @@ The level is **Automatic**. It starts at the level the check recommends and goes
 
 ![The repair report: before and after, and the messages kept](images/console-repair-done-light.png)
 
-**Then:** open the new file in Outlook (4.10). Keep the original until you are sure.
+**Then:** open the new file in Outlook (4.10). Keep the original until you are sure. Next steps also offers **Import into a mailbox** and **How to open the PST in Outlook**.
 
 <!-- icon: folder -->
 ## 7. Open an export or a PST
@@ -727,9 +802,11 @@ mail | Target mailbox | only gets new items
 
 - The store in the middle is what lets you stop and continue.
 - Copying Primary **and** Archive uses one store, added once per part, the Primary part first.
-- With **Me**, the card is not shown: Microsoft refuses a delegated write into another mailbox. To copy into your own mailbox as Me, export, then import.
+- With **Me**, the card is grey and says why: Microsoft refuses a delegated write into another mailbox. To copy into your own mailbox as Me, export, then import.
 
 ![With the application, the Task page offers Copy to another mailbox](images/console-task-application-light.png)
+
+![As Me, the card Copy to another mailbox is grey and says it needs the application sign-in; a copy started with the application says so in Continue a job](images/console-jobs-me-light.png)
 
 ### 8.1 Pick what to copy
 
@@ -741,6 +818,8 @@ mail | Target mailbox | only gets new items
 4. Click **Continue to the mailbox that receives**.
 
 **You should see:** the export browser, with a blue note: *Choose Everything, or tick what to copy*.
+
+![Copy to another mailbox: what to copy. 1: the mailbox you copy from. 2: the places you can look in. 3: the browser, with the folders and messages ticked. 4: the period. 5: the choice Everything or Only what I tick](images/console-copy-from-light.png)
 
 ![What to copy: the Primary mailbox and the Archive both ticked](images/console-copy-from-both-light.png)
 
@@ -760,7 +839,11 @@ mail | Target mailbox | only gets new items
 | One place | **Primary mailbox** or **Archive** of the target. |
 | Both places | **Mirror (recommended)**: Primary into Primary, Archive into Archive. Or **All into the Primary mailbox**, or **All into the Archive**. |
 
+![Copy of one place: where to put it. 1: what you ticked. 2: the mailbox that receives, typed with the application. 3: the part of the mailbox. 4: the new folder and its name](images/console-copy-to-light.png)
+
 ![Both places, Mirror: each part has its own folder](images/console-copy-to-both-light.png)
+
+A new folder whose name already exists in the target is used as it is.
 
 **If not:** *This is the mailbox you copy from* means a part would write into the place it reads. A bad folder name (empty, starting with a dash, two slashes) shows an amber line.
 
@@ -768,6 +851,8 @@ mail | Target mailbox | only gets new items
 <summary>The target has no archive, or Microsoft cannot tell</summary>
 
 - **No archive:** *Mirror* and *All into the Archive* are not offered. The Archive part goes into the Primary mailbox.
+
+![The target has no archive: the Archive part goes into the Primary mailbox](images/console-copy-to-both-noarchive-light.png)
 - **Cannot tell** (`User.Read.All` missing): type the target's id in **Archive mailbox id**, then click **Look again**. Until then only the Primary is offered.
 
 ![The target's archive could not be looked up: type its archive mailbox id](images/console-copy-to-both-archive-unknown-light.png)
@@ -787,6 +872,10 @@ mail | Target mailbox | only gets new items
 
 **You should see:** **Start** turns crimson. The time is mostly the second part, the import.
 
+![The copy of one place, before you tick. 1: the checks. 2: the steps and the store that stays. 3: the target, in big letters. 4: the box that names what, from where and into where. 5: Start, grey until you tick](images/console-verify-copy-light.png)
+
+![The copy of one place, after you ticked the box: Start is ready](images/console-verify-copy-ticked-light.png)
+
 ![The copy of both places, after the tick: Start is ready](images/console-verify-copy-both-light.png)
 
 **If not:** if you go **Back** and change anything, the tick clears: tick again.
@@ -797,7 +886,11 @@ mail | Target mailbox | only gets new items
 
 **You should see:** the export steps, then *Verify the export store*, *Create the folders*, *Send the items*, *Check the uncertain items*, *Final check*. With both places, the import steps come twice: *(Primary part)*, then *(Archive part)*.
 
+![The first part of a copy: the items are read into the store](images/console-run-copy-reading-light.png)
+
 ![A copy of both places: the Primary part is done, the Archive part is being added](images/console-run-copy-both-light.png)
+
+The line *Why is it slow?* explains the time; it is measured again when the second part starts. **Pause** works in every part. A stopped part keeps the next one waiting.
 
 **If not:** items that could not be read do not block the copy. What was read is added, and the job ends *Not finished*. **Continue** does only what is left; a finished part is never redone.
 
@@ -805,9 +898,11 @@ mail | Target mailbox | only gets new items
 
 **Do:** open the target mailbox in Outlook. Find the new folders, for example *Copy of projects 2026-11-12* and *… (Archive)*.
 
-**You should see:** the items read, the items added, the folders created, and the **store** kept on the PC.
+**You should see:** the items read, the items added, the folders created, and the **store** kept on the PC. As for an import, the received date is the original; the created and modified dates are the copy time.
 
 ![The end of a copy of both places: complete](images/console-done-copy-both-complete-light.png)
+
+![A copy that is not finished: nothing is lost, the button says Continue](images/console-done-copy-partial-light.png)
 
 - **The store stays** as proof of what was read. **Open the store** shows it like a mailbox. Delete its folder, or the job (9.4), when you no longer need it.
 - **Running the same copy again** adds nothing. To take what arrived since, run the command with `-Force`.
@@ -838,13 +933,19 @@ Microsoft limits how much goes into one mailbox, on purpose. Your PC does not ch
 
 | What happened | What you see | What to do |
 |---|---|---|
-| You clicked **Stop and keep progress** | *Stopped* | **Continue** later |
+| You clicked **Stop and keep progress** | *Stopped*; the Run page stays and its button says **Continue** | **Continue** now or later |
 | The window was closed | The job is in **Continue a job** | **Continue** |
 | The PC slept | *Resumed after sleep* | Nothing |
 | The PC restarted or lost power | The job is in **Continue a job** | **Continue**. An uncertain item is looked for, never guessed. |
 | The network dropped | *We cannot reach Microsoft. Trying again every 30 seconds.* | Check the connection |
 
+![An import that was stopped: nothing is lost, the button says Continue](images/console-run-import-stopped-light.png)
+
+![An import after the PC slept: the page says so and carries on](images/console-run-import-sleep-light.png)
+
 ### 9.3 Continue a job
+
+![Run, then stop, sleep or close, then continue: only what is left is done](images/guide-continue-light.png)
 
 **Do:**
 
@@ -854,6 +955,14 @@ Microsoft limits how much goes into one mailbox, on purpose. Your PC does not ch
 4. Click **Continue** (or **Back to the jobs**).
 
 **You should see:** the Run page, starting with *Resume: reading what is already done*. Only what is left is done.
+
+![The Resume page of an export that stopped on an error: what is kept, what is read again, where it restarts](images/console-resume-export-light.png)
+
+![The Resume page of an import: what is already done, what is checked again, where it restarts](images/console-resume-import-light.png)
+
+![The Resume page of a copy: the first part, reading the source mailbox, is the one that resumes](images/console-resume-copy-light.png)
+
+![The Run page of a job that is continued: the first step reads what is already done](images/console-run-export-resumed-light.png)
 
 ![Continue a job: why each job stopped, when, and the step reached, with Continue, Open the report and Delete](images/console-jobs-light.png)
 
@@ -873,7 +982,7 @@ A job started from the command line is in the same list. A job of a batch contin
 
 ### 9.4 Delete a job you do not need
 
-**Do:** on **Task**, in **Continue a job**, click **Delete** on the line. Read the dialog, then click **Delete the job**.
+**Do:** on **Task**, in **Continue a job**, click **Delete** on the line. Read the dialog, then click **Delete the job**. Nothing is deleted before you click; **Cancel** keeps everything. An unfinished job cannot be continued once deleted.
 
 **You should see:** the job leaves the list. Only its folder goes (log, report, events). Your store, PST files, source files and mailboxes are never touched.
 
@@ -883,6 +992,8 @@ A job started from the command line is in the same list. A job of a batch contin
 <summary>The copy store, and when Delete is refused</summary>
 
 - **A finished copy** offers **Also delete the copy store**, unticked. Tick it only when you no longer need the proof. For an unfinished copy it is grey: the import part still reads the store.
+
+![A copy that is not finished: the box for the copy store is grey, and says why](images/console-delete-job-unfinished-light.png)
 - **A PST import** keeps its record in its job folder. Delete it before it ends, import the same PST again, and messages are added twice.
 - **Refused:** a job that is running; a job of a batch that is not complete; a job whose folder another job uses.
 
@@ -891,8 +1002,9 @@ A job started from the command line is in the same list. A job of a batch contin
 ### 9.5 All jobs, and old jobs
 
 - **All jobs** (on **Task**, or in **Reports and log**) opens `overview.html`: one row per job, with result, items, data, duration and a link to its report.
-- Jobs that need you come first. Filter by result, task or period, or search a mailbox or folder.
-- After **90 days**, the folder of a **finished** job is removed. Jobs you can still continue are never removed. Stores, selections and PST or EML files are never touched.
+- Jobs that need you come first. Filter by result, task or period (today, 7, 30 or 90 days), or search a mailbox or folder. **Reset the filters and the order** starts again. It shows 200 rows; **Show more** adds more. It follows the theme of your browser.
+- Two jobs that end together cannot damage it. If it cannot be written, the job is not affected: a warning says so.
+- After **90 days**, the folder of a **finished** job is removed (the log names each one). Jobs you can still continue are never removed. Stores, selections and PST or EML files are never touched.
 - To change the delay, add `Jobs = @{ RetentionDays = 30 }` to your configuration file (0 keeps everything).
 
 ### 9.6 From the command line
@@ -913,7 +1025,7 @@ In PowerShell 7, in the tool's folder:
 | **Where** | the command line only; the console shows a batch, read only |
 | **You get** | one job per line, one batch report, and *the same command again continues* |
 
-**The list** is a CSV file in UTF-8, comma or semicolon. One line per mailbox (or per import or copy):
+**The list** is a CSV file in UTF-8, comma or semicolon (in Excel: *Save as*, *CSV UTF-8*). One line per mailbox (or per import or copy):
 
 | Batch | Mode | Required columns | Useful optional columns |
 |---|---|---|---|
@@ -945,14 +1057,18 @@ alex.wilber@contoso.com;Primary;;
 
 **You should see:** one line per mailbox as it ends: `+` complete, `!` not complete, `x` failed.
 
-- **The whole file is checked first.** Every problem is printed with its line. Nothing starts while one is left.
-- **Sign in once**, before the first line. Use **The application (certificate)** (`-AppOnly`): it does not expire at night and reaches every allowed mailbox.
+- **The whole file is checked first.** Every problem is printed with its line. Nothing starts while one is left. An export list ignores unknown columns; an import or copy list refuses them. A copy list written for an earlier version, without the newer columns, is still read.
+- **The same address on two lines** is allowed for different places; its store and PST names then carry the Location. The same Location twice is refused (`Both` already covers Primary and Archive), and so are two lines that write the same PST.
+- **Disk:** a store can be as big as its mailbox. Plan the disk for all of them.
+- **Sign in once**, before the first line. Use **The application (certificate)** (`-AppOnly`): it does not expire at night and reaches every allowed mailbox. With **Me**, the sign-in must stay valid for the whole run: sign in just before you start.
 - **With Me**, only lines that write into **your own** mailbox are accepted, and only your own archive is read.
 - **Into an Exchange Server:** add `-TargetServer mail.contoso.com`; each line names its mailbox by its address. Run the batch **as the Windows account** that may write there (no password in a batch).
 - **Stop** with **Ctrl+C**, or create `stop.request` in `<work folder>\batches\<name>\`. Nothing is lost.
 - **Never twice.** A line run again adds only what is not there yet.
-- **Report:** `<work folder>\batches\<name>\report.html`. **Exit codes:** 0 all complete, 2 not complete (run again), 1 a problem in the file or a failed line.
-- **Limits:** up to 4 lines at a time (`-ParallelMailboxes`, default 1). Lines that write into the same mailbox wait for each other.
+- **Report:** `<work folder>\batches\<name>\report.html`. A line counts the mailboxes not started yet; they have no row. **Exit codes:** 0 all complete, 2 not complete (run again), 1 a problem in the file or a failed line.
+- **In the console**, a batch shows as one line, for example *Batch Wave1: 412 of 500 mailboxes complete, 3 failed*, with a button that opens its report. Its unfinished jobs are listed under its name, and **All jobs** has a **Batch** list.
+- **Limits:** up to 4 lines at a time (`-ParallelMailboxes`, default 1). Start with 1 or 2 and look at the *Microsoft slowed us down* counts before going higher. Lines that write into the same mailbox wait for each other.
+- **A batch never finished** keeps its job folders for good. Remove `<work folder>\batches\<name>` when you give it up.
 
 Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 
@@ -991,7 +1107,7 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 | The archive is missing from **Where to look** | `User.Read.All` is missing | Type the **Archive mailbox id** (4.3) |
 | No subjects in the message list | `Mail.Read` is missing | Export still works; ask your admin if you need subjects |
 | *Checking…* or *Needs your decision* | An uncertain item: sent, no answer | See 5.6 |
-| Slow even on a fast PC | Microsoft's limit per mailbox | Nothing; see chapter 9 |
+| Slow even on a fast PC | Microsoft's limit per mailbox | Nothing; see chapter 9. Only several target mailboxes at once go faster (9.7). |
 
 ### Import and copy results
 
@@ -1022,7 +1138,7 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 | Symptom | Cause | What to do |
 |---|---|---|
 | A red light on Setup, or an error before the window opens | Files blocked, or PowerShell older than 7.6 | Unblock (3.3); update PowerShell; **Check again** |
-| *Package integrity: SHA256 mismatch*, *missing inventory path*, *unexpected stable file* | A file of the tool was changed, removed or added | Download the release ZIP again into a clean folder, then unblock |
+| *Package integrity: SHA256 mismatch*, *missing inventory path*, *unexpected stable file* | A file of the tool was changed, removed or added, or the ZIP was re-saved by another program | Download the release ZIP again into a clean folder, then unblock |
 | *verifier must have the trusted, timestamped owner signature* | The files are not those of the release | Download the release ZIP again (not *Source code*) |
 | *PackageIntegrity.psd1 is missing* | You started a copy of the repository | Use the ZIP of the latest release |
 
@@ -1034,39 +1150,51 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 
 ![Eight words in pictures: mailbox, archive, export store, PST file, plan, throttling, uncertain item, job](images/guide-dictionary-light.png)
 
-| Word | Meaning |
-|---|---|
-| **Admin** | The person who registers the tool in Entra ID and grants the permissions. |
-| **App registration** | The tool's identity in Microsoft Entra ID, created once by the admin. Not an account. |
-| **Archive** | A second mailbox for old mail. The console shows it as one place. |
-| **Certificate** | A file on your PC that proves the tool's identity for **The application (certificate)**. |
-| **Configuration file** | `config\MailboxTransfer.config.local.psd1`: your tenant id and application id. |
-| **Continue** | Run a job again: only what is left is done. |
-| **Device code** | A short code you type on a web page, on any device, to sign in. |
-| **Expert mode** | Tuning numbers and **Keep this PC awake**, at the bottom of Verify. Not needed. |
-| **Export store** | A folder holding what the tool downloaded, checked item by item. |
-| **FullAccess** | An Exchange right that lets you open another mailbox. |
-| **Item** | One thing in a mailbox: a message, an appointment, a contact. |
-| **Job** | One run: an export, an import, a copy, a check. |
-| **Log file** | A text file of what a run did, line by line. Send it when something fails. |
-| **Me** | The sign-in mode where you sign in with your own work account (delegated). |
-| **Not ready** | A folder Microsoft is still moving in a very big archive. |
-| **Operator** | The person who runs the tool: you. |
-| **Period** | The days between which a message was received. Default: all dates. |
-| **Permission** | A right the tool asks Microsoft for, granted once by the admin (admin consent). |
-| **Plan** | What will be done, with the time. Shown on Verify. |
-| **Primary mailbox** | The main mailbox of a person. |
-| **PST file** | A file Outlook opens that holds folders and messages. Big ones are split into parts. |
-| **Recoverable Items** | A hidden folder where deleted mail waits, 14 to 30 days. |
-| **Refused item** | An item the mailbox would not accept. Listed with the reason, then skipped. |
-| **Selection** | What you ticked. |
-| **Shared mailbox** | A mailbox used by several people, with no password of its own. |
-| **Stop and keep progress** | Stops the job cleanly. Nothing is lost. |
-| **Tenant id** | The id of your company's space at Microsoft. |
-| **The application (certificate)** | The sign-in mode where nobody signs in: a certificate proves the identity (app-only). |
-| **Throttling** | Microsoft makes the tool wait. Normal. |
-| **Uncertain item** | An item sent with no answer. The tool looks for it, or asks you. |
-| **Work folder** | Where the tool keeps its jobs, stores and logs. |
+![What happens to an item that is sent and not answered: looked for after five minutes, then marked done, sent again, or left for your decision](images/guide-uncertain-light.png)
+
+![A PST split into parts of 50 GB: adele.pst, adele-002.pst, and the manifest that lists them](images/guide-pst-split-light.png)
+
+Every word below is a word you see on the screen or in this guide. **Where to look** says where you find it.
+
+| Word | What it is | Where to look |
+|---|---|---|
+| **Admin** | The person who registers the tool in Entra ID and grants the permissions. | The [Setup guide](MailboxTransfer-Setup.md). |
+| **App registration** | The tool's identity in Microsoft Entra ID, created once by the admin. Not an account. | The [Setup guide](MailboxTransfer-Setup.md). |
+| **Archive** | A second mailbox for old mail. The console shows it as one place. | **Where to look**, second line. |
+| **Certificate** | A file on your PC that proves the tool's identity for **The application (certificate)**. | The box **Sign-in** of the **Setup** page. |
+| **Check / Repair** | Check: a read-only test of a PST file. Repair: writing a new, repaired PST from a damaged one. | The **From** and **To** pages of *Check and repair a PST*. |
+| **Command line** | The same job written as one line of text. The console shows it, with **Copy**. | **The same from the command line**, on **Verify** and **Next steps**. |
+| **Configuration file** | `config\MailboxTransfer.config.local.psd1`: your tenant id and application id. | The box **Files and folders** of the **Setup** page. |
+| **Continue** | Run a job again: only what is left is done. | The **Task** page, and the **Next steps** page. |
+| **Device code** | A short code you type on a web page, on any device, to sign in. | **Use a code instead**. |
+| **Exchange Server** | Exchange in your organisation's own servers (on-premises), not in Microsoft 365. | **Where is the mailbox?** on the **To** page of an import. |
+| **Expert mode** | Four tuning numbers and **Keep this PC awake while it runs**. Not needed. | The bottom of the **Verify** page. |
+| **Export store** | A folder holding what the tool downloaded, checked item by item. Only this tool reads it. | The **To** page, *Export store only*. |
+| **FullAccess** | An Exchange right that lets you open another mailbox. | Ask your admin (chapter 2). |
+| **Item** | One thing in a mailbox: a message, an appointment, a contact. | The counts next to each folder. |
+| **Job** | One run: an export, an import, a copy, a check. | **Continue a job** on the **Task** page. |
+| **Log file** | A text file of what a run did, line by line, with the time. Send it when something fails. | **Open the log**, on the **Next steps** page. |
+| **Mailbox** | Your mail, calendar and contacts on Microsoft's servers (or on your Exchange Server). | The box **Mailbox** on the **From** page. |
+| **Me** | The sign-in mode where you sign in with your own work account (delegated). | The box **Sign-in** of the **Setup** page. |
+| **Not ready** | A folder Microsoft is still moving in a very big archive. It cannot be read yet. | An amber note and *not ready* on the Run page. |
+| **Operator** | The person who runs the tool: you. | |
+| **Period** | The days between which a message was received. Default: all dates. | The line **Period**, under the browser of the **From** page. |
+| **Permission** | A right the tool asks Microsoft for, granted once by the admin (admin consent). | Chapter 2. |
+| **Plan** | What will be done, with the time. Nothing starts before **Start**. | The **Verify** page. |
+| **Primary mailbox** | The main mailbox of a person. | **Where to look**, first line. |
+| **PST file** | A file Outlook opens that holds folders and messages. Big ones are split into parts. | The **To** page, *PST files*. |
+| **Recoverable Items** | A hidden folder where deleted mail waits, 14 to 30 days. | The box **Include deleted items**, and the folder in the browser. |
+| **Refused item** | An item the mailbox would not accept. Listed with the reason, then skipped. | The **Next steps** page. |
+| **Selection** | What you ticked. | **Your selection**, on the **From** page. |
+| **Shared mailbox** | A mailbox used by several people, with no password of its own. | The link **A shared mailbox, or another user's mailbox**. |
+| **Sign-in window** | The Microsoft window that opens over the console, where you type your account. | **Sign in...** on the **From** page. |
+| **Signed** | A digital stamp that proves a file comes from its author and was not changed. The tool checks it at each start. | Right-click a `.ps1`, *Properties*, *Digital Signatures*. |
+| **Stop and keep progress** | Stops the job cleanly. Nothing is lost. | Bottom left of the Run page, or **Pause** on the running step. |
+| **Tenant id** | The id of your company's space at Microsoft. | The box **Sign-in** of the **Setup** page, and the configuration file. |
+| **The application (certificate)** | The sign-in mode where nobody signs in: a certificate proves the identity (app-only). | The box **Sign-in** of the **Setup** page. |
+| **Throttling** | Microsoft makes the tool wait because it asks too much, too fast. Normal. | *Microsoft slowed us down N times* on the Run page. |
+| **Uncertain item** | An item sent with no answer. It may be in the mailbox or not; the tool looks for it, or asks you. | The step *Check the uncertain items*, and *1 item needs your decision*. |
+| **Work folder** | Where the tool keeps its jobs, stores and logs. | The box **Files and folders** of the **Setup** page. |
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: Setup guide
-version: 1.5.1
+version: 1.5.2
 author: Nicolas Fabert
 updated: 2026-12-08
 requires: Entra ID admin · 15 minutes · once
@@ -126,13 +126,13 @@ Anyone else now gets an error at sign-in.
 <!-- icon: terminal -->
 ## 4. Register the app with the script
 
-**5 minutes.** The script is in the `tools` folder of the release. It needs PowerShell 7 and `Microsoft.Graph.Authentication`, like the tool.
+**5 minutes.** The script is in the `setup` folder of the release ZIP, signed like the tool. Run it from the folder of the tool. It needs PowerShell 7 and `Microsoft.Graph.Authentication`, like the tool.
 
 ```powershell
-.\tools\New-MbtAppRegistration.ps1 -WhatIf      # shows what it would do
-.\tools\New-MbtAppRegistration.ps1              # Me: export and import
-.\tools\New-MbtAppRegistration.ps1 -AppOnly     # + certificate (run it on the machine that runs the tool)
-.\tools\New-MbtAppRegistration.ps1 -AppOnly -CertificateStore LocalMachine -GrantKeyAccess 'CONTOSO\gmsa-mbt$'   # server, as administrator
+.\setup\New-MbtAppRegistration.ps1 -WhatIf      # shows what it would do
+.\setup\New-MbtAppRegistration.ps1              # Me: export and import
+.\setup\New-MbtAppRegistration.ps1 -AppOnly     # + certificate (run it on the machine that runs the tool)
+.\setup\New-MbtAppRegistration.ps1 -AppOnly -CertificateStore LocalMachine -GrantKeyAccess 'CONTOSO\gmsa-mbt$'   # server, as administrator
 ```
 
 | Option | Effect |
