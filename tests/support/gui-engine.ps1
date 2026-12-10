@@ -221,6 +221,68 @@ Check 'sign-in that fails answers OnError with the text and never OnDone' {
 }
 #endregion
 
+#region An Exchange Server (on-premises) as the source ----------------------------------------------------------------------------------------------------------------
+Set-Stub Connect-MbtExchangeServer {
+    param($p)
+    $script:Stub.Connect = $p
+    if ($script:Stub.ConnectError) { throw $script:Stub.ConnectError }
+    $ews = [pscustomobject]@{}
+    Add-Member -InputObject $ews -MemberType ScriptMethod -Name Check -Value { param($id) if ($id -match '#archive$' -and $script:Stub.NoArchive) { throw 'The archive of alex.wilber@contoso.com cannot be found: the mailbox may have no archive.' } }
+    [pscustomobject]@{ Role = 'Source'; Url = 'https://mail.contoso.com/EWS/Exchange.asmx'; Account = 'CONTOSO\svc-mailboxtransfer'; Ews = $ews }
+}
+Set-Stub Disconnect-MbtExchangeServer { param($p) $script:Stub.Disconnected = $p }
+Check 'exchange source: Connect answers one object with the account, the server and the locations (the Primary and the Archive, as the browser takes them), signing in as the Source' {
+    $script:Stub.ConnectError = $null; $script:Stub.NoArchive = $false; $script:Stub.Connect = $null
+    $r = Invoke-Call { param($ok, $bad) & $engine.ExchangeConnect 'mail.contoso.com' 'Alex.Wilber@contoso.com' 'Impersonation' '' $null $ok $bad }
+    Assert-That (-not $r.Err) "OnError: $($r.Err)"
+    Assert-That ($r.Calls -eq 1) "OnDone was called $($r.Calls) times"
+    Assert-One $r.Got 'the answer'
+    Assert-Reads $r.Got 'Account', 'Url', 'Locations', 'Archive' 'the answer'
+    Assert-Array $r.Got.Locations 'the locations'
+    Assert-Equal @($r.Got.Locations | ForEach-Object { $_.Label }) @('Primary mailbox', 'Archive') 'the labels'
+    Assert-Equal @($r.Got.Locations | ForEach-Object { $_.MailboxId }) @('EWS:alex.wilber@contoso.com', 'EWS:alex.wilber@contoso.com#archive') 'the mailbox ids'
+    foreach ($l in $r.Got.Locations) {
+        Assert-Reads $l 'Kind', 'Label', 'Hint', 'Root', 'MailboxId', 'Loc', 'Filling' 'a location'
+        Assert-That ($l.Loc -is [MailboxTransfer.BrowseLocation]) 'Loc is the location of the engine'
+        Assert-That (-not $l.Filling) 'no auxiliary archive'
+    }
+    Assert-That ($r.Got.Archive.State -eq 'Known') 'the archive is known'
+    $c = $script:Stub.Connect
+    Assert-That ($c.Role -eq 'Source' -and $c.Access -eq 'Impersonation' -and $c.Server -eq 'mail.contoso.com' -and $c.MailboxId -eq 'EWS:alex.wilber@contoso.com') 'the connection is the one of the source, to the primary mailbox'
+    Assert-That (-not $c.ContainsKey('Credential')) 'the account of the console signs in: no credential'
+}
+Check 'exchange source: another account is a credential made of the user and the password given, never text' {
+    $secure = ConvertTo-SecureString 'not-a-real-password' -AsPlainText -Force
+    $r = Invoke-Call { param($ok, $bad) & $engine.ExchangeConnect 'mail.contoso.com' 'alex.wilber@contoso.com' 'FullAccess' 'CONTOSO\svc-other' $secure $ok $bad }
+    Assert-That (-not $r.Err) "OnError: $($r.Err)"
+    $c = $script:Stub.Connect
+    Assert-That ($c.Credential -is [pscredential] -and $c.Credential.UserName -eq 'CONTOSO\svc-other') 'the credential names the account'
+    Assert-That ($c.Access -eq 'FullAccess') 'the access is the one asked'
+}
+Check 'exchange source: a mailbox without archive gives its Primary alone and says it has none' {
+    $script:Stub.NoArchive = $true
+    $r = Invoke-Call { param($ok, $bad) & $engine.ExchangeConnect 'mail.contoso.com' 'alex.wilber@contoso.com' 'Impersonation' '' $null $ok $bad }
+    $script:Stub.NoArchive = $false
+    Assert-That (-not $r.Err) "OnError: $($r.Err)"
+    Assert-Array $r.Got.Locations 'the locations'
+    Assert-Equal @($r.Got.Locations | ForEach-Object { $_.Kind }) @('Primary') 'the kinds'
+    Assert-That ($r.Got.Archive.State -eq 'None') 'no archive'
+}
+Check 'exchange source: a refused connection reaches the page as the message of the engine, once' {
+    $script:Stub.ConnectError = 'Exchange Server https://mail.contoso.com/EWS/Exchange.asmx: CONTOSO\svc-mailboxtransfer may not impersonate alex.wilber@contoso.com.'
+    $r = Invoke-Call { param($ok, $bad) & $engine.ExchangeConnect 'mail.contoso.com' 'alex.wilber@contoso.com' 'Impersonation' '' $null $ok $bad }
+    $script:Stub.ConnectError = $null
+    Assert-That ($r.Failed -eq 1 -and $r.Calls -eq 0) "OnError $($r.Failed) times, OnDone $($r.Calls)"
+    Assert-That ($r.Err -match 'may not impersonate') "message: $($r.Err)"
+}
+Check 'exchange source: Disconnect forgets the source only' {
+    $script:Stub.Disconnected = $null
+    & $engine.ExchangeDisconnect
+    Wait-TestWorker $engine.Worker
+    Assert-That ($script:Stub.Disconnected.Role -eq 'Source') 'the Exchange Server of the source is the one forgotten'
+}
+#endregion
+
 #region Locations, roots, folders ------------------------------------------------------------------------------------------------------------------------------------
 foreach ($case in @(
         @{ Name = 'no location when the primary mailbox cannot be found either'; Found = @(); Resolve = $false; Expect = @() }

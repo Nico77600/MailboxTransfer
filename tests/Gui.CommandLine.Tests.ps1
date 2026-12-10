@@ -147,7 +147,7 @@ Describe 'The command line of a task' {
     }
     Context 'the shown line and the run' {
         BeforeAll {
-            $script:Cases = foreach ($name in 'export-pst', 'export-store', 'export-eml', 'import-pst', 'import-store', 'import-eml-archive', 'repair', 'copy', 'mailcopy', 'mailcopy-app', 'app') {
+            $script:Cases = foreach ($name in 'export-pst', 'export-store', 'export-eml', 'import-pst', 'import-store', 'import-eml-archive', 'repair', 'copy', 'mailcopy', 'mailcopy-app', 'app', 'export-exchange', 'export-exchange-fullaccess', 'mailcopy-exchange-online', 'mailcopy-exchange-exchange', 'mailcopy-online-exchange') {
                 $s = New-TestState; $j = New-TestJob
                 switch ($name) {
                     'export-pst' { $s.Conc = 2; $s.Tries = 6; $s.SplitGB = 10; $s.CheckEach = $false; $s.SepAux = $true; $s.Awake = $true; $s.Changed['Retry'] = $true; $s.Retry = 7 }
@@ -161,19 +161,24 @@ Describe 'The command line of a task' {
                     'mailcopy' { $s.Task = 'mailcopy'; $s.TgtLoc = 'Archive'; $s.TgtName = 'Copy of projects'; $s.Period = 'between'; $s.ArrFrom = '2026-01-01'; $s.ArrTo = '2026-03-31'; $s.Mapping = 'D:\map.psd1'; $s.Reconcile = 10 }
                     'mailcopy-app' { $s.Task = 'mailcopy'; $s.AuthMode = 'app'; $s.AppThumb = ('EF' * 20); $s.AppClient = '44444444-2222-3333-4444-555555555555'; $s.McTarget = 'adele.vance@contoso.com'; $s.Mailbox = 'projects@contoso.com'; $s.TgtMode = 'same' }
                     'app' { $s.AuthMode = 'app'; $s.AppThumb = ('CD' * 20); $s.AppClient = '33333333-2222-3333-4444-555555555555' }
+                    'export-exchange' { $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.Dest = 'pst' }
+                    'export-exchange-fullaccess' { $s.SrcKind = 'onprem'; $s.SrcServer = 'https://mail.contoso.com/EWS/Exchange.asmx'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccess = 'FullAccess'; $s.Dest = 'store' }
+                    'mailcopy-exchange-online' { $s.Task = 'mailcopy'; $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.AuthMode = 'app'; $s.AppThumb = ('EF' * 20); $s.AppClient = '44444444-2222-3333-4444-555555555555'; $s.McTarget = 'adele.vance@contoso.com'; $s.TgtName = 'From the old server' }
+                    'mailcopy-exchange-exchange' { $s.Task = 'mailcopy'; $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.McDest = 'onprem'; $s.ExServer = 'mail2.contoso.com'; $s.ExAddress = 'alex.wilber@contoso.com'; $s.ExAccess = 'FullAccess'; $s.TgtName = 'From the old server' }
+                    'mailcopy-online-exchange' { $s.Task = 'mailcopy'; $s.McDest = 'onprem'; $s.ExServer = 'mail.contoso.com'; $s.ExAddress = 'adele.vance@contoso.com'; $s.ExAccess = 'Impersonation'; $s.TgtName = 'Copy of projects' }
                 }
                 @{ Name = $name; S = $s; Job = $j; Task = $s.Task }
             }
             $script:Parameters = (Get-Command $script:Entry).Parameters
         }
-        It 'every parameter of the line is a parameter of the script: <Name>' -ForEach @(@{ Name = 'export-pst' }, @{ Name = 'export-store' }, @{ Name = 'export-eml' }, @{ Name = 'import-pst' }, @{ Name = 'import-store' }, @{ Name = 'import-eml-archive' }, @{ Name = 'repair' }, @{ Name = 'copy' }, @{ Name = 'mailcopy' }, @{ Name = 'mailcopy-app' }, @{ Name = 'app' }) {
+        It 'every parameter of the line is a parameter of the script: <Name>' -ForEach @(@{ Name = 'export-pst' }, @{ Name = 'export-store' }, @{ Name = 'export-eml' }, @{ Name = 'import-pst' }, @{ Name = 'import-store' }, @{ Name = 'import-eml-archive' }, @{ Name = 'repair' }, @{ Name = 'copy' }, @{ Name = 'mailcopy' }, @{ Name = 'mailcopy-app' }, @{ Name = 'app' }, @{ Name = 'export-exchange' }, @{ Name = 'export-exchange-fullaccess' }, @{ Name = 'mailcopy-exchange-online' }, @{ Name = 'mailcopy-exchange-exchange' }, @{ Name = 'mailcopy-online-exchange' }) {
             $case = $script:Cases | Where-Object Name -EQ $Name
             $commands = @(Get-MbtGuiCommand -Task $case.Task -S $case.S -Job $case.Job)
             foreach ($line in (ConvertTo-MbtGuiCommandLine -Command $commands -S $case.S).Split("`n")) {
                 foreach ($parameter in (ConvertTo-ParameterMap $line).Keys) { $script:Parameters.ContainsKey($parameter) | Should -BeTrue -Because "-$parameter is a parameter of Invoke-MailboxTransfer.ps1" }
             }
         }
-        It 'the line read back gives the same parameters and values as the run, minus the plumbing and what is the default: <Name>' -ForEach @(@{ Name = 'export-pst' }, @{ Name = 'export-store' }, @{ Name = 'export-eml' }, @{ Name = 'import-pst' }, @{ Name = 'import-store' }, @{ Name = 'import-eml-archive' }, @{ Name = 'repair' }, @{ Name = 'copy' }, @{ Name = 'mailcopy' }, @{ Name = 'mailcopy-app' }, @{ Name = 'app' }) {
+        It 'the line read back gives the same parameters and values as the run, minus the plumbing and what is the default: <Name>' -ForEach @(@{ Name = 'export-pst' }, @{ Name = 'export-store' }, @{ Name = 'export-eml' }, @{ Name = 'import-pst' }, @{ Name = 'import-store' }, @{ Name = 'import-eml-archive' }, @{ Name = 'repair' }, @{ Name = 'copy' }, @{ Name = 'mailcopy' }, @{ Name = 'mailcopy-app' }, @{ Name = 'app' }, @{ Name = 'export-exchange' }, @{ Name = 'export-exchange-fullaccess' }, @{ Name = 'mailcopy-exchange-online' }, @{ Name = 'mailcopy-exchange-exchange' }, @{ Name = 'mailcopy-online-exchange' }) {
             $case = $script:Cases | Where-Object Name -EQ $Name
             $commands = @(Get-MbtGuiCommand -Task $case.Task -S $case.S -Job $case.Job)
             $lines = @((ConvertTo-MbtGuiCommandLine -Command $commands -S $case.S).Split("`n"))
@@ -186,11 +191,11 @@ Describe 'The command line of a task' {
                     if ($null -ne $p.Value -and (Test-MbtGuiDefaultValue $p.Key $p.Value)) { continue }
                     $expected[$p.Key] = $p.Value
                 }
-                if ($case.Name -in 'app', 'mailcopy-app') {
+                if ($case.Name -in 'app', 'mailcopy-app', 'mailcopy-exchange-online') {
                     # the application of the file: the tenant and the thumbprint come from the configuration, the changed values are on the line
                     $expected.Remove('TenantId'); $expected['CertificateThumbprint'] | Should -Be $(if ($case.Name -eq 'app') { 'CD' * 20 } else { 'EF' * 20 })
                 }
-                if ($case.Name -in 'app', 'mailcopy-app') { $expected.Keys | Should -Contain 'ClientId' }
+                if ($case.Name -in 'app', 'mailcopy-app', 'mailcopy-exchange-online') { $expected.Keys | Should -Contain 'ClientId' }
                 @($shown.Keys | Sort-Object) | Should -Be @($expected.Keys | Sort-Object) -Because "$($case.Name): $($lines[$i])"
                 foreach ($key in $expected.Keys) { $shown[$key] | Should -Be $expected[$key] -Because "-$key of $($case.Name)" }
             }
@@ -209,5 +214,82 @@ Describe 'The command line of a task' {
         It 'the parameters the console keeps to itself are the ones that only make sense inside the console' {
             $script:MbtGuiInternalParameter | Should -Be @('NoPrompt', 'EventsFile', 'StopFile', 'JobId', 'TempPath', 'ConfigPath', 'LogFolder', 'DevelopmentMode')
         }
+    }
+}
+
+Describe 'An Exchange Server (on-premises) as the source of an export or a copy' {
+    BeforeAll {
+        function New-ExchangeState([string]$Task = 'export') {
+            $s = New-TestState; $s.Task = $Task
+            $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccess = 'Impersonation'; $s.SrcAccount = 'windows'; $s.SrcUser = ''
+            $s.McDest = 'cloud'; $s.ExServer = ''; $s.ExAddress = ''; $s.ExAccess = 'Impersonation'; $s.McTarget = ''
+            return $s
+        }
+    }
+    It 'an export names the server, the access and the mailbox by its address, and signs in to nothing in Microsoft 365, whatever the sign-in chosen in Setup' {
+        $s = New-ExchangeState; $s.AuthMode = 'app'; $s.AppThumb = ('CD' * 20); $s.AppClient = '33333333-2222-3333-4444-555555555555'
+        $map = Get-RunMap (Get-MbtGuiCommand -Task export -S $s -Job (New-TestJob))[0]
+        $map['SourceServer'] | Should -Be 'mail.contoso.com'
+        $map['SourceAccess'] | Should -Be 'Impersonation'
+        $map['MailboxId'] | Should -Be 'alex.wilber@contoso.com'
+        foreach ($name in 'UserPrincipalName', 'CertificateThumbprint', 'TenantId', 'ClientId', 'PrimaryMailboxId', 'ArchiveMailboxId') { $map.Keys | Should -Not -Contain $name }
+    }
+    It 'the same server is read with Full Access when that is the way chosen, and its https address is kept as typed' {
+        $s = New-ExchangeState; $s.SrcAccess = 'FullAccess'; $s.SrcServer = 'https://mail.contoso.com/EWS/Exchange.asmx'
+        $map = Get-RunMap (Get-MbtGuiCommand -Task export -S $s -Job (New-TestJob))[0]
+        $map['SourceAccess'] | Should -Be 'FullAccess'
+        $map['SourceServer'] | Should -Be 'https://mail.contoso.com/EWS/Exchange.asmx'
+    }
+    It 'another account is asked for by the line (Get-Credential) and its password is nowhere in what the console runs' {
+        $s = New-ExchangeState; $s.SrcAccount = 'other'; $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'
+        $run = (Get-MbtGuiCommand -Task export -S $s -Job (New-TestJob))[0]
+        (@($run.Arguments) -join ' ') | Should -Not -Match '(?i)credential|password'
+        $line = ConvertTo-MbtGuiCommandLine -Command @($run) -S $s
+        $line | Should -Match ([regex]::Escape("-SourceCredential (Get-Credential 'CONTOSO\svc-mailboxtransfer')"))
+        $line | Should -Match '-SourceServer mail\.contoso\.com'
+        $errors = $null; $tokens = $null
+        $null = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$tokens, [ref]$errors)
+        $errors | Should -BeNullOrEmpty -Because 'the line parses'
+    }
+    It 'a copy from an Exchange Server into Microsoft 365 is written by the application for the mailbox that receives; between two Exchange Servers nothing is signed in to' {
+        $s = New-ExchangeState 'mailcopy'; $s.AuthMode = 'app'; $s.AppThumb = ('EF' * 20); $s.AppClient = '44444444-2222-3333-4444-555555555555'; $s.McTarget = 'adele.vance@contoso.com'
+        $map = Get-RunMap (Get-MbtGuiCommand -Task mailcopy -S $s -Job (New-TestJob))[0]
+        $map['SourceServer'] | Should -Be 'mail.contoso.com'; $map['MailboxId'] | Should -Be 'alex.wilber@contoso.com'
+        $map['UserPrincipalName'] | Should -Be 'adele.vance@contoso.com'; $map['TargetMailboxId'] | Should -Be 'adele.vance@contoso.com'
+        $map['CertificateThumbprint'] | Should -Be ('EF' * 20)
+        $s = New-ExchangeState 'mailcopy'; $s.McDest = 'onprem'; $s.ExServer = 'mail2.contoso.com'; $s.ExAddress = 'alex.wilber@contoso.com'; $s.ExAccess = 'FullAccess'
+        $map = Get-RunMap (Get-MbtGuiCommand -Task mailcopy -S $s -Job (New-TestJob))[0]
+        $map['SourceServer'] | Should -Be 'mail.contoso.com'; $map['TargetServer'] | Should -Be 'mail2.contoso.com'; $map['TargetAccess'] | Should -Be 'FullAccess'; $map['TargetMailboxId'] | Should -Be 'alex.wilber@contoso.com'
+        foreach ($name in 'UserPrincipalName', 'CertificateThumbprint', 'TenantId', 'ClientId') { $map.Keys | Should -Not -Contain $name }
+    }
+    It 'a copy from Exchange Online into an Exchange Server keeps the sign-in of Exchange Online for what is read' {
+        $s = New-TestState; $s.Task = 'mailcopy'; $s.McDest = 'onprem'; $s.ExServer = 'mail.contoso.com'; $s.ExAddress = 'adele.vance@contoso.com'; $s.ExAccess = 'Impersonation'; $s.AuthMode = 'app'; $s.AppThumb = ('EF' * 20)
+        $map = Get-RunMap (Get-MbtGuiCommand -Task mailcopy -S $s -Job (New-TestJob))[0]
+        $map['UserPrincipalName'] | Should -Be 'adele.vance@contoso.com'; $map['TargetServer'] | Should -Be 'mail.contoso.com'; $map['CertificateThumbprint'] | Should -Be ('EF' * 20)
+        $map.Keys | Should -Not -Contain 'SourceServer'
+    }
+    It 'the host of a server is its name, whether it was typed as a name or as the address of Exchange Web Services' {
+        Get-MbtGuiServerHost 'mail.contoso.com' | Should -Be 'mail.contoso.com'
+        Get-MbtGuiServerHost ' https://Mail.Contoso.com/EWS/Exchange.asmx ' | Should -Be 'Mail.Contoso.com'
+        Get-MbtGuiServerHost '' | Should -Be ''
+    }
+    It 'the password of another account goes to the child only for the account and the server it was typed for' {
+        $saved = $script:Gui
+        try {
+            $script:Gui = @{ SrcPassword = (ConvertTo-SecureString 'not-a-real-password' -AsPlainText -Force); SrcPasswordFor = 'CONTOSO\svc-mailboxtransfer|mail.contoso.com' }
+            $s = New-ExchangeState; $s.SrcAccount = 'other'; $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'
+            $secret = Get-MbtGuiSourceSecret -S $s
+            $secret.User | Should -Be 'CONTOSO\svc-mailboxtransfer'; $secret.Password | Should -Be 'not-a-real-password'
+            $s.SrcServer = 'https://MAIL.contoso.com/EWS/Exchange.asmx'
+            Get-MbtGuiSourceSecret -S $s | Should -Not -BeNullOrEmpty -Because 'the same host'
+            $s.SrcServer = 'mail2.contoso.com'
+            Get-MbtGuiSourceSecret -S $s | Should -BeNullOrEmpty -Because 'another server is another password'
+            $s.SrcServer = 'mail.contoso.com'; $s.SrcUser = 'CONTOSO\other'
+            Get-MbtGuiSourceSecret -S $s | Should -BeNullOrEmpty -Because 'another account is another password'
+            $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'; $s.SrcAccount = 'windows'
+            Get-MbtGuiSourceSecret -S $s | Should -BeNullOrEmpty -Because 'the account running the console needs none'
+            $s.SrcAccount = 'other'; $s.SrcKind = 'cloud'
+            Get-MbtGuiSourceSecret -S $s | Should -BeNullOrEmpty -Because 'Exchange Online needs none'
+        } finally { $script:Gui = $saved }
     }
 }

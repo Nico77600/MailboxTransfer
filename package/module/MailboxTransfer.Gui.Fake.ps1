@@ -152,7 +152,7 @@ function New-MbtGuiFakeEngine {
         Name = 'Fake'
         Worker = [pscustomobject]@{ Inline = $true }
         Capability = $cap
-        State = @{ Signed = $false }
+        State = @{ Signed = $false; ExchangeError = ''; ExchangeArchive = 'Known' }
     }
     $engine.Readiness = { $work = $script:Gui.S.WorkFolder; [pscustomobject]@{ Lights = @(
                 @{ Name = 'PowerShell 7.6 or later'; Detail = '7.6.10'; Ok = $true },
@@ -195,7 +195,7 @@ function New-MbtGuiFakeEngine {
         $all = Get-MbtGuiFakeTree -Recoverable:([bool]$IncludeRecoverable)
         $keep = @($all | Where-Object { $r = $_; @($Locations | Where-Object { $_.Root -eq $r.Id }).Count -gt 0 })
         # the roots carry the name of the mailbox that is open (another mailbox, or the one the task reads), as the real adapter names them
-        $owner = if ($script:Gui.S.Shared) { [string]$script:Gui.S.Shared } else { [string]$script:Gui.S.Mailbox }
+        $owner = Get-MbtGuiSourceMailbox
         foreach ($root in $keep) {
             if ($root.Kind -ne 'primary' -and -not $script:Gui.S.Shared) { continue }
             $loc = @($Locations | Where-Object { $_.Root -eq $root.Id })[0]
@@ -203,6 +203,14 @@ function New-MbtGuiFakeEngine {
             if ($root.Kind -eq 'primary') { $root.Sub = $owner }
         }
         & $OnDone $keep }
+    # An Exchange Server (on-premises) as the source: State.ExchangeError makes the connection fail with that message, State.ExchangeArchive None gives a mailbox without archive
+    $engine.ExchangeConnect = { param($Server, $Address, $Access, $User, $Password, $OnDone, $OnError)
+        if ([string]$engine.State.ExchangeError) { & $OnError ([string]$engine.State.ExchangeError); return }
+        $hasArchive = ([string]$engine.State.ExchangeArchive -ne 'None')
+        $locs = @([pscustomobject]@{ Kind = 'Primary'; Label = 'Primary mailbox'; Hint = 'Counts appear as you open folders.'; Root = 'r-p'; MailboxId = "EWS:$Address"; Filling = $false })
+        if ($hasArchive) { $locs += [pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive. Counts appear as you open folders.'; Root = 'r-a'; MailboxId = "EWS:$Address#archive"; Filling = $false } }
+        & $OnDone ([pscustomobject]@{ Account = $(if ($User) { $User } else { Get-MbtGuiWindowsAccount }); Url = "https://$(Get-MbtGuiServerHost $Server)/EWS/Exchange.asmx"; Locations = $locs; Archive = [pscustomobject]@{ State = $(if ($hasArchive) { 'Known' } else { 'None' }); Detail = '' } }) }.GetNewClosure()
+    $engine.ExchangeDisconnect = { }
     $engine.Children = { param($Node, $OnDone, $OnError) & $OnDone @() }
     $engine.Items = { param($Node, $Token, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Rows = (Get-MbtGuiFakeItems $Node); Next = $null; Total = $Node.Count; Note = $null }) }
     $engine.Preview = { param($Row, $Node, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakePreview $Row $Node) }

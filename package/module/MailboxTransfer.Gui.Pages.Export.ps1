@@ -116,6 +116,7 @@ function Start-MbtGuiSignIn {
         if ($win -and -not $win.Available) { $UseCode = $true; $s.SignInNote = "The Windows sign-in window cannot be used on this PC ($($win.Reason)). A code is used instead." }
     }
     if ((Get-MbtGuiArchiveKey $s.Mailbox) -ne (Get-MbtGuiArchiveKey $addr)) { $s.ArchiveIds = @{}; $s.ArchiveState = $null; $s.ArchiveText = ''; $s.ArchiveProblem = '' }
+    if (Get-MbtGuiSourceOnPrem) { $s.McTarget = $addr }
     $s.Mailbox = $addr; $s.SigningIn = $true; $s.SignInError = ''; $s.CodeShown = $UseCode; $s.Code = $null; $s.SwitchToCode = $false
     $s.SignInCts = [Threading.CancellationTokenSource]::new()
     $codeFile = Get-MbtGuiDeviceCodeFile
@@ -124,7 +125,9 @@ function Start-MbtGuiSignIn {
     & $g.Engine.SignIn $addr $UseCode $codeFile {
         param($info)
         $s.SigningIn = $false; $s.Signed = $true; $s.Token = $info; $s.Account = $info.Account; $s.CodeShown = $false; $s.SignInCts = $null
-        Read-MbtGuiLocations
+        # a copy that reads an Exchange Server signs in to Microsoft 365 for the mailbox that receives it: the folders on screen are the ones of the Exchange Server
+        if (Get-MbtGuiSourceOnPrem) { $g.McTargetArchive = $null; $s.PlanState = 'idle'; if ($s.Task -eq 'mailcopy' -and $s.AuthMode -eq 'app') { Start-MbtGuiTargetArchiveLookup } }
+        else { Read-MbtGuiLocations }
         Show-MbtGuiPage
     }.GetNewClosure() {
         param($msg)
@@ -189,11 +192,11 @@ function Sync-MbtGuiLocationRoots {
 
 function New-MbtGuiSignInCard {
     <# Sign in (not yet), or Mailbox (signed in). Wording is generic on purpose: who may sign in for another mailbox depends on the rights the account has. #>
-    param([string]$Use = 'export')
+    param([ValidateSet('export', 'import', 'copyto')][string]$Use = 'export')
     $g = $script:Gui; $s = $g.S
     if ($s.Signed) {
         $box = New-GuiTextBox -Text $s.Mailbox -ReadOnly -Automation 'Mailbox address'
-        $out = New-GuiButton -Text 'Sign out' -OnClick { & $g.Engine.SignOut; $s.Signed = $false; $s.Shared = ''; $s.ImShared = ''; $s.Locations = @(); $s.ArchiveState = $null; $s.ArchiveIds = @{}; $s.ArchiveText = ''; $s.ArchiveProblem = ''; $s.Code = $null; if ($g.Browsers.ContainsKey('export')) { Set-MbtGuiBrowserRoots -Browser $g.Browsers['export'] -Roots @() }; Show-MbtGuiPage }
+        $out = New-GuiButton -Text 'Sign out' -OnClick { if ($Use -eq 'copyto') { & $g.Engine.SignOut; $s.Signed = $false; $g.McTargetArchive = $null; $s.PlanState = 'idle'; Show-MbtGuiPage; return }; & $g.Engine.SignOut; $s.Signed = $false; $s.Shared = ''; $s.ImShared = ''; $s.Locations = @(); $s.ArchiveState = $null; $s.ArchiveIds = @{}; $s.ArchiveText = ''; $s.ArchiveProblem = ''; $s.Code = $null; if ($g.Browsers.ContainsKey('export')) { Set-MbtGuiBrowserRoots -Browser $g.Browsers['export'] -Roots @() }; Show-MbtGuiPage }
         $out.Margin = [Windows.Thickness]::new(0)
         $row = New-GuiRow -Box $box -Button $out
         $tok = $s.Token
@@ -206,12 +209,12 @@ function New-MbtGuiSignInCard {
         return (New-GuiCard -Title 'Mailbox' -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
     }
     $app = ($s.AuthMode -eq 'app') -and (Get-MbtGuiCapability 'AppOnly')
-    $box = New-GuiTextBox -Text $s.Mailbox -Automation 'Mailbox address' -OnChange { param($x, $e) $s.Mailbox = $x.Text }
+    $box = New-GuiTextBox -Text $s.Mailbox -Automation 'Mailbox address' -OnChange { param($x, $e) $s.Mailbox = $x.Text; if ($Use -eq 'copyto') { $s.McTarget = $x.Text.Trim() } }
     $eff = Get-MbtGuiEffectiveSignIn -S $s
     $content = @()
-    $content += New-GuiText $(if ($app) { 'Mailbox the application works on' } else { 'Mailbox to look at' }) 'Label'
+    $content += New-GuiText $(if ($Use -eq 'copyto') { 'Mailbox that receives the copy' } elseif ($app) { 'Mailbox the application works on' } else { 'Mailbox to look at' }) 'Label'
     $content += $box
-    $content += New-GuiText $(if ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
+    $content += New-GuiText $(if ($Use -eq 'copyto' -and $app) { 'Required: the application has no mailbox of its own. It signs in for the mailbox that receives the copy, which must be in the scope of the application.' } elseif ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
     $change = New-GuiLink 'Change in Setup' { Open-MbtGuiSetup }; $change.FontSize = 12; $change.HorizontalAlignment = 'Left'; $change.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
     $facts = New-GuiFacts @(@('Sign in as', $(if ($app) { 'The application (certificate)' } else { 'Me (delegated)' })), @('Tenant', $(if ($eff.Tenant) { $eff.Tenant } else { 'not set (open Setup)' })))
     $content += $facts
@@ -389,7 +392,9 @@ function New-MbtGuiLocationsCard {
         $opt = New-GuiOption -Type Check -Title $l.Label -Hint $l.Hint -Checked ([bool]$s.LocationChecked[$kind]) -OnChange { param($x, $e) $s.LocationChecked[$kind] = [bool]$x.IsChecked; Sync-MbtGuiLocationRoots }.GetNewClosure()
         $items += $opt
     }
-    if (-not $s.Reading) { $items += @(New-MbtGuiArchiveLookupItem) }
+    $onprem = Get-MbtGuiSourceOnPrem
+    if (-not $s.Reading -and -not $onprem) { $items += @(New-MbtGuiArchiveLookupItem) }
+    if ($onprem -and -not @($s.Locations | Where-Object { $_.Kind -eq 'Archive' }).Count) { $items += New-GuiText 'This mailbox has no archive (In-Place archive).' 'Muted' -Margin '0,8,0,0' }
     if (-not @($s.Locations).Count) { $items += New-GuiText $(if ($s.Reading) { 'Reading the locations...' } else { 'No location found.' }) 'Hint' }
     else {
         $items += New-GuiOption -Type Check -Title 'Include deleted items (Recoverable Items)' -Margin '0,10,0,0' -Checked ([bool]$s.RecoverableItems) `
@@ -409,6 +414,7 @@ function New-MbtGuiLocationsCard {
     if (@($s.Locations | Where-Object { $_.PSObject.Properties['Filling'] -and $_.Filling }).Count) {
         $items += New-GuiText 'Some folders of the archive may not be ready yet: Microsoft is still moving them. The tool tries them again later and lists them; nothing is exported as empty.' 'Hint'
     }
+    if ($onprem) { return (New-GuiCard -Title 'Where to look' -Info "$(Format-MbtGuiQuantity @($s.Locations | Where-Object { $_.Kind -ne 'AuxArchive' }).Count 'location') found" -Content $items) }
     $pick = New-GuiButton -Text 'Load a locations file...' -Small -Icon open -OnClick {
         $f = Select-MbtGuiFile -Title 'Locations file (Get-MailboxLocation output)' -Filter 'Locations (*.csv;*.json;*.txt)|*.csv;*.json;*.txt|All files (*.*)|*.*'
         if ($f) { $s.LocationsFile = $f; Read-MbtGuiLocations; Show-MbtGuiPage }
@@ -537,7 +543,8 @@ function Update-MbtGuiExportFromFooter {
     $period = Get-MbtGuiPeriod $g.S
     $problem = $period.Problem
     $empty = Test-MbtGuiSelectionEmpty $sel
-    Update-MbtGuiPrimary -Enabled ($g.S.Signed -and -not $empty -and -not $problem) -Footer $(if ($problem -and -not $empty) { $problem } else { Format-MbtGuiSelectionFooter $sel $g.S.Signed -Period $period })
+    $ready = Get-MbtGuiSourceReady
+    Update-MbtGuiPrimary -Enabled ($ready -and -not $empty -and -not $problem) -Footer $(if ($problem -and -not $empty) { $problem } elseif (-not $ready -and (Get-MbtGuiSourceOnPrem)) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period $period })
     $g.ExportSelection = $sel
 }
 
@@ -547,19 +554,21 @@ function Build-MbtGuiExportFromPage {
     Update-MbtGuiModeRow $browser
     $sel = Get-MbtGuiExportSelection
     $g.ExportSelection = $sel
-    $left = New-GuiStack @((New-MbtGuiSignInCard 'export'))
+    $ready = Get-MbtGuiSourceReady
+    $onprem = Get-MbtGuiSourceOnPrem
+    $left = New-GuiStack @((New-MbtGuiSourceKindCard), $(if ($onprem) { New-MbtGuiExchangeSourceCard } else { New-MbtGuiSignInCard 'export' }))
     if ($s.Task -eq 'mailcopy') { $left.Children.Add((New-GuiMessage -Kind info -Icon send -Text '**Copy to another mailbox.** Choose Everything, or tick what to copy: in the Primary mailbox, in the Archive, or in both. This mailbox is only read. The next page asks which mailbox receives the copy and where each part goes.')) | Out-Null }
-    if ($s.Signed) { $left.Children.Add((New-MbtGuiLocationsCard)) | Out-Null; $left.Children.Add((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s))) | Out-Null }
+    if ($ready) { $left.Children.Add((New-MbtGuiLocationsCard)) | Out-Null; $left.Children.Add((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s))) | Out-Null }
     else { $left.Children.Add((New-MbtGuiSelectionCard $sel)) | Out-Null }
-    if ($s.Signed) {
+    if ($ready) {
         $right = [Windows.Controls.Grid]::new()
         Place-MbtGuiBrowser $browser $right
         Update-MbtGuiPeriodRow $browser
         Update-MbtGuiPeriodDetail
     } else {
         $ico = New-GuiIcon mail 22 'MbtBrandText'; $ico.HorizontalAlignment = 'Center'
-        $t1 = New-GuiText 'Sign in to look inside the mailbox.' 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-        $t2 = New-GuiText 'Nothing is read before you sign in.' 'Hint'; $t2.TextAlignment = 'Center'
+        $t1 = New-GuiText $(if ($onprem) { 'Connect to the Exchange Server to look inside the mailbox.' } else { 'Sign in to look inside the mailbox.' }) 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+        $t2 = New-GuiText $(if ($onprem) { 'Nothing is read before you connect.' } else { 'Nothing is read before you sign in.' }) 'Hint'; $t2.TextAlignment = 'Center'
         $body = New-GuiStack @($ico, $t1, $t2); $body.Margin = [Windows.Thickness]::new(10, 60, 10, 60)
         $right = New-GuiCard -Title 'Browse' -Content @($body)
     }
@@ -568,7 +577,7 @@ function Build-MbtGuiExportFromPage {
     $copy = ($s.Task -eq 'mailcopy')
     $problem = $periodProblem
     $empty = Test-MbtGuiSelectionEmpty $sel
-    Set-MbtGuiActions -Footer $(if ($problem -and -not $empty) { $problem } else { Format-MbtGuiSelectionFooter $sel $s.Signed -Period (Get-MbtGuiPeriod $s) }) -Label $(if ($copy) { 'Continue to the mailbox that receives' } else { 'Continue to destination' }) -Enabled ($s.Signed -and -not $empty -and -not $problem) -OnClick { Move-MbtGuiStep 1 }
+    Set-MbtGuiActions -Footer $(if ($problem -and -not $empty) { $problem } elseif (-not $ready -and $onprem) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period (Get-MbtGuiPeriod $s) }) -Label $(if ($copy) { 'Continue to the mailbox that receives' } else { 'Continue to destination' }) -Enabled ($ready -and -not $empty -and -not $problem) -OnClick { Move-MbtGuiStep 1 }
     return (New-GuiFillPage -Columns (New-GuiTwoColumns -Left $left -Right $right -Fill))
 }
 
@@ -600,7 +609,7 @@ function Test-MbtGuiExportDestination {
 function Build-MbtGuiExportToPage {
     $g = $script:Gui; $s = $g.S
     $sel = $g.ExportSelection
-    if (-not $s.OutName) { $stem = ($s.Mailbox -split '@')[0] -replace '[^\w\.\-]', '-'; $s.OutName = "$stem.pst" }
+    if (-not $s.OutName) { $stem = ((Get-MbtGuiSourceMailbox) -split '@')[0] -replace '[^\w\.\-]', '-'; $s.OutName = "$stem.pst" }
     $emlOn = Get-MbtGuiCapability 'EmlExport'
     $options = @(
         (New-GuiOption -Type Radio -Group dest -Title 'PST files' -Hint 'Open them in Outlook. Big mailboxes are split into several files.' -Checked ($s.Dest -eq 'pst') -OnChange { $s.Dest = 'pst'; Show-MbtGuiPage })
@@ -888,6 +897,12 @@ function New-MbtGuiDiskCheckRow {
 }
 
 function New-MbtGuiSignInCheckRow {
+    <# The line of the source on Verify: the Exchange Server that is read (checked with the plan), or the sign-in to Microsoft 365. #>
+    if (Get-MbtGuiSourceOnPrem) { return (New-MbtGuiExchangeSourceCheckRow) }
+    return (New-MbtGuiCloudSignInCheckRow)
+}
+
+function New-MbtGuiCloudSignInCheckRow {
     $s = $script:Gui.S
     if ($s.Signed) { return (New-MbtGuiCheckRow -State ok -Text 'Sign-in is valid' -Detail $(if ($s.AuthMode -eq 'app') { "the application, working on $($s.Account)" } else { "$($s.Account), delegated" })) }
     return (New-MbtGuiCheckRow -State bad -Text 'Not signed in' -Detail 'go back to From and sign in')
@@ -914,6 +929,7 @@ function New-MbtGuiExportPlanWhat {
     $eta = Get-MbtGuiPlanEta -Task export -Bytes $sel.Bytes
     $etaText = if ($sel.Bytes -le 0 -and $sel.UnknownSize) { 'cannot be estimated yet: Microsoft does not give the size of calendar, contact and task folders in advance. It shows once the export runs.' } elseif ($sel.UnknownSize) { "**$($eta.Text)** for the folders whose size is known; the others add to it" } else { "**$($eta.Text)** (Microsoft may slow it; we refine as it runs)" }
     $shared = @(); if ($s.Shared) { $shared = @(, @('Mailbox', "$($s.Shared) (shared, opened as $($s.Mailbox))")) }
+    if (Get-MbtGuiSourceOnPrem) { $shared = @(, @('Mailbox', "$(Get-MbtGuiSourceTitle) $([char]0x00B7) only read")) }
     $periodFact = @(); if ($period.Active) { $periodFact = @(, @('Period', "items $($period.Text) $([char]0x00B7) the exact numbers come when the items are listed")) }
     $facts = New-GuiFacts ($shared + $periodFact + @(@('Saved to', "$($s.OutFolder) ($(if ($pst) { 'PST files + working store' } elseif ($s.Dest -eq 'eml') { 'EML files + working store' } else { 'export store' }))"),
         @('Size', "$(if ($sel.PSObject.Properties['Everything'] -and $sel.Everything) { 'Everything: ' })$(Format-MbtGuiSelectionItems $sel -WithNoun -AtMost:($period.Active)) $([char]0x00B7) $(if ($period.Active) { 'at most ' })$(Format-MbtGuiSelectionSize $sel)"), @('Time', (New-GuiText $(if ($period.Active) { $etaText.TrimEnd('.', ' ') + '. It can be shorter: only the items of the period are downloaded.' } else { $etaText }) 'Body'))))
@@ -937,7 +953,8 @@ function Build-MbtGuiExportPlanPage {
     $g.PlanTableHolder = [Windows.Controls.ContentControl]::new(); $g.PlanTableHolder.Content = New-MbtGuiPlanTable (Get-MbtGuiPlanSelection)
     $g.PlanHolder = [Windows.Controls.ContentControl]::new(); $g.PlanHolder.Content = New-MbtGuiPlanStateMessage
     $destRow = New-MbtGuiCheckRow -State $(if (Test-MbtGuiExportDestination $s) { 'bad' } else { 'ok' }) -Text 'Nothing is overwritten' -Detail $(if ($pst) { "$($s.OutName) does not exist yet" } else { 'the destination is free' })
-    $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, (New-MbtGuiSignInCheckRow), $g.PlanDiskHolder, $destRow)
+    $sourceRow = if (Get-MbtGuiSourceOnPrem) { $g.SourceHolder = [Windows.Controls.ContentControl]::new(); $g.SourceHolder.Content = New-MbtGuiExchangeSourceCheckRow; $g.SourceHolder } else { New-MbtGuiSignInCheckRow }
+    $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, $sourceRow, $g.PlanDiskHolder, $destRow)
     $left = New-GuiStack @($checks, $g.PlanWhatHolder)
     $inItContent = [Collections.Generic.List[object]]::new()
     $inItContent.Add($g.PlanTableHolder)

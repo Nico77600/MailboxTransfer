@@ -52,6 +52,12 @@ Describe 'Console click-through (headless WPF, fake engine)' {
         $walked = @($script:Runs | ForEach-Object { @($_.Result.Walked) } | Where-Object { $_ })
         foreach ($name in 'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxToApplication', 'CopyMailboxToArchive', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'CopyMailboxPlanChecking', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial') { $walked | Should -Contain $name }
     }
+    It 'walked the pages of an Exchange Server (on-premises) as the source: From (before Connect, connecting, another account, failed, no archive, connected), Verify, the copy From and To (Microsoft 365, an Exchange Server), and the resume of a job that needs a password' {
+        $walked = @($script:Runs | ForEach-Object { @($_.Result.Walked) } | Where-Object { $_ })
+        foreach ($name in 'ExportFromExchangeServerConnect', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServer', 'ExportFromExchangeServerEverything', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer') {
+            $walked | Should -Contain $name
+        }
+    }
     It 'used the Pause button of the running step (and answered its question) and the Resume button of a stopped job' {
         $pause = ($script:Runs | ForEach-Object { $_.Result.StepControls.RunStepPause } | Measure-Object -Sum).Sum
         $resume = ($script:Runs | ForEach-Object { $_.Result.StepControls.RunStepResume } | Measure-Object -Sum).Sum
@@ -65,9 +71,9 @@ Describe 'Console click-through (headless WPF, fake engine)' {
 }
 
 Describe 'Console handlers: how they are subscribed' {
-    It 'a handler written in the function that builds a page is subscribed only through Add-MbtGuiHandler, New-GuiButton, New-GuiLink, New-GuiTextBox, New-GuiOption or New-GuiDatePicker' {
+    It 'a handler written in the function that builds a page is subscribed only through Add-MbtGuiHandler, New-GuiButton, New-GuiLink, New-GuiTextBox, New-GuiPasswordBox, New-GuiOption or New-GuiDatePicker' {
         $allowed = @{
-            'MailboxTransfer.Gui.Core.ps1' = @('New-GuiButton', 'New-GuiLink', 'New-GuiTextBox', 'New-GuiOption', 'New-GuiDatePicker')
+            'MailboxTransfer.Gui.Core.ps1' = @('New-GuiButton', 'New-GuiLink', 'New-GuiTextBox', 'New-GuiPasswordBox', 'New-GuiOption', 'New-GuiDatePicker')
             'MailboxTransfer.Gui.Browse.ps1' = @('Initialize-MbtGuiBrowseEvents')
         }
         $found = [Collections.Generic.List[string]]::new()
@@ -84,7 +90,7 @@ Describe 'Console handlers: how they are subscribed' {
     }
     It 'the functions that subscribe a block to a control by themselves hand it to ConvertTo-MbtGuiHandler' {
         $core = Get-Content -LiteralPath (Join-Path $script:Package 'module\MailboxTransfer.Gui.Core.ps1') -Raw
-        foreach ($function in 'New-GuiButton', 'New-GuiLink', 'New-GuiTextBox', 'New-GuiOption', 'New-GuiDatePicker') {
+        foreach ($function in 'New-GuiButton', 'New-GuiLink', 'New-GuiTextBox', 'New-GuiPasswordBox', 'New-GuiOption', 'New-GuiDatePicker') {
             $body = [regex]::Match($core, "(?s)function $function \{.*?\r?\n\}").Value
             $body | Should -Match 'ConvertTo-MbtGuiHandler' -Because "$function subscribes a handler"
         }

@@ -42,7 +42,7 @@ function Get-MbtGuiPlanKey {
     # what is typed or picked (addresses, names, paths) does not depend on the case; the ids of the folders ticked are machine ids and stay exact
     [void]$sb.Append("$($s.Task)|$($s.Dest)|$($s.OutFolder)|$($s.OutName)|$($s.SplitGB)|$($s.CheckEach)|$($s.SepAux)|$($s.KeepStore)|$($s.Conc)|$($s.Retry)|$($s.Tries)|$($s.Reconcile)|$($s.ImSrc)|$($s.ImPath)|$($s.TgtLoc)|$($s.TgtMode)|$($s.TgtName)|$($s.Mapping)|$($s.Shared)|$($s.ImShared)|$($s.McTarget)|$($s.RecoverableItems)|$($s.RpPath)|$($s.RpDest)|$($s.RpLevel)|$($s.RpKeep)|$($s.OpPath)|$($s.Mailbox)|$($s.AuthMode)|$($s.TenantId)|$($s.ClientId)|$($s.AppTenant)|$($s.AppClient)|$($s.AppThumb)|$($s.Awake)".ToLowerInvariant())
     $period = Get-MbtGuiPeriod $s
-    [void]$sb.Append("|$($period.Active)|$($period.From)|$($period.To)|$($s.SelMode)|$($s.ImSelMode)|$($s.McLayout)|$($s.TgtMode2)|$($s.TgtName2)|$($s.PrimaryIdValue)|$($s.ArchiveIdValue)|$($s.ImDest)|$($s.ExServer)|$($s.ExAddress)|$($s.ExAccess)".ToLowerInvariant())
+    [void]$sb.Append("|$($period.Active)|$($period.From)|$($period.To)|$($s.SelMode)|$($s.ImSelMode)|$($s.McLayout)|$($s.TgtMode2)|$($s.TgtName2)|$($s.PrimaryIdValue)|$($s.ArchiveIdValue)|$($s.ImDest)|$($s.ExServer)|$($s.ExAddress)|$($s.ExAccess)|$($s.SrcKind)|$($s.SrcServer)|$($s.SrcAddress)|$($s.SrcAccess)|$($s.SrcAccount)|$($s.SrcUser)|$($s.McDest)".ToLowerInvariant())
     $sel = Get-MbtGuiTaskSelection
     if ($sel) {
         foreach ($e in $sel.Entries) { [void]$sb.Append("|$($e.Kind):$($e.Node.Id):$($e.Items)") }
@@ -58,7 +58,7 @@ function Get-MbtGuiSelectionKey {
     <# What was chosen for the operation (the source, the mailbox, the ticks): the selection file and the folder files are named after it, so the same choice is the same file. #>
     $g = $script:Gui; $s = $g.S
     $sb = [Text.StringBuilder]::new()
-    [void]$sb.Append("$($s.Task)|$($s.Mailbox)|$($s.Shared)|$($s.ImSrc)|$($s.ImPath)|$($s.OpPath)|$($s.RecoverableItems)|$($s.SelMode)|$($s.ImSelMode)".ToLowerInvariant())
+    [void]$sb.Append("$($s.Task)|$($s.Mailbox)|$($s.Shared)|$($s.ImSrc)|$($s.ImPath)|$($s.OpPath)|$($s.RecoverableItems)|$($s.SelMode)|$($s.ImSelMode)|$($s.SrcKind)|$($s.SrcServer)|$($s.SrcAddress)".ToLowerInvariant())
     $sel = Get-MbtGuiTaskSelection
     if ($sel) {
         foreach ($e in $sel.Entries) { [void]$sb.Append("|$($e.Kind):$($e.Node.Id):$($e.Items)") }
@@ -137,6 +137,8 @@ function Set-MbtGuiPlanState {
     if ((Get-MbtGuiScreen) -notin 'exPlan', 'imPlan', 'cpPlan', 'mcPlan') { return }
     if ($g.PlanHolder) { $g.PlanHolder.Content = New-MbtGuiPlanStateMessage }
     if ($g.AccessHolder -and (Get-MbtGuiScreen) -eq 'imPlan' -and $s.ImDest -eq 'onprem') { $g.AccessHolder.Content = New-MbtGuiExchangeCheckRow }
+    if ($g.AccessHolder -and (Get-MbtGuiScreen) -eq 'mcPlan' -and (Get-MbtGuiProp $s 'McDest' 'cloud') -eq 'onprem') { $g.AccessHolder.Content = New-MbtGuiExchangeCheckRow }
+    if ((Get-MbtGuiProp $g 'SourceHolder' $null) -and (Get-MbtGuiScreen) -in 'exPlan', 'mcPlan' -and (Get-MbtGuiSourceOnPrem)) { $g.SourceHolder.Content = New-MbtGuiExchangeSourceCheckRow }
     $ok = ($State -eq 'ok')
     if ((Get-MbtGuiScreen) -in 'imPlan', 'mcPlan') { $ok = $ok -and $s.Confirmed }
     if ($State -eq 'ok' -and (Get-MbtGuiScreen) -eq 'exPlan') { Update-MbtGuiExportPlanSizes }
@@ -163,10 +165,10 @@ function New-MbtGuiRequest {
     $g = $script:Gui; $s = $g.S
     $storeRoot = [IO.Path]::Combine($s.WorkFolder, 'stores')
     $store = switch ($Task) {
-        'export' { [IO.Path]::Combine($storeRoot, (($s.Mailbox + (Get-MbtGuiPeriodStoreSuffix $s)) -replace '[^\w\.\-@]', '_')) }
+        'export' { [IO.Path]::Combine($storeRoot, (((Get-MbtGuiStoreMailboxName) + (Get-MbtGuiPeriodStoreSuffix $s)) -replace '[^\w\.\-@]', '_')) }
         'import' { if ($s.ImSrc -eq 'store') { $s.ImPath } else { [IO.Path]::Combine($storeRoot, 'import') } }
         # a copy: one store for what is read (the mailbox, the ticks, the days), whatever the target; another choice has another store
-        'mailcopy' { $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((Get-MbtGuiSelectionKey) + (Get-MbtGuiPeriodStoreSuffix $s)))).Substring(0, 8).ToLowerInvariant(); [IO.Path]::Combine($storeRoot, ('copy-' + (($(if ($s.Shared) { $s.Shared } else { $s.Mailbox }) -replace '[^\w\.\-@]', '_') + '-' + $key))) }
+        'mailcopy' { $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((Get-MbtGuiSelectionKey) + (Get-MbtGuiPeriodStoreSuffix $s)))).Substring(0, 8).ToLowerInvariant(); [IO.Path]::Combine($storeRoot, ('copy-' + (((Get-MbtGuiStoreMailboxName) -replace '[^\w\.\-@]', '_') + '-' + $key))) }
         default { $null }
     }
     [pscustomobject]@{ Task = $Task; StorePath = $store }
@@ -279,7 +281,7 @@ function Write-MbtGuiRequestFile {
     <# request.json: what was asked, no secrets; the Continue list and a resumed job read it. #>
     param([Parameter(Mandatory)][hashtable]$Job)
     $s = $script:Gui.S
-    $keys = 'Task', 'OpSrc', 'OpPath', 'Mailbox', 'Shared', 'ImShared', 'ImDest', 'ExServer', 'ExAddress', 'ExAccess', 'McTarget', 'McFromKind', 'AuthMode', 'RecoverableItems', 'Period', 'ArrFrom', 'ArrTo', 'Dest', 'KeepStore', 'SplitGB', 'CheckEach', 'SepAux', 'OutFolder', 'OutName', 'Conc', 'Retry', 'Tries', 'Reconcile', 'Awake', 'ImSrc', 'ImPath', 'TgtLoc', 'TgtMode', 'TgtName', 'TgtMode2', 'TgtName2', 'McLayout', 'McArchive', 'SelMode', 'ImSelMode', 'EvPlaces', 'PrimaryIdValue', 'ArchiveIdValue', 'Mapping', 'RpPath', 'RpLevel', 'RpDest', 'RpKeep'
+    $keys = 'Task', 'OpSrc', 'OpPath', 'Mailbox', 'Shared', 'ImShared', 'ImDest', 'ExServer', 'ExAddress', 'ExAccess', 'SrcKind', 'SrcServer', 'SrcAddress', 'SrcAccess', 'SrcAccount', 'SrcUser', 'McDest', 'McTarget', 'McFromKind', 'AuthMode', 'RecoverableItems', 'Period', 'ArrFrom', 'ArrTo', 'Dest', 'KeepStore', 'SplitGB', 'CheckEach', 'SepAux', 'OutFolder', 'OutName', 'Conc', 'Retry', 'Tries', 'Reconcile', 'Awake', 'ImSrc', 'ImPath', 'TgtLoc', 'TgtMode', 'TgtName', 'TgtMode2', 'TgtName2', 'McLayout', 'McArchive', 'SelMode', 'ImSelMode', 'EvPlaces', 'PrimaryIdValue', 'ArchiveIdValue', 'Mapping', 'RpPath', 'RpLevel', 'RpDest', 'RpKeep'
     $req = [ordered]@{ Title = (Get-MbtGuiRunTitle); Created = [datetime]::UtcNow.ToString('o'); JobId = $Job.Id; JobName = $Job.JobName; StorePath = $Job.StorePath; SelectionFiles = @($Job.SelectionFiles); Commands = @($Job.Queue | ForEach-Object { , $_.Arguments }) }
     foreach ($k in $keys) { $req[$k] = $s[$k] }
     $req | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Job.Folder 'request.json') -Encoding utf8
@@ -289,11 +291,11 @@ function Get-MbtGuiRunTitle {
     $s = $script:Gui.S
     $mid = [char]0x00B7; $arrow = [char]0x2192
     switch ($s.Task) {
-        'export' { return "Export $mid $($s.Mailbox)" }
+        'export' { return "Export $mid $(Get-MbtGuiSourceTitle)" }
         'import' { return "Import $mid $([IO.Path]::GetFileName($s.ImPath)) $arrow $(Get-MbtGuiImportTarget) ($($s.TgtLoc))$(if ($s.ImDest -eq 'onprem') { ' on ' + $s.ExServer })" }
         'repair' { return "Repair $mid $([IO.Path]::GetFileName($s.RpPath)) $arrow $([IO.Path]::GetFileName($s.RpDest))" }
         'copy' { return "Copy $mid $([IO.Path]::GetFileName($s.OpPath)) $arrow $($s.OutName)" }
-        'mailcopy' { $ends = Get-MbtGuiMailCopyEnds; return "Copy $mid $($ends.From) ($($ends.FromKind)) $arrow $($ends.To) ($($ends.ToKind))" }
+        'mailcopy' { $ends = Get-MbtGuiMailCopyEnds; return "Copy $mid $($ends.FromLabel) ($($ends.FromKind)) $arrow $($ends.ToLabel) ($($ends.ToKind))" }
         default { return $script:Tasks[$s.Task].Title }
     }
 }
@@ -453,6 +455,7 @@ function Build-MbtGuiResumePage {
         $from = [string](Get-MbtGuiProp $info 'From' '')
         if ($from) { $right.Add((New-MbtGuiResumeList -Heading 'Where it restarts' -Icon play -Brush MbtBrandText -Lines @($from))) }
         foreach ($note in @(Get-MbtGuiProp $info 'Notes' @())) { $right.Add((New-GuiMessage -Kind info -Icon info -Text ([string]$note))) }
+        if ((Get-MbtGuiProp $s 'SrcKind' 'cloud') -eq 'onprem' -and (Get-MbtGuiProp $s 'SrcAccount' 'windows') -eq 'other') { $right.Add((New-GuiMessage -Kind info -Icon shield -Text "**Password.** This job reads the Exchange Server $(Get-MbtGuiServerHost $s.SrcServer) as $($s.SrcUser). Its password was never saved: Continue asks for it again.")) }
     }
     $rightCard = New-GuiCard -Title 'When you press Continue' -Content $right.ToArray()
     $back = New-GuiButton -Text 'Back to the jobs' -Icon refresh -OnClick { $s = $script:Gui.S; $s.Resume = $null; $s.Task = $null; $s.Sel = $null; $s.Step = 1; Show-MbtGuiPage }
@@ -465,6 +468,11 @@ function Start-MbtGuiResumeRun {
     $g = $script:Gui; $s = $g.S
     $resume = $s.Resume
     if (-not $resume) { return }
+    # a job that reads an Exchange Server as another account: its password was never saved, so it is asked for again
+    if ((Get-MbtGuiProp $s 'SrcKind' 'cloud') -eq 'onprem' -and (Get-MbtGuiProp $s 'SrcAccount' 'windows') -eq 'other' -and -not (Get-MbtGuiSourceSecret -S $s)) {
+        Show-MbtGuiSourcePasswordDialog -User ([string]$s.SrcUser) -Server ([string]$s.SrcServer) -OnSecret { Start-MbtGuiResumeRun }
+        return
+    }
     $Entry = $resume.Entry; $req = $resume.Request
     $s.Resume = $null
     if ($g.Engine.Name -eq 'Fake' -and (Get-MbtGuiProp $Entry 'ResumeDemo')) { & $Entry.ResumeDemo; return }

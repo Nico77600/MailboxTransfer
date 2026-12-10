@@ -391,6 +391,7 @@ function New-MbtGuiSigninSetupCard {
     $box.Child = (New-GuiStack $inner.ToArray())
     $content.Add($box)
     if (-not $app) { $content.Add((New-MbtGuiSetupIdsFold)) }
+    $content.Add((New-GuiText 'A mailbox on an Exchange Server (on-premises) needs none of this: a Windows account signs in to the server, and nothing is signed in to in Microsoft 365 unless the mailbox that receives a copy is there.' 'Hint'))
     $content.Add((New-MbtGuiTerms -Terms 'Sign-in as you', 'Application sign-in', 'Exchange Server' -Summary 'Which one do I need?'))
     return (New-GuiCard -Title 'Sign-in' -Right (New-GuiPill $(if ($app) { 'Application' } else { 'You' }) '') -Content $content.ToArray())
 }

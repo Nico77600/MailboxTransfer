@@ -21,7 +21,8 @@ function Get-MbtGuiScenarioName {
         'ImportFromChoice', 'ImportPlanChoice', 'DoneImportRefused', 'OpenPreview', 'CopyTo', 'CopyPlan', 'DoneCopy', 'ExportPlanShared', 'Setup', 'SetupApplication', 'TaskWhat', 'ExportToMore', 'ExportPlanExpert', 'ImportPlanTicked', 'ImportPlanChanged', 'ExportPlanChecking', 'RunExportPreparing', 'ExportFromPeriod', 'ExportFromPeriodOpen', 'ExportPlanPeriod', 'RunExportPeriod', 'DoneExportPeriod',
         'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial',
         'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
-        'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer')
+        'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer',
+        'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer')
 }
 
 function Get-MbtGuiEdgeScenarioName {
@@ -29,7 +30,8 @@ function Get-MbtGuiEdgeScenarioName {
     @('StartOneJob', 'StartNoJob', 'ExportFromOneLocation', 'ExportFromNoLocation', 'ExportFromArchiveUnknown', 'ExportFromArchiveIdInvalid', 'ExportFromNoArchive', 'CopyMailboxFromArchiveUnknown', 'ExportFromOneMessage', 'ExportPlanOneFolder', 'ExportPlanOneMessage', 'ImportToOneLocation', 'ImportPlanOneFolder',
         'RepairFromOneFinding', 'CopyPlanOneFolder', 'RunOneStep', 'DoneExportOneStep', 'DoneImportOneRefused', 'DoneImportOneDecision', 'DoneRepairOneIncomplete', 'DoneCopyOneRefused', 'ExportPlanFailed', 'ImportFromManyFolders', 'ExportFromPeriodInvalid', 'ExportFromPeriodOpenEnd',
         'CopyMailboxFromSeveralPlaces', 'CopyMailboxToApplication', 'CopyMailboxToSame', 'CopyMailboxToArchive', 'CopyMailboxPlanChecking', 'DoneCopyMailboxError', 'DoneCopyMailboxDecision',
-        'ExportFromOtherMailboxApp', 'ExportFromOtherMailboxArchiveUnknown', 'ExportFromOtherMailboxDelegated', 'ExportFromEverythingTicksIgnored', 'ExportFromEverythingNoPlace', 'ExportFromEverythingArchive', 'ImportFromTicks', 'SetupExpertInvalid', 'StartMeNoName', 'CopyMailboxToBothArchiveId', 'CopyMailboxToBothPrimary', 'CopyMailboxToBothArchive', 'CopyMailboxToBothSame', 'CopyMailboxToBothReading', 'CopyMailboxToOneNoArchive', 'CopyMailboxToOneArchiveUnknown', 'CopyMailboxPlanBothTicks', 'DoneCopyMailboxBothPartial')
+        'ExportFromOtherMailboxApp', 'ExportFromOtherMailboxArchiveUnknown', 'ExportFromOtherMailboxDelegated', 'ExportFromEverythingTicksIgnored', 'ExportFromEverythingNoPlace', 'ExportFromEverythingArchive', 'ImportFromTicks', 'SetupExpertInvalid', 'StartMeNoName', 'CopyMailboxToBothArchiveId', 'CopyMailboxToBothPrimary', 'CopyMailboxToBothArchive', 'CopyMailboxToBothSame', 'CopyMailboxToBothReading', 'CopyMailboxToOneNoArchive', 'CopyMailboxToOneArchiveUnknown', 'CopyMailboxPlanBothTicks', 'DoneCopyMailboxBothPartial',
+        'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerEverything', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer')
 }
 
 function New-MbtGuiEvt {
@@ -310,6 +312,37 @@ function Initialize-MbtGuiScenarioExport {
     $s.OutFolder = 'D:\Exports\adele'; $s.OutName = 'adele.pst'
 }
 
+function Initialize-MbtGuiScenarioExchangeSource {
+    <#
+        An export (or a copy: -Copy) of a mailbox of an Exchange Server (on-premises): connected, the Primary and the Archive (-Archive None: no archive), some folders and messages ticked (-Ticks).
+        -Disconnected: the fields and Connect only; -Other: another account (its user, no password). -CloudTarget: the copy writes into Microsoft 365 as the application, signed in for the mailbox that receives
+        (-SignedOut: not signed in yet).
+    #>
+    param([switch]$Ticks, [switch]$Disconnected, [switch]$Copy, [switch]$Other, [switch]$CloudTarget, [switch]$SignedOut, [ValidateSet('Known', 'None')][string]$Archive = 'Known')
+    $g = $script:Gui; $s = $g.S
+    $s.Task = $(if ($Copy) { 'mailcopy' } else { 'export' }); $s.Sel = $s.Task
+    $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccess = 'Impersonation'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'
+    $s.SrcAccount = $(if ($Other) { 'other' } else { 'windows' }); $s.SrcUser = $(if ($Other) { 'CONTOSO\svc-mailboxtransfer' } else { '' })
+    $s.SrcProblem = ''; $s.SrcConnecting = $false; $s.SrcConnected = $false; $s.SrcWho = ''
+    $s.Signed = $false; $s.Account = ''; $s.Mailbox = ''; $s.Locations = @(); $s.ArchiveState = $null
+    if ($Disconnected) { Clear-MbtGuiSourceBrowse; return }
+    $g.Engine.State.ExchangeArchive = $Archive
+    Initialize-MbtGuiScenarioExport -Ticks:$Ticks -Kinds $(if ($Archive -eq 'None') { 'Primary' } else { 'Primary', 'Archive' })
+    $s.Task = $(if ($Copy) { 'mailcopy' } else { 'export' }); $s.Sel = $s.Task
+    $s.Signed = $false; $s.Account = ''; $s.Mailbox = ''; $s.Token = $null
+    $s.SrcConnected = $true; $s.SrcWho = 'CONTOSO\svc-mailboxtransfer'; $s.ArchiveState = [pscustomobject]@{ State = $(if ($Archive -eq 'None') { 'None' } else { 'Known' }); Detail = '' }
+    if ($Copy) {
+        $s.AuthMode = 'app'; $s.AppThumb = '5D41402ABC4B2A76B9719D911017C59228F3D1AE'; $s.McFromKind = 'Primary'; $s.TgtLoc = 'Primary'; $s.TgtMode = 'new'; $s.TgtName = 'Copy of alex.wilber 2026-12-11'
+        $null = Get-MbtGuiExportSelection; $g.ExportSelection = Get-MbtGuiExportSelection
+    }
+    if ($CloudTarget) {
+        $s.Mailbox = 'adele.vance@contoso.com'; $s.McTarget = $s.Mailbox
+        if (-not $SignedOut) { $s.Signed = $true; $s.Account = $s.Mailbox; $s.Token = [pscustomobject]@{ Access = 'Application (certificate, no user)'; CanReadMail = $true; Missing = @(); TenantId = 'contoso.onmicrosoft.com' } }
+        $g.Engine.State.ArchiveOf = @{ 'adele.vance@contoso.com' = 'Known' }
+        $g.McTargetArchive = $null
+    }
+}
+
 function Initialize-MbtGuiScenarioCopy {
     <# A copy to another mailbox: a shared mailbox is read, the signed-in account receives, the folder is named. -Ticks: the ticks, in one place. -Application: the application signs in, the target is typed. -Archive: the target is the archive. #>
     param([switch]$Ticks, [switch]$Application, [switch]$Archive, [switch]$Both, [switch]$Everything, [ValidateSet('Known', 'None', 'Unknown')][string]$TargetArchive = 'Known')
@@ -362,6 +395,10 @@ function Set-MbtGuiScenario {
     $script:FakePstExtraFolders = 0
     $g.Engine.State.Archive = 'Known'
     $g.Engine.State.ArchiveOf = @{}
+    $g.Engine.State.ExchangeError = ''; $g.Engine.State.ExchangeArchive = 'Known'
+    # an Exchange Server read or written by the earlier scenario does not carry over
+    $s.SrcKind = 'cloud'; $s.SrcServer = ''; $s.SrcAddress = ''; $s.SrcAccess = 'Impersonation'; $s.SrcAccount = 'windows'; $s.SrcUser = ''; $s.SrcConnected = $false; $s.SrcConnecting = $false; $s.SrcProblem = ''; $s.SrcWho = ''; $s.McDest = 'cloud'
+    $g.SrcPassword = $null; $g.SrcPasswordFor = ''
     # what the earlier scenario chose does not carry over: signed in as you, Everything, nothing typed
     $s.AuthMode = 'user'; $s.SelMode = 'all'; $s.ImSelMode = 'all'; $s.McLayout = 'Mirror'; $s.TgtMode = 'new'; $s.TgtMode2 = 'new'; $s.TgtName = ''; $s.TgtName2 = ''; $s.McTarget = ''; $s.McFromKind = ''
     $s.McArchive = @{}; $s.McArchiveText = ''; $s.McArchiveProblem = ''; $s.PrimaryId = ''; $s.ArchiveId = ''; $s.PrimaryIdValue = ''; $s.ArchiveIdValue = ''; $s.EvPlaces = @(); $s.Shared = ''; $s.ImShared = ''
@@ -465,6 +502,20 @@ function Set-MbtGuiScenario {
         'ExportFromEverythingArchive' { Initialize-MbtGuiScenarioExport -Kinds Archive; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportPlanEverything' { Initialize-MbtGuiScenarioExport; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage }
         'ImportFromTicks' { Set-MbtGuiScenario 'ImportFrom'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; Show-MbtGuiPage }
+        'ExportFromExchangeServerConnect' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerEverything' { Initialize-MbtGuiScenarioExchangeSource; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerOtherAccount' { Initialize-MbtGuiScenarioExchangeSource -Disconnected -Other; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerConnecting' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.SrcConnecting = $true; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerFailed' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.SrcProblem = 'Exchange Server https://mail.contoso.com/EWS/Exchange.asmx: CONTOSO\svc-mailboxtransfer may not impersonate alex.wilber@contoso.com: give it the ApplicationImpersonation role with a management scope that holds this mailbox, or use -SourceAccess FullAccess.'; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerNoArchive' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Archive None; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportPlanExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage }
+        'CopyMailboxFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
+        'CopyMailboxToFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy -CloudTarget; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxToFromExchangeServerSignedOut' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy -CloudTarget -SignedOut; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxToExchangeServer' { Initialize-MbtGuiScenarioCopy -Ticks; $s.McDest = 'onprem'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'; $s.ExServer = 'mail.contoso.com'; $s.ExAddress = 'alex.wilber@contoso.com'; $s.ExAccess = 'Impersonation'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxPlanExchangeServer' { Set-MbtGuiScenario 'CopyMailboxToFromExchangeServer'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcPlan'); Show-MbtGuiPage; $s.Confirmed = $true; $s.ConfirmKey = (Get-MbtGuiPlanKey); Show-MbtGuiPage }
+        'ResumeExportExchangeServer' { Show-MbtGuiResumeScenario -Task export -Name '20261122-0912-export-b8f8'; $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccount = 'other'; $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'; Show-MbtGuiPage }
         'ImportToExchangeServer' { Set-MbtGuiScenario 'ImportFrom'; $s.Step = (Get-MbtGuiScenarioStep 'import' 'imTo'); $s.ImDest = 'onprem'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'; $s.ExServer = 'mail.contoso.com'; $s.ExAddress = 'alex.wilber@contoso.com'; $s.ExAccess = 'Impersonation'; $s.TgtLoc = 'Primary'; $s.TgtName = 'Imported archive-2019 2026-11-12'; Show-MbtGuiPage }
         'ImportToMe' { Set-MbtGuiScenario 'ImportFrom'; Initialize-MbtGuiScenarioSignIn; $s.Step = (Get-MbtGuiScenarioStep 'import' 'imTo'); $s.TgtLoc = 'Archive'; $s.TgtName = 'Imported archive-2019 2026-11-12'; Show-MbtGuiPage }
         'CopyMailboxFromBoth' { Initialize-MbtGuiScenarioCopy -Both; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }

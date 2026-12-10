@@ -416,6 +416,15 @@ function New-GuiTextBox {
     return $t
 }
 
+function New-GuiPasswordBox {
+    <# A box for a password. OnChange gets the box: the caller keeps its SecurePassword, never the text. #>
+    param([string]$Automation, [scriptblock]$OnChange)
+    $p = [Windows.Controls.PasswordBox]::new()
+    if ($Automation) { [Windows.Automation.AutomationProperties]::SetName($p, $Automation) }
+    if ($OnChange) { $p.Add_PasswordChanged((ConvertTo-MbtGuiHandler $OnChange)) }
+    return $p
+}
+
 function New-GuiDatePicker {
     <# A day to pick (no time): Value is the day as yyyy-MM-dd text, empty for none. OnChange is called when the day changes, also when it is cleared. #>
     param([string]$Value = '', [string]$Automation, [scriptblock]$OnChange)

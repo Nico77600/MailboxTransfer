@@ -291,7 +291,7 @@ function New-MbtGuiRealEngine {
             $kind = switch ($l.Kind) { 'Primary' { 'primary' } 'Archive' { 'archive' } default { 'aux' } }
             $n = [MailboxTransferGui.FolderNode]::new([string]$l.MailboxId, $l.Label, 0, -1)
             $n.IsRoot = $true; $n.Kind = $kind; $n.Glyph = Get-MbtGlyph $(if ($kind -eq 'primary') { 'person' } else { 'archive' })
-            $n.Sub = switch ($kind) { 'primary' { $(if ($script:Gui.S.Shared) { $script:Gui.S.Shared } else { $script:Gui.S.Mailbox }) } 'archive' { 'In-Place Archive' } default { 'Being filled by Microsoft - headers only until exported' } }
+            $n.Sub = switch ($kind) { 'primary' { Get-MbtGuiSourceMailbox } 'archive' { 'In-Place Archive' } default { 'Being filled by Microsoft - headers only until exported' } }
             $n.HeadersOnly = ($kind -eq 'aux')
             $n.Tag = @{ Location = $l.Loc }
             $n.MarkNotRead()
@@ -348,6 +348,31 @@ function New-MbtGuiRealEngine {
                     Details = ('{0} - {1}' -f $h.ItemClass, (Format-MbtGuiBytes $h.Size)); Attachment = $att; Body = $(if ($p.BodyText) { [string]$p.BodyText } else { [string]$p.BodyPreview }); Available = $true })
         }.GetNewClosure()
     }.GetNewClosure()
+
+    # An Exchange Server (on-premises) as the source: signs in as the account (the one running the console when $User is empty), opens the mailbox, and says whether it has an archive.
+    # OnDone gets Account, Url, the locations (Primary, and Archive when the mailbox has one, as the browser takes them) and what is known of the archive (State Known or None).
+    $e.ExchangeConnect = { param($Server, $Address, $Access, $User, $Password, $OnDone, $OnError)
+        Start-MbtGuiWork -Worker $worker -Arguments @($Server, $Address, $Access, $User, $Password) -OnDone { param($res) & $OnDone @($res)[0] }.GetNewClosure() -OnError $OnError -Script {
+            param($server, $address, $access, $user, $password)
+            $arguments = @{ Server = $server; Access = $access; Configuration = (Import-MbtConfiguration); Role = 'Source'; MailboxId = (ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox Primary) }
+            if ($user) { $arguments.Credential = [pscredential]::new($user, $password) }
+            $x = Connect-MbtExchangeServer @arguments
+            $found = [Collections.Generic.List[object]]::new()
+            $primaryId = ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox Primary
+            $found.Add([pscustomobject]@{ Kind = 'Primary'; Label = 'Primary mailbox'; Hint = 'Counts appear as you open folders.'; Root = $primaryId; MailboxId = $primaryId; Loc = (New-MbtBrowseLocation -Kind Primary -MailboxId $primaryId -Source "Exchange Server $address"); Filling = $false })
+            $archiveId = ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox Archive
+            $state = 'Known'; $detail = ''
+            try { $null = $x.Ews.Check($archiveId) }
+            catch {
+                $inner = $_.Exception
+                while ($inner.InnerException -and -not ($inner -is [MailboxTransfer.GraphException])) { $inner = $inner.InnerException }
+                $state = 'None'; $detail = [string]$inner.Message
+            }
+            if ($state -eq 'Known') { $found.Add([pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive. Counts appear as you open folders.'; Root = $archiveId; MailboxId = $archiveId; Loc = (New-MbtBrowseLocation -Kind Archive -MailboxId $archiveId -Source "Exchange Server $address"); Filling = $false }) }
+            [pscustomobject]@{ Account = [string]$x.Account; Url = [string]$x.Url; Locations = $found.ToArray(); Archive = [pscustomobject]@{ State = $state; Detail = $detail } }
+        }
+    }.GetNewClosure()
+    $e.ExchangeDisconnect = { Start-MbtGuiWork -Worker $worker -Script { Disconnect-MbtExchangeServer -Role Source } }.GetNewClosure()
 
     $e.SaveSelection = { param($Root, $Entries, $Path, $OnDone, $OnError)
         $loc = $Root.Tag.Location

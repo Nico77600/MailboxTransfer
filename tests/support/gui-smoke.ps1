@@ -753,7 +753,91 @@ foreach ($theme in 'Light', 'Dark') {
         $b = $line -match '-TargetServer mail\.contoso\.com' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -notmatch '-UserPrincipalName'
         $g.S.ExAddress = 'not an address'; $c = [bool](Test-MbtGuiExchangeTarget)
         $a -and $b -and $c }
-    Check 'setup: as Me the fold Expert holds the boxes Primary mailbox id and Archive mailbox id' {
+    Check 'export (From): an Exchange Server (on-premises) asks for the server, the mailbox, the account and the access, and Continue waits for Connect' {
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Where is the mailbox?') -and (Find-Text $g.C.Page.Content 'On an Exchange Server of your organisation') -and (Find-Text $g.C.Page.Content 'Mailbox to read') -and (Find-Text $g.C.Page.Content 'The Windows account running this console') -and (Find-Text $g.C.Page.Content 'Another account') -and (Find-Text $g.C.Page.Content 'Impersonation') -and (Find-Text $g.C.Page.Content 'Connect to the Exchange Server')
+        $b = -not (Find-Text $g.C.Page.Content 'Sign in...') -and -not $g.C.Primary.IsEnabled -and (Find-Text $g.C.Footer 'Connect to the Exchange Server first')
+        $a -and $b }
+    Check 'export (From): Connect opens the mailbox, offers its Primary and its Archive, browses it, and the command line names the server and signs in to nothing in Microsoft 365' {
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'; Start-MbtGuiExchangeSourceConnect; Measure-Window $window
+        $a = $g.S.SrcConnected -and (Find-Text $g.C.Page.Content 'Connected') -and (Find-Text $g.C.Page.Content 'CONTOSO\svc-mailboxtransfer') -and (Find-Text $g.C.Page.Content 'Where to look') -and (@($g.S.Locations).Count -eq 2) -and (@($g.Browsers['export'].Roots).Count -eq 2)
+        $line = Get-MbtGuiCommandLine -Task export
+        $b = $line -match '-SourceServer mail\.contoso\.com' -and $line -match '-SourceAccess Impersonation' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -notmatch '-UserPrincipalName|-TenantId|-ClientId|-AppOnly'
+        $a -and $b -and $g.C.Primary.IsEnabled }
+    Check 'export (From): a mailbox without archive offers its Primary only and says so; a connection that fails says why and stays disconnected' {
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'; $g.Engine.State.ExchangeArchive = 'None'; Start-MbtGuiExchangeSourceConnect; Measure-Window $window
+        $a = $g.S.SrcConnected -and (@($g.S.Locations).Count -eq 1) -and (Find-Text $g.C.Page.Content 'This mailbox has no archive')
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'; $g.Engine.State.ExchangeError = 'Exchange Server https://mail.contoso.com/EWS/Exchange.asmx: the account may not impersonate the mailbox.'; Start-MbtGuiExchangeSourceConnect; Measure-Window $window
+        $b = -not $g.S.SrcConnected -and (Find-Text $g.C.Page.Content 'may not impersonate') -and -not $g.C.Primary.IsEnabled
+        $g.Engine.State.ExchangeError = ''
+        $a -and $b }
+    Check 'export (From): what is typed is checked before the connection is made (server, address, account, password), in plain words' {
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerConnect'
+        $s = $g.S
+        $s.SrcServer = ''; $none = Test-MbtGuiExchangeSourceInput
+        $s.SrcServer = 'http://mail.contoso.com'; $http = Test-MbtGuiExchangeSourceInput
+        $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex'; $address = Test-MbtGuiExchangeSourceInput
+        $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccount = 'other'; $s.SrcUser = ''; $user = Test-MbtGuiExchangeSourceInput
+        $s.SrcUser = 'CONTOSO\svc'; $g.SrcPassword = $null; $password = Test-MbtGuiExchangeSourceInput
+        $g.SrcPassword = (ConvertTo-SecureString 'not-a-real-password' -AsPlainText -Force); $ok = Test-MbtGuiExchangeSourceInput
+        $g.SrcPassword = $null
+        ($none -match 'name of the Exchange Server') -and ($http -match 'https') -and ($address -match 'not an e-mail address') -and ($user -match 'Type the account') -and ($password -match 'password') -and -not $ok }
+    Check 'export (From): another account shows its user and password boxes, and the line asks for it with Get-Credential; the password is never in the state' {
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServerOtherAccount'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Password') -and (Find-Text $g.C.Page.Content 'Account')
+        $line = Get-MbtGuiCommandLine -Task export
+        $b = $line -match [regex]::Escape("-SourceCredential (Get-Credential 'CONTOSO\svc-mailboxtransfer')")
+        $json = ($g.S.GetEnumerator() | Where-Object { $_.Key -notin 'Token', 'SignInCts' } | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';'
+        $a -and $b -and $json -notmatch 'not-a-real-password' }
+    Check 'export (From): going back to Microsoft 365 clears what was read from the Exchange Server, and the Sign in card is back' {
+        Reset-State; Set-MbtGuiScenario 'ExportFromExchangeServer'; Set-MbtGuiSourceKind 'cloud'; Measure-Window $window
+        $a = ($g.S.SrcKind -eq 'cloud') -and -not $g.S.SrcConnected -and (Find-Text $g.C.Page.Content 'Sign in...') -and -not (Find-Text $g.C.Page.Content 'Connect to the Exchange Server')
+        $a }
+    Check 'export (Verify): the Exchange Server is a line of its own, the sign-in of Microsoft 365 is not asked, and the run is named after the server' {
+        Reset-State; Set-MbtGuiScenario 'ExportPlanExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Exchange Server mail.contoso.com') -and (Find-Text $g.C.Page.Content 'opens alex.wilber@contoso.com') -and -not (Find-Text $g.C.Page.Content 'Not signed in') -and -not (Find-Text $g.C.Page.Content 'Sign-in is valid')
+        $b = (Get-MbtGuiRunTitle) -match 'alex\.wilber@contoso\.com \(Exchange Server mail\.contoso\.com\)'
+        $c = ((Get-MbtGuiCommandLine -Task export) -match '-SourceServer mail\.contoso\.com') -and ((New-MbtGuiRequest -Task export).StorePath -match 'exchange-mail\.contoso\.com-alex\.wilber@contoso\.com')
+        $a -and $b -and $c }
+    Check 'copy (From): the choice of where the mailbox is is there as for an export, and Continue to the mailbox that receives needs the connection' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxFromExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Where is the mailbox?') -and (Find-Text $g.C.Page.Content 'Exchange Server') -and (Find-Text $g.C.Page.Content 'Disconnect') -and $g.C.Primary.IsEnabled
+        $g.S.SrcConnected = $false; Show-MbtGuiPage; Measure-Window $window
+        $a -and -not $g.C.Primary.IsEnabled }
+    Check 'copy (To): from an Exchange Server into Microsoft 365 the application signs in for the mailbox that receives, and the command line names both' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxToFromExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Where is the mailbox that receives?') -and (Find-Text $g.C.Page.Content 'adele.vance@contoso.com') -and (Find-Text $g.C.Page.Content 'the mailbox the application works on') -and $g.C.Primary.IsEnabled
+        $line = Get-MbtGuiCommandLine -Task mailcopy
+        $b = $line -match '-SourceServer mail\.contoso\.com' -and $line -match '-MailboxId alex\.wilber@contoso\.com' -and $line -match '-UserPrincipalName adele\.vance@contoso\.com' -and $line -match '-TargetMailboxId adele\.vance@contoso\.com' -and $line -match '-AppOnly'
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxToFromExchangeServerSignedOut'; Measure-Window $window
+        $c = (Find-Text $g.C.Page.Content 'Sign in to Microsoft 365 first') -and -not $g.C.Primary.IsEnabled
+        $a -and $b -and $c }
+    Check 'copy (To): into an Exchange Server the account of the console writes, nothing is signed in to, and the check of the plan opens the mailbox' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxToExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Into a mailbox of the Exchange Server') -and (Find-Text $g.C.Page.Content 'Exchange Server') -and (Find-Text $g.C.Page.Content 'How the tool may open it')
+        $line = Get-MbtGuiCommandLine -Task mailcopy
+        $b = $line -match '-TargetServer mail\.contoso\.com' -and $line -match '-TargetMailboxId alex\.wilber@contoso\.com' -and $line -match '-UserPrincipalName'
+        $g.S.ExAddress = 'not an address'; $c = [bool](Test-MbtGuiMailCopyTarget $g.S)
+        $g.S.ExAddress = 'alex.wilber@contoso.com'; $g.S.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcPlan'); Show-MbtGuiPage; Measure-Window $window
+        $d = (Find-Text $g.C.Page.Content 'Exchange Server mail.contoso.com') -and (Find-Text $g.C.Page.Content 'opens alex.wilber@contoso.com')
+        $a -and $b -and $c -and $d }
+    Check 'copy (Verify): from an Exchange Server into Microsoft 365 the lines name the server that is read, the sign-in that writes, and the confirmation names both' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxPlanExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Exchange Server mail.contoso.com') -and (Find-Text $g.C.Page.Content 'Sign-in is valid') -and (Find-Text $g.C.Page.Content 'I checked: copy')
+        $b = (Get-MbtGuiRunTitle) -match 'alex\.wilber@contoso\.com \(Exchange Server mail\.contoso\.com\)'
+        $a -and $b }
+    Check 'resume: a job that reads an Exchange Server as another account says that Continue asks for the password again, asks for it, and never keeps it in its request' {
+        Reset-State; Set-MbtGuiScenario 'ResumeExportExchangeServer'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Continue asks for it again') -and (Find-Text $g.C.Page.Content 'CONTOSO\svc-mailboxtransfer')
+        Start-MbtGuiResumeRun; Measure-Window $window
+        $b = $g.DialogOpen -and $null -ne $g.S.Resume -and (Find-Text $g.C.DialogBody 'type it again to continue')
+        Close-MbtGuiDialog
+        $keys = 'SrcKind', 'SrcServer', 'SrcAddress', 'SrcAccess', 'SrcAccount', 'SrcUser', 'McDest'
+        $job = @{ Folder = $Work; Queue = [Collections.Generic.Queue[object]]::new(); StorePath = $Work; SelectionFiles = @(); StopPath = (Join-Path $Work 's'); EventsPath = (Join-Path $Work 'e'); StatusPath = (Join-Path $Work 'st'); StdOut = (Join-Path $Work 'o'); StdErr = (Join-Path $Work 'r'); Id = 'export-x'; JobName = 'x' }
+        Write-MbtGuiRequestFile -Job $job
+        $req = Get-Content -LiteralPath (Join-Path $Work 'request.json') -Raw
+        $c = @($keys | Where-Object { $req -notmatch "`"$_`"" }).Count -eq 0 -and $req -notmatch 'not-a-real-password'
+        $a -and $b -and $c }
         Reset-State; Set-MbtGuiScenario 'SetupExpert'; Measure-Window $window
         (Find-Text $g.C.Page.Content 'Primary mailbox id') -and (Find-Text $g.C.Page.Content 'Archive mailbox id') }
     Check 'setup: an id typed in Expert is read in any case and with braces, an empty box is fine, anything else is said in plain words' {

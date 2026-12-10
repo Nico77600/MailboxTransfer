@@ -66,6 +66,10 @@ function New-MbtGuiState {
         PrimaryId = ''; ArchiveId = ''; PrimaryIdValue = ''; ArchiveIdValue = ''
         # an import into a mailbox of an Exchange Server (on-premises): ImDest onprem, the server, the address of the mailbox, the access of the Windows account
         ImDest = 'cloud'; ExServer = ''; ExAddress = ''; ExAccess = 'Impersonation'; ExProblem = ''; WinAccount = ''
+        # the mailbox of an export or a copy read on an Exchange Server (on-premises): SrcKind onprem, the server, the address, the access, the account (windows: the one running the console; other: SrcUser and a password kept in memory only)
+        SrcKind = 'cloud'; SrcServer = ''; SrcAddress = ''; SrcAccess = 'Impersonation'; SrcAccount = 'windows'; SrcUser = ''; SrcConnected = $false; SrcConnecting = $false; SrcProblem = ''; SrcTech = ''; SrcWho = ''
+        # a copy that writes into an Exchange Server (McDest onprem: the server, the address and the access are ExServer, ExAddress and ExAccess)
+        McDest = 'cloud'
         SetupReturn = -1; AuthEdit = $false; ConfigPath = ''
         RpPath = ''; RpCheck = $null; RpChecking = $false; RpLevel = 'Automatic'; RpDest = ''; RpKeep = $false
         OpSrc = 'pst'; OpPath = ''; OpInfo = $null
@@ -244,6 +248,7 @@ function Update-MbtGuiStepper {
     # the mailbox the task works on: the one that is open (a shared or another user's mailbox, or the target of an import), else the signed-in one
     $opened = switch ($s.Task) { 'export' { $s.Shared } 'import' { Get-MbtGuiImportTarget } default { '' } }
     if ($s.Task -eq 'import' -and $s.ImDest -eq 'onprem' -and $s.ExAddress) { $ctx += ' ' + [char]0x00B7 + ' ' + $s.ExAddress + ' (Exchange Server)' }
+    elseif ($s.Task -in 'export', 'mailcopy' -and $s.SrcKind -eq 'onprem' -and $s.SrcConnected) { $ctx += ' ' + [char]0x00B7 + ' ' + $s.SrcAddress + ' (Exchange Server)' }
     elseif ($s.Task -in 'export', 'import', 'mailcopy' -and $s.Signed) { $ctx += ' ' + [char]0x00B7 + ' ' + $(if ($opened) { $opened } else { $s.Mailbox }) }
     $g.C.StepperContext.Text = $ctx
 }

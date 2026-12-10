@@ -203,6 +203,40 @@ function Get-MbtGuiCommonArguments {
     return , $a
 }
 
+function Test-MbtGuiOnPremSource {
+    <# The export or the copy reads a mailbox of an Exchange Server (on-premises): nothing is read from Microsoft 365. #>
+    param([hashtable]$S)
+    return ((Get-MbtGuiProp $S 'Task' '') -in 'export', 'mailcopy') -and ((Get-MbtGuiProp $S 'SrcKind' 'cloud') -eq 'onprem')
+}
+
+function Get-MbtGuiServerHost {
+    <# The name of the host of an Exchange Server as typed (mail.contoso.com, or the https address of its Exchange Web Services). #>
+    param([string]$Server)
+    $t = ([string]$Server).Trim()
+    if ($t -match '^(?i)https://([^/:\s]+)') { return $Matches[1] }
+    return $t
+}
+
+function Get-MbtGuiSourceArguments {
+    <# The Exchange Server that is read: the server, how the account reaches the mailbox, and the mailbox by its address. The password of another account never goes here: the console hands it to the child through its environment (Start-MbtGuiProcess). #>
+    param([hashtable]$S)
+    '-SourceServer'; ([string](Get-MbtGuiProp $S 'SrcServer' '')).Trim()
+    '-SourceAccess'; $(if ((Get-MbtGuiProp $S 'SrcAccess' 'Impersonation') -eq 'FullAccess') { 'FullAccess' } else { 'Impersonation' })
+    '-MailboxId'; ([string](Get-MbtGuiProp $S 'SrcAddress' '')).Trim()
+}
+
+function Get-MbtGuiSourceSecret {
+    <# What the child of a job that reads an Exchange Server as another account needs: the user and the password (plain text, for the environment of that one process), or $null when the account is the one running the console or no password was typed. #>
+    param([hashtable]$S)
+    $g = $script:Gui
+    if ((Get-MbtGuiProp $S 'SrcKind' 'cloud') -ne 'onprem' -or (Get-MbtGuiProp $S 'SrcAccount' 'windows') -ne 'other') { return $null }
+    $user = ([string](Get-MbtGuiProp $S 'SrcUser' '')).Trim()
+    $secure = Get-MbtGuiProp $g 'SrcPassword' $null
+    if (-not $user -or $secure -isnot [securestring] -or $secure.Length -eq 0) { return $null }
+    if ((Get-MbtGuiProp $g 'SrcPasswordFor' '') -ne ("$user|" + (Get-MbtGuiServerHost (Get-MbtGuiProp $S 'SrcServer' '')).ToLowerInvariant())) { return $null }
+    return [pscustomobject]@{ User = $user; Password = [Net.NetworkCredential]::new('', $secure).Password }
+}
+
 function Get-MbtGuiCommand {
     <#
         The command lines of a task (one or several, run one after the other). Returns objects with Arguments (for Invoke-MailboxTransfer.ps1) and
@@ -214,7 +248,11 @@ function Get-MbtGuiCommand {
         [Parameter(Mandatory)][hashtable]$S, [Parameter(Mandatory)][hashtable]$Job, [switch]$Plan
     )
     $onPremises = $Task -eq 'import' -and (Get-MbtGuiProp $S 'ImDest' 'cloud') -eq 'onprem'
-    $common = Get-MbtGuiCommonArguments -S $S -Job $Job -WhatIf:$Plan -NoAuth:$onPremises
+    $srcOnPrem = $Task -in 'export', 'mailcopy' -and (Get-MbtGuiProp $S 'SrcKind' 'cloud') -eq 'onprem'
+    $copyToOnPrem = $Task -eq 'mailcopy' -and (Get-MbtGuiProp $S 'McDest' 'cloud') -eq 'onprem'
+    # an Exchange Server signs in to nothing in Microsoft 365: the sign-in is needed only when a side is Exchange Online
+    $noAuth = $onPremises -or ($Task -eq 'export' -and $srcOnPrem) -or ($Task -eq 'mailcopy' -and $srcOnPrem -and $copyToOnPrem)
+    $common = Get-MbtGuiCommonArguments -S $S -Job $Job -WhatIf:$Plan -NoAuth:$noAuth
     $out = [Collections.Generic.List[object]]::new()
     $tuning = [Collections.Generic.List[string]]::new()
     $tuning.AddRange([string[]]@('-Concurrency', [string][int]$S.Conc, '-MaxAttempts', [string][int]$S.Tries))
@@ -225,10 +263,11 @@ function Get-MbtGuiCommand {
             $eml = $S.Dest -eq 'eml'
             $a = [Collections.Generic.List[string]]::new()
             # the temporary files of the export are in the job folder, not below the folder of the script
-            $a.AddRange([string[]]@('-Mode', 'Export', '-UserPrincipalName', $(if ((Get-MbtGuiProp $S 'Shared' '') -and $S.AuthMode -eq 'app') { $S.Shared } else { $S.Mailbox })))
+            if ($srcOnPrem) { $a.AddRange([string[]]@('-Mode', 'Export')); $a.AddRange([string[]]@(Get-MbtGuiSourceArguments -S $S)) }
+            else { $a.AddRange([string[]]@('-Mode', 'Export', '-UserPrincipalName', $(if ((Get-MbtGuiProp $S 'Shared' '') -and $S.AuthMode -eq 'app') { $S.Shared } else { $S.Mailbox }))) }
             if (Test-MbtGuiEverything $S) { $a.AddRange([string[]]@(Get-MbtGuiEverythingArguments -S $S)) }
             else { foreach ($file in @($Job.SelectionFiles)) { $a.AddRange([string[]]@('-SelectionFile', $file)) } }
-            $a.AddRange([string[]]@(Get-MbtGuiOwnMailboxIdArguments -S $S -Other:([bool](Get-MbtGuiProp $S 'Shared' ''))))
+            if (-not $srcOnPrem) { $a.AddRange([string[]]@(Get-MbtGuiOwnMailboxIdArguments -S $S -Other:([bool](Get-MbtGuiProp $S 'Shared' '')))) }
             # the period: the days as ISO text (the same whatever the language of Windows); a day left empty is no limit on that side
             $period = Get-MbtGuiPeriod $S
             if ($period.Active -and $period.From) { $a.AddRange([string[]]@('-ReceivedFrom', $period.From)) }
@@ -287,11 +326,17 @@ function Get-MbtGuiCommand {
         'mailcopy' {
             # a mailbox into another in one job: the engine reads it into the store, then imports the store; one command, so that Pause and Continue work across the two parts
             $a = [Collections.Generic.List[string]]::new()
-            $a.AddRange([string[]]@('-Mode', 'Copy', '-UserPrincipalName', $(if ((Get-MbtGuiProp $S 'Shared' '') -and $S.AuthMode -eq 'app') { $S.Shared } else { $S.Mailbox })))
+            $a.AddRange([string[]]@('-Mode', 'Copy'))
+            if ($srcOnPrem) {
+                # the Exchange Server is read; the account of Microsoft 365 (when the copy writes there) is the mailbox the application works on, which is the one that receives
+                $a.AddRange([string[]]@(Get-MbtGuiSourceArguments -S $S))
+                if (-not $copyToOnPrem) { $a.AddRange([string[]]@('-UserPrincipalName', ([string](Get-MbtGuiProp $S 'McTarget' '')).Trim())) }
+            }
+            else { $a.AddRange([string[]]@('-UserPrincipalName', $(if ((Get-MbtGuiProp $S 'Shared' '') -and $S.AuthMode -eq 'app') { $S.Shared } else { $S.Mailbox }))) }
             $every = Test-MbtGuiEverything $S
             if ($every) { $a.AddRange([string[]]@(Get-MbtGuiEverythingArguments -S $S)) }
             else { foreach ($file in @($Job.SelectionFiles)) { $a.AddRange([string[]]@('-SelectionFile', $file)) } }
-            $a.AddRange([string[]]@(Get-MbtGuiOwnMailboxIdArguments -S $S -Other:([bool](Get-MbtGuiProp $S 'Shared' ''))))
+            if (-not $srcOnPrem) { $a.AddRange([string[]]@(Get-MbtGuiOwnMailboxIdArguments -S $S -Other:([bool](Get-MbtGuiProp $S 'Shared' '')))) }
             $period = Get-MbtGuiPeriod $S
             if ($period.Active -and $period.From) { $a.AddRange([string[]]@('-ReceivedFrom', $period.From)) }
             if ($period.Active -and $period.To) { $a.AddRange([string[]]@('-ReceivedTo', $period.To)) }
@@ -299,11 +344,12 @@ function Get-MbtGuiCommand {
             $both = ((Get-MbtGuiProp $S 'McFromKind' '') -eq 'All')
             if ($both) { $a.AddRange([string[]]@('-TargetLayout', [string](Get-MbtGuiProp $S 'McLayout' 'Mirror'))) } else { $a.AddRange([string[]]@('-TargetMailbox', $S.TgtLoc)) }
             # the application has no mailbox of its own: it names the one that receives; a delegated sign-in writes into its own
-            if ($S.AuthMode -eq 'app' -and $S.McTarget) { $a.AddRange([string[]]@('-TargetMailboxId', $S.McTarget.Trim())) }
+            if ($copyToOnPrem) { $a.AddRange([string[]]@('-TargetServer', [string]$S.ExServer, '-TargetAccess', $(if ($S.ExAccess -eq 'FullAccess') { 'FullAccess' } else { 'Impersonation' }), '-TargetMailboxId', ([string]$S.ExAddress).Trim())) }
+            elseif ($S.AuthMode -eq 'app' -and $S.McTarget) { $a.AddRange([string[]]@('-TargetMailboxId', $S.McTarget.Trim())) }
             # the id of the archive of the target, when it was typed (the lookup could not give it)
             $targetArchive = Get-MbtGuiProp $S 'McArchive' $null
             $targetKey = ([string](Get-MbtGuiProp $S 'McTarget' '')).Trim().ToLowerInvariant()
-            if ($S.AuthMode -eq 'app' -and $targetArchive -is [Collections.IDictionary] -and $targetKey -and $targetArchive.Contains($targetKey) -and $targetArchive[$targetKey] -and ($both -or $S.TgtLoc -eq 'Archive')) { $a.AddRange([string[]]@('-TargetArchiveMailboxId', [string]$targetArchive[$targetKey])) }
+            if (-not $copyToOnPrem -and $S.AuthMode -eq 'app' -and $targetArchive -is [Collections.IDictionary] -and $targetKey -and $targetArchive.Contains($targetKey) -and $targetArchive[$targetKey] -and ($both -or $S.TgtLoc -eq 'Archive')) { $a.AddRange([string[]]@('-TargetArchiveMailboxId', [string]$targetArchive[$targetKey])) }
             if ($S.TgtMode -eq 'new' -and $S.TgtName) {
                 $problem = Test-MbtGuiFolderName $S.TgtName
                 if ($problem) { throw "The target folder name is refused: $problem" }
@@ -397,6 +443,11 @@ function ConvertTo-MbtGuiShownArgument {
         if ($sign -and $p.Name -eq 'TenantId' -and -not $sign.TenantChanged) { continue }
         if ($sign -and $p.Name -eq 'ClientId' -and -not $sign.ClientChanged) { continue }
         $out.Add($p)
+        # another account for the Exchange Server: the command asks for it, the console keeps its password in memory only
+        if ($S -and $p.Name -eq 'SourceServer' -and (Get-MbtGuiProp $S 'SrcAccount' 'windows') -eq 'other') {
+            $user = ([string](Get-MbtGuiProp $S 'SrcUser' '')).Trim()
+            $out.Add([pscustomobject]@{ Name = 'SourceCredential'; Value = $(if ($user) { "(Get-Credential '$($user.Replace("'", "''"))')" } else { '(Get-Credential)' }); Raw = $true })
+        }
     }
     return $out.ToArray()
 }
@@ -415,7 +466,7 @@ function ConvertTo-MbtGuiCommandLine {
         $tokens = [Collections.Generic.List[string]]::new(); $tokens.Add('.\Invoke-MailboxTransfer.ps1')
         foreach ($p in (ConvertTo-MbtGuiShownArgument -Argument @($c.Arguments) -S $S)) {
             $tokens.Add('-' + $p.Name)
-            if ($null -ne $p.Value) { $tokens.Add((Format-MbtGuiCommandToken $p.Value)) }
+            if ($null -ne $p.Value) { $tokens.Add($(if ($p.PSObject.Properties['Raw'] -and $p.Raw) { $p.Value } else { Format-MbtGuiCommandToken $p.Value })) }
         }
         $tokens -join ' '
     }
@@ -511,6 +562,11 @@ function Start-MbtGuiProcess {
     $arguments.AddRange([string[]]$cmd.Arguments)
     Close-MbtGuiProcessPipes -Job $Job
     $psi = New-MbtGuiProcessStartInfo -Argument $arguments.ToArray() -WorkingDirectory (Split-Path $Job.EntryScript -Parent) -Redirect
+    # the password of "Another account" for the Exchange Server that is read goes to this child only, in its environment: never in an argument, never in a file
+    if (@($cmd.Arguments) -contains '-SourceServer') {
+        $secret = Get-MbtGuiSourceSecret -S $script:Gui.S
+        if ($secret) { $psi.Environment['MBT_SOURCE_USER'] = $secret.User; $psi.Environment['MBT_SOURCE_PASSWORD'] = $secret.Password }
+    }
     $process = [Diagnostics.Process]::Start($psi)
     $process.StandardInput.Close()
     $pipes = foreach ($pair in @(@($process.StandardOutput.BaseStream, $Job.StdOut), @($process.StandardError.BaseStream, $Job.StdErr))) {
