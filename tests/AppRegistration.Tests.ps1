@@ -1,4 +1,5 @@
 #Requires -Version 7.6
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 # The app registration script ships in the release (setup\) and the Setup guide describes it: both must agree.
 # No network: the script is only parsed, never run.
 
@@ -22,7 +23,7 @@ Describe 'The app registration script' {
         ($binding.NamedArguments | Where-Object ArgumentName -EQ 'SupportsShouldProcess') | Should -Not -BeNullOrEmpty
     }
 
-    It 'shows its help with Get-Help (a blank line after #Requires, or PowerShell ignores the help block)' {
+    It 'shows its help with Get-Help' {
         (Get-Help $script:Script).Synopsis | Should -Match 'Creates the Entra ID app registration'
     }
 

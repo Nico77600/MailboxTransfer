@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 <#
 .SYNOPSIS
     Builds a self-contained HTML guide of Mailbox Transfer (package\docs\MailboxTransfer-*.html) from its Markdown.

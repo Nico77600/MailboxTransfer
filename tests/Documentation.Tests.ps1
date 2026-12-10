@@ -1,4 +1,5 @@
 #Requires -Version 7.6
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 # The guides as they are read: the HTML in the release ZIP (no Markdown guide next to it) and the README on GitHub.
 # No network: only the files of the repository are read.
 
