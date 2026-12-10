@@ -31,6 +31,7 @@
     "tests/BatchCopy.Tests.ps1",
     "tests/BatchImport.Tests.ps1",
     "tests/Copy.Tests.ps1",
+    "tests/ExchangeServerSource.Tests.ps1",
     "tests/Culture.Tests.ps1",
     "tests/ExportFxCorpus.Tests.ps1",
     "tests/Gui.Engine.Tests.ps1",

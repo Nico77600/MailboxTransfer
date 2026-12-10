@@ -309,3 +309,363 @@ Describe 'Exchange Server source: the export' {
         $text | Should -Match 'ErrorItemNotFound'
     }
 }
+
+Describe 'Exchange Server source: the errors name the parameters of the source' {
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc }
+        Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
+    }
+    It 'an account that may not impersonate is told to give the access it has, with the right parameter' {
+        $script:Svc.DenyImpersonation = $true
+        $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + (New-Paths 'deny1')); '' } catch { $_.Exception.Message }
+        $failed | Should -BeLike '*may not impersonate alex@contoso.com*use -SourceAccess FullAccess with FullAccess on the mailbox*'
+        $failed | Should -Not -BeLike '*-TargetAccess*'
+    }
+    It 'an account without FullAccess is told which right it needs' {
+        $script:Svc.DenyFullAccess = $true
+        $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; SourceAccess = 'FullAccess'; MailboxId = $script:Alex } + (New-Paths 'deny2')); '' } catch { $_.Exception.Message }
+        $failed | Should -BeLike '*with -SourceAccess FullAccess it needs FullAccess on the mailbox (Add-MailboxPermission*'
+        $failed | Should -Not -BeLike '*-TargetAccess*'
+    }
+    It 'a mailbox without an archive is said to have none' {
+        $svc = New-ExchangeService -NoArchive
+        Use-ExchangeServers @{ 'mail.contoso.com' = $svc }
+        $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; Mailbox = 'Archive' } + (New-Paths 'noarchive')); '' } catch { $_.Exception.Message }
+        $failed | Should -BeLike '*The archive of alex@contoso.com cannot be found*Enable-Mailbox*'
+    }
+    It 'a front end that finds no server for the mailbox is told as such' {
+        $script:Svc.ServerLocatorError = $true
+        $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; RetryWaitSeconds = 0.1 } + (New-Paths 'locator')); '' } catch { $_.Exception.Message }
+        $failed | Should -BeLike '*cannot reach the server of alex@contoso.com (ServerLocatorError)*Get-MailboxDatabase*'
+    }
+    It 'an unknown mailbox is told to give the primary SMTP address' {
+        $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = 'nobody@contoso.com' } + (New-Paths 'nobody')); '' } catch { $_.Exception.Message }
+        $failed | Should -BeLike '*Exchange has no mailbox nobody@contoso.com*PrimarySmtpAddress*'
+    }
+}
+
+Describe 'Exchange Server source: the job and its resume' {
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc }
+        Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
+    }
+    It 'the job continued by -ResumeJob reconnects to the same server and never to Microsoft Graph' {
+        $p = New-Paths 'resume'
+        $text = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; SourceAccess = 'FullAccess'; MailboxId = $script:Alex } + $p)
+        $global:MbtEntryExit | Should -Be 0
+        $job = [regex]::Match($text, '(?m)^\s*\S\s+Job\s+(\S+)').Groups[1].Value
+        $job | Should -Not -BeNullOrEmpty
+        $request = Get-Content -LiteralPath (Join-Path $script:Work "jobs\$job\request.json") -Raw | ConvertFrom-Json
+        $request.CommandLine | Should -BeLike '*-SourceServer mail.contoso.com*'
+        $request.CommandLine | Should -BeLike '*-SourceAccess FullAccess*'
+        $before = $script:Svc.Requests.Count
+        $resumed = Invoke-Entry @{ ResumeJob = $job }
+        $global:MbtEntryExit | Should -Be 0 -Because $resumed
+        $resumed | Should -Match 'Exchange Server https://mail\.contoso\.com/EWS/Exchange\.asmx \(FullAccess'
+        $script:Svc.Requests.Count | Should -BeGreaterThan $before
+        Should -Invoke Connect-MbtGraph -Times 0 -Exactly
+    }
+    It 'a job started with a password is not resumed by -ResumeJob: the message names -SourceCredential' {
+        $p = New-Paths 'secret'
+        $credential = [pscredential]::new('CONTOSO\svc-mbt', (ConvertTo-SecureString 'not-a-real-password' -AsPlainText -Force))
+        $text = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; SourceCredential = $credential } + $p)
+        $global:MbtEntryExit | Should -Be 0
+        $text | Should -Match 'as CONTOSO\\svc-mbt'
+        $text | Should -Not -Match 'not-a-real-password'
+        $job = [regex]::Match($text, '(?m)^\s*\S\s+Job\s+(\S+)').Groups[1].Value
+        $recorded = Get-Content -LiteralPath (Join-Path $script:Work "jobs\$job\request.json") -Raw
+        $recorded | Should -Not -Match 'not-a-real-password'
+        { Invoke-Entry @{ ResumeJob = $job } } | Should -Throw '*-CertificatePassword, -TargetCredential or -SourceCredential*never saved*'
+    }
+    It 'the status of the store says which Exchange Server it was filled from, and how to continue it' {
+        $p = New-Paths 'status'
+        $null = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + $p)
+        $text = Invoke-Entry @{ Mode = 'Status'; StorePath = $p.StorePath }
+        $text | Should -Match 'read from the Exchange Server https://mail\.contoso\.com/EWS/Exchange\.asmx \(Impersonation\): continue it with -SourceServer'
+        $text | Should -Match 'Primary mailbox EWS:alex@contoso\.com'
+    }
+}
+
+Describe 'Exchange Server source: the browse' {
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc }
+        Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
+        $script:Browse = @{ Mode = 'Browse'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; StorePath = (Join-Path $script:Tmp 'no-store') }
+    }
+    It 'shows the tree with the count and the size of each folder' {
+        $text = Invoke-Entry $script:Browse
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'browsing the Primary mailbox EWS:alex@contoso\.com \(Exchange Web Services of the Exchange Server mail\.contoso\.com\)'
+        $text | Should -Match 'source: Exchange Web Services'
+        $text | Should -Match 'Inbox\s+4 item\(s\)\s+\d+(\.\d+)? (B|KiB)'
+        $text | Should -Match 'Projects\s+2 item\(s\)'
+        $text | Should -Not -Match 'unknown'
+        Should -Invoke Connect-MbtGraph -Times 0 -Exactly
+    }
+    It 'lists the rows of a folder in the order asked, with subject, sender and date' {
+        $text = Invoke-Entry ($script:Browse + @{ Folder = 'inbox'; Top = 10; Sort = 'SubjectAscending' })
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'folder Inbox: 4 item\(s\)'
+        $order = [regex]::Matches($text, '(?m)^\s+\d+\s+\S+.*?(April|Draft|February|March)') | ForEach-Object { $_.Groups[1].Value }
+        ($order -join ',') | Should -Be 'April,Draft,February,March'
+        $text | Should -Match 'Adele Vance'
+        $newest = Invoke-Entry ($script:Browse + @{ Folder = 'Inbox'; Top = 1; Sort = 'ReceivedDescending' })
+        $newest | Should -Match 'April'
+        $newest | Should -Not -Match 'February'
+        $newest | Should -Match '1 of 4 item\(s\) shown'
+    }
+    It 'previews an item: the header, the text of the body, the attachments' {
+        $text = Invoke-Entry ($script:Browse + @{ Folder = 'Inbox'; Top = 10; Sort = 'ReceivedAscending'; ItemId = '1' })
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'Subject\s+: February'
+        $text | Should -Match 'From\s+: Adele Vance <adele\.vance@contoso\.com>'
+        $text | Should -Match 'To\s+: Alex Wilber <alex@contoso\.com>'
+        $text | Should -Match 'Body\s+: Hello Alex, this is the body of the February message\.'
+        $text | Should -Match 'Attachment : plan\.xlsx \(file, 4\.0 KiB\)'
+    }
+    It 'browses Recoverable Items by their path, and the archive with -Mailbox' {
+        $text = Invoke-Entry ($script:Browse + @{ Folder = 'Recoverable Items/Deletions'; Top = 10 })
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'Deleted one'
+        $text | Should -Match 'Deleted two'
+        $archive = Invoke-Entry ($script:Browse + @{ Mailbox = 'archive' })
+        $archive | Should -Match 'browsing the Archive mailbox EWS:alex@contoso\.com#archive'
+        $archive | Should -Match 'Old mail\s+2 item\(s\)'
+    }
+    It 'a selection made on the server is exported from the server, and only with -SourceServer' {
+        $file = Join-Path $script:Tmp 'selection-inbox.json'
+        $text = Invoke-Entry ($script:Browse + @{ Folder = 'Inbox'; IncludeSubfolders = $true; SaveSelection = $file })
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        (Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).MailboxId | Should -Be 'EWS:alex@contoso.com'
+        $p = New-Paths 'selected'
+        $export = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; SelectionFile = $file } + $p)
+        $global:MbtEntryExit | Should -Be 0 -Because $export
+        Get-StoreItemCount $p.StorePath $script:AlexId | Should -Be 6
+        $export | Should -Match 'selection .*: 1 entry for the Primary mailbox EWS:alex@contoso\.com'
+        # another mailbox than the selection's, no server, an Exchange Online mailbox
+        { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = 'adele@contoso.com'; SelectionFile = $file } + (New-Paths 'selected2')) } | Should -Throw '*is not the mailbox of the selection*'
+        { Invoke-Entry (@{ Mode = 'Export'; SelectionFile = $file; UserPrincipalName = $script:Me; TenantId = $script:Tenant; ClientId = '11111111-2222-3333-4444-555555555555' } + (New-Paths 'selected3')) } | Should -Throw '*names a mailbox of an Exchange Server*give -SourceServer*'
+    }
+}
+
+Describe 'Exchange Server source: the EML files of the live mailbox' {
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc }
+        Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
+    }
+    It 'writes the messages as .eml files from the MIME content of the server, with the period of the received date' {
+        $out = Join-Path $script:Tmp 'eml'
+        $text = Invoke-Entry @{ Mode = 'ExportEml'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; EmlPath = $out; EmlSource = 'live'; ReceivedFrom = '2026-02-01'; ReceivedTo = '2026-03-31'; StorePath = (Join-Path $script:Tmp 'eml-store') }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $files = @(Get-ChildItem -LiteralPath $out -Recurse -Filter *.eml)
+        # Inbox: February, March; the draft has no received date and is kept; Projects: the one of March
+        $files.Count | Should -Be 4
+        (Get-Content -LiteralPath $files[0].FullName -Raw) | Should -Match 'Subject:'
+        $text | Should -Match 'Exchange Web Services, MIME content'
+        Should -Invoke Connect-MbtGraph -Times 0 -Exactly
+    }
+}
+
+Describe 'Exchange Server source: the copy' {
+    BeforeAll {
+        # an empty mailbox of an Exchange Server: its Inbox only
+        function New-EmptyExchangeService([string]$Name, [string]$Address = 'alex@contoso.com') {
+            $svc = [MailboxTransfer.Tests.FakeEwsService]::new()
+            $svc.Name = $Name
+            $null = $svc.AddMailbox($Address)
+            $null = $svc.AddFolder($Address, "T-INBOX-$Name", 'Inbox', $null, 'IPF.Note', 'inbox')
+            $null = $svc.AddMailbox("$Address#archive")
+            return $svc
+        }
+        function Get-ServicePaths($svc, [string]$Key) { @($svc.FoldersOf($Key) | Where-Object { -not $_.Hidden } | ForEach-Object { $svc.PathOf($Key, $_.Id) } | Sort-Object) }
+    }
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        $script:Target = New-EmptyExchangeService 'mail2.contoso.com'
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc; 'mail2.contoso.com' = $script:Target }
+        Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
+    }
+    It 'copies an Exchange Server mailbox into a mailbox of another Exchange Server, and never creates an item twice' {
+        $args2 = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; TargetServer = 'mail2.contoso.com'; TargetMailboxId = $script:Alex; TargetRoot = 'From the old server' } + (New-Paths 'copy-ews')
+        $text = Invoke-Entry $args2
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'Server from\s+Exchange Server https://mail\.contoso\.com'
+        $text | Should -Match 'Server to\s+Exchange Server https://mail2\.contoso\.com'
+        Should -Invoke Connect-MbtGraph -Times 0 -Exactly
+        $script:Target.ItemsOf('alex@contoso.com').Count | Should -Be 7
+        $paths = Get-ServicePaths $script:Target 'alex@contoso.com'
+        $paths | Should -Contain 'From the old server/Inbox'
+        $paths | Should -Contain 'From the old server/Inbox/Projects'
+        $paths | Should -Contain 'From the old server/Calendar'
+        # the source is only read: every request to it is a read
+        @($script:Svc.Requests | Where-Object { $_.Operation -in 'UploadItems', 'CreateFolder' }).Count | Should -Be 0
+        $again = Invoke-Entry $args2
+        $global:MbtEntryExit | Should -Be 0 -Because $again
+        $again | Should -Match 'the export half is already complete'
+        $script:Target.ItemsOf('alex@contoso.com').Count | Should -Be 7
+        $script:Svc.ItemsOf('alex@contoso.com').Count | Should -Be 10
+    }
+    It 'copies the Primary and the Archive together, with the layout' {
+        $args2 = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; Mailbox = 'All'; TargetServer = 'mail2.contoso.com'; TargetMailboxId = $script:Alex; TargetLayout = 'Mirror'; TargetRoot = 'Primary of Alex'; TargetArchiveRoot = 'Archive of Alex' } + (New-Paths 'copy-all')
+        $text = Invoke-Entry $args2
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $script:Target.ItemsOf('alex@contoso.com').Count | Should -Be 7
+        $script:Target.ItemsOf('alex@contoso.com#archive').Count | Should -Be 2
+        Get-ServicePaths $script:Target 'alex@contoso.com#archive' | Should -Contain 'Archive of Alex/Old mail'
+    }
+    It 'plans a copy without reading or writing, and names both servers and both accounts' {
+        $args2 = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; TargetServer = 'mail2.contoso.com'; TargetMailboxId = $script:Alex; TargetRoot = 'From the old server'; WhatIf = $true } + (New-Paths 'copy-plan')
+        $text = Invoke-Entry $args2
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'reads the Exchange Server mail\.contoso\.com as the account running the tool, by Impersonation; writes into the Exchange Server mail2\.contoso\.com'
+        $text | Should -Match 'read:  the Primary mailbox alex@contoso\.com'
+        $script:Target.ItemsOf('alex@contoso.com').Count | Should -Be 0
+        @($script:Target.Requests | Where-Object { $_.Operation -in 'UploadItems', 'CreateFolder' }).Count | Should -Be 0
+    }
+    It 'refuses the same mailbox of the same server, allows the same address on another server' {
+        $same = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; TargetServer = 'MAIL.contoso.com'; TargetMailboxId = 'ALEX@contoso.com' } + (New-Paths 'copy-same')
+        { Invoke-Entry $same } | Should -Throw '*same mailbox location*'
+        $script:Svc.Requests.Count | Should -Be 0
+    }
+    It 'imports a store read from an Exchange Server into another Exchange Server, Recoverable Items into the folder of the restored items' {
+        $p = New-Paths 'import-ews'
+        $null = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; IncludeRecoverableItems = $true } + $p)
+        $global:MbtEntryExit | Should -Be 0
+        $text = Invoke-Entry @{ Mode = 'Import'; StorePath = $p.StorePath; TempPath = $p.TempPath; TargetServer = 'mail2.contoso.com'; MailboxId = $script:Alex; TargetRoot = 'Imported' }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $script:Target.ItemsOf('alex@contoso.com').Count | Should -Be 10
+        $paths = Get-ServicePaths $script:Target 'alex@contoso.com'
+        $paths | Should -Contain 'Imported/Inbox/Projects'
+        @($paths | Where-Object { $_ -like 'Imported/Restored deleted items*' }).Count | Should -BeGreaterThan 0
+        @($paths | Where-Object { $_ -like '*Recoverable Items*' }).Count | Should -Be 0
+    }
+}
+
+Describe 'Exchange Server source: a copy into Exchange Online' {
+    BeforeAll {
+        function New-OnlineService {
+            $svc = [MailboxTransfer.Tests.FakeMailboxService]::new()
+            $null = $svc.AddMailbox($script:Dst)
+            $null = $svc.AddFolder($script:Dst, 'D-INBOX', 'Inbox')
+            return $svc
+        }
+        function Get-GraphPaths($svc, $mailbox) {
+            $folders = $svc.FoldersOf($mailbox)
+            $byId = @{}; foreach ($f in $folders) { $byId[$f.Id] = $f }
+            @($folders | ForEach-Object { $p = $_.Name; $c = $_; while ($byId.ContainsKey($c.ParentId)) { $c = $byId[$c.ParentId]; $p = "$($c.Name)/$p" }; $p } | Sort-Object)
+        }
+    }
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc }
+        $script:Online = New-OnlineService
+        $global:MbtOnline = $script:Online
+        $global:MbtEntryFactory = {
+            $o = [MailboxTransfer.GraphOptions]::new(); $o.DelayScale = 0; $o.UseJitter = $false
+            [MailboxTransfer.GraphClient]::new([MailboxTransfer.Tests.FixedToken]::Provider, $o, $global:MbtOnline)
+        }
+        Mock Connect-MbtGraph {
+            $session = Set-MbtSession -Graph (& $global:MbtEntryFactory)
+            $session.Token = [pscustomobject]@{
+                Account = 'adele.vance@contoso.com'; Name = 'Adele Vance'; TenantId = '1a2b3c01-5e7f-4a1b-9c2d-3e4f5a6b7c8d'; AppId = '1a2b3c02-5e7f-4a1b-9c2d-3e4f5a6b7c8d'
+                Audience = 'https://graph.microsoft.com'; Scopes = @('MailboxFolder.ReadWrite', 'MailboxItem.Read', 'MailboxItem.ImportExport'); ExpiresOn = [DateTimeOffset]::UtcNow.AddHours(1)
+            }
+            return $session
+        }
+    }
+    AfterAll { Remove-Variable -Name MbtOnline -Scope Global -ErrorAction SilentlyContinue }
+    It 'reads the Exchange Server with EWS and writes Exchange Online with Microsoft Graph, signed in as the target account only' {
+        $args2 = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; UserPrincipalName = $script:Me; PrimaryMailboxId = $script:Dst; TargetRoot = 'From Exchange Server' } + (New-Paths 'copy-online')
+        $text = Invoke-Entry $args2
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        # the same address in Exchange Online and on the Exchange Server are two mailboxes: no refusal
+        $text | Should -Not -Match 'same mailbox location'
+        $text | Should -Match 'signing in as adele\.vance@contoso\.com'
+        $text | Should -Match 'Exchange\s+Exchange Server https://mail\.contoso\.com'
+        Should -Invoke Connect-MbtGraph -Times 1 -Exactly
+        $script:Online.ItemsOf($script:Dst).Count | Should -Be 7
+        $paths = Get-GraphPaths $script:Online $script:Dst
+        $paths | Should -Contain 'From Exchange Server/Inbox/Projects'
+        $paths | Should -Contain 'From Exchange Server/Calendar'
+        # the server is read only, the cloud is written by Graph only
+        @($script:Svc.Requests | Where-Object { $_.Operation -in 'UploadItems', 'CreateFolder' }).Count | Should -Be 0
+        $again = Invoke-Entry $args2
+        $global:MbtEntryExit | Should -Be 0 -Because $again
+        $script:Online.ItemsOf($script:Dst).Count | Should -Be 7
+    }
+    It 'a delegated sign-in still writes into its own mailbox only' {
+        $args2 = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; UserPrincipalName = $script:Me; TargetMailboxId = 'someone.else@contoso.com' } + (New-Paths 'copy-other')
+        { Invoke-Entry $args2 } | Should -Throw '*writes into the mailbox of the signed-in account only*'
+    }
+    It 'imports a store read from an Exchange Server into Exchange Online, the folders by their names' {
+        $p = New-Paths 'import-online'
+        $null = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + $p)
+        $global:MbtEntryExit | Should -Be 0
+        $text = Invoke-Entry @{ Mode = 'Import'; StorePath = $p.StorePath; TempPath = $p.TempPath; UserPrincipalName = $script:Me; PrimaryMailboxId = $script:Dst; TargetRoot = 'Restored' }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $script:Online.ItemsOf($script:Dst).Count | Should -Be 7
+        Get-GraphPaths $script:Online $script:Dst | Should -Contain 'Restored/Inbox/Projects'
+    }
+}
+
+Describe 'Exchange Server source: the batches' {
+    BeforeEach {
+        $script:Svc = New-ExchangeService
+        Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc }
+        Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
+    }
+    It 'checks the CSV file of an export batch of Exchange Server mailboxes, whatever the Location, and signs in to nothing' {
+        $csv = Join-Path $script:Tmp 'mailboxes.csv'
+        Set-Content -LiteralPath $csv -Value "UserPrincipalName,Location`nalex@contoso.com,Both`nadele.vance@contoso.com,Archive" -Encoding utf8
+        $text = Invoke-Entry @{ Mode = 'Export'; MailboxCsv = $csv; SourceServer = 'mail.contoso.com'; StorePath = (Join-Path $script:Tmp 'batch-stores'); BatchName = 'ExchangeWave1'; WhatIf = $true }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'the file is valid'
+        $text | Should -Match 'alex@contoso\.com'
+        $script:Svc.Requests.Count | Should -Be 0
+        Should -Invoke Connect-MbtGraph -Times 0 -Exactly
+    }
+    It 'checks the CSV file of a batch of copies from an Exchange Server into Exchange Online: the same address is two mailboxes, the target is the signed-in account' {
+        $csv = Join-Path $script:Tmp 'copies.csv'
+        Set-Content -LiteralPath $csv -Value "SourceAddress,SourceLocation,TargetAddress`nalex@contoso.com,All,adele.vance@contoso.com" -Encoding utf8
+        $text = Invoke-Entry @{ Mode = 'Copy'; MailboxCsv = $csv; SourceServer = 'mail.contoso.com'; UserPrincipalName = $script:Me; TargetRoot = 'Copied'; StorePath = (Join-Path $script:Tmp 'batch-copy-stores'); BatchName = 'ExchangeCopy1'; WhatIf = $true }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'the file is valid'
+        $text | Should -Match 'alex@contoso\.com \(All\)'
+        $other = Join-Path $script:Tmp 'copies2.csv'
+        Set-Content -LiteralPath $other -Value "SourceAddress,TargetAddress`nalex@contoso.com,someone.else@contoso.com" -Encoding utf8
+        $refused = Invoke-Entry @{ Mode = 'Copy'; MailboxCsv = $other; SourceServer = 'mail.contoso.com'; UserPrincipalName = $script:Me; StorePath = (Join-Path $script:Tmp 'batch-copy-stores2'); BatchName = 'ExchangeCopy2'; WhatIf = $true }
+        $global:MbtEntryExit | Should -Be 1
+        $refused | Should -Match 'someone\.else@contoso\.com is not the signed-in account'
+        $script:Svc.Requests.Count | Should -Be 0
+    }
+    It 'a batch of copies between two Exchange Servers needs no sign-in at all' {
+        $csv = Join-Path $script:Tmp 'copies3.csv'
+        Set-Content -LiteralPath $csv -Value "SourceAddress,TargetAddress`nalex@contoso.com,alex@contoso.com" -Encoding utf8
+        $text = Invoke-Entry @{ Mode = 'Copy'; MailboxCsv = $csv; SourceServer = 'mail.contoso.com'; TargetServer = 'mail2.contoso.com'; StorePath = (Join-Path $script:Tmp 'batch-copy-stores3'); BatchName = 'ExchangeCopy3'; WhatIf = $true }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        Should -Invoke Connect-MbtGraph -Times 0 -Exactly
+    }
+    It 'each line of a batch is an ordinary job that names the server and its access, never a password' {
+        $option = @{ AppOnly = $false; SignInUser = ''; OnPremisesSource = $true; OnPremises = $false; Pass = @{ SourceServer = 'https://mail.contoso.com/EWS/Exchange.asmx'; SourceAccess = 'FullAccess' } }
+        $job = [pscustomobject]@{ Folder = (Join-Path $script:Tmp 'job'); EventsPath = (Join-Path $script:Tmp 'job\events.jsonl'); StopPath = (Join-Path $script:Tmp 'job\stop.request'); Id = 'export-ab12' }
+        $row = [pscustomobject]@{ upn = 'alex@contoso.com'; location = 'Both'; selection = ''; store = (Join-Path $script:Tmp 'store-row'); output = '' }
+        $a = @(Get-MbtBatchChildArgument -Row $row -Option $option -Job $job -BatchId 'wave1')
+        $a[($a.IndexOf('-UserPrincipalName') + 1)] | Should -Be 'alex@contoso.com'
+        $a[($a.IndexOf('-Mailbox') + 1)] | Should -Be 'All'
+        $a[($a.IndexOf('-SourceServer') + 1)] | Should -Be 'https://mail.contoso.com/EWS/Exchange.asmx'
+        $a[($a.IndexOf('-SourceAccess') + 1)] | Should -Be 'FullAccess'
+        $a | Should -Not -Contain '-SourceCredential'
+        $a | Should -Not -Contain '-MailboxId'
+        $copy = @{ upn = 'adele.vance@contoso.com'; sourceUpn = 'alex@contoso.com'; location = 'Primary'; sourceLocation = 'All'; layout = 'Mirror'; targetRoot = 'Copied'; selection = ''; store = (Join-Path $script:Tmp 'store-copy') }
+        $option2 = @{ AppOnly = $false; SignInUser = 'adele.vance@contoso.com'; OnPremisesSource = $true; OnPremises = $false; Pass = @{ SourceServer = 'https://mail.contoso.com/EWS/Exchange.asmx' } }
+        $c = @(Get-MbtBatchChildArgument -Row $copy -Option $option2 -Job $job -BatchId 'wave2' -Mode Copy)
+        $c[($c.IndexOf('-MailboxId') + 1)] | Should -Be 'alex@contoso.com'
+        $c[($c.IndexOf('-UserPrincipalName') + 1)] | Should -Be 'adele.vance@contoso.com'
+        $c[($c.IndexOf('-SourceServer') + 1)] | Should -Be 'https://mail.contoso.com/EWS/Exchange.asmx'
+        $c | Should -Not -Contain '-TargetMailboxId'
+    }
+}

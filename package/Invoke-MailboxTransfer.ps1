@@ -1044,8 +1044,9 @@ else {
     }
     if ($batchMode -and $SourceCredential) { throw 'A batch starts a process for each mailbox and cannot hand a password to them. Run the batch under the account that signs in to Exchange (a scheduled task or runas with that account), without -SourceCredential.' }
     if ($Mailbox -eq 'AuxArchive') { throw '-Mailbox AuxArchive is an auxiliary archive of Exchange Online (an auto-expanding archive). A mailbox of an Exchange Server has a Primary and an Archive: -Mailbox Primary, Archive or All (the Primary and the Archive).' }
+    # the ids of Exchange Online name the mailboxes of the Microsoft 365 account: only the target of a copy into Exchange Online has one
     foreach ($cloudOnly in 'PrimaryMailboxId', 'ArchiveMailboxId', 'LocationsFile') {
-        if ($PSBoundParameters.ContainsKey($cloudOnly)) { throw "-$cloudOnly is an Exchange Online id or file: a mailbox of an Exchange Server is named by its SMTP address (-MailboxId alex@contoso.com, and -Mailbox Archive for its archive)." }
+        if ($PSBoundParameters.ContainsKey($cloudOnly) -and -not ($Mode -eq 'Copy' -and -not $onPremTarget)) { throw "-$cloudOnly is an Exchange Online id or file: a mailbox of an Exchange Server is named by its SMTP address (-MailboxId alex@contoso.com, and -Mailbox Archive for its archive)." }
     }
     # the only Microsoft 365 sign-in is the one of a copy that writes into Exchange Online
     if (-not ($Mode -eq 'Copy' -and -not $onPremTarget)) {
@@ -1077,6 +1078,14 @@ else {
 }
 # what the store records as its source, and what the reports say
 $storeSourceText = if ($onPremSource) { "$onPremSourceAddress (Exchange Server $onPremSourceHost)".Trim() } else { $null }
+# a selection made on an Exchange Server mailbox is read with -SourceServer, one made on an Exchange Online mailbox without it (a copy checks its selection with the rest of its options)
+if ($Mode -eq 'Export' -and $SelectionFile -and -not $batchMode -and (Test-Path -LiteralPath $SelectionFile -PathType Leaf)) {
+    Initialize-MbtEngine
+    foreach ($selected in @(Read-MbtBrowseSelectionSet -Path $SelectionFile)) {
+        if ($onPremSource -and -not (Test-MbtExchangeMailboxId $selected.MailboxId)) { throw "The selection $SelectionFile names a mailbox of Exchange Online ($($selected.MailboxId)): with -SourceServer an export reads an Exchange Server mailbox (select it with -Mode Browse -SourceServer ...)." }
+        if (-not $onPremSource -and (Test-MbtExchangeMailboxId $selected.MailboxId)) { throw "The selection $SelectionFile names a mailbox of an Exchange Server ($($selected.MailboxId)): give -SourceServer (and -SourceAccess, -SourceCredential) to read it." }
+    }
+}
 
 $pstMaxBytes = if ($PSBoundParameters.ContainsKey('PstMaxSizeMiB')) { $PstMaxSizeMiB * 1MB } else { [long]($PstMaxSizeGB * 1024) * 1MB }
 if ($batchMode) {
