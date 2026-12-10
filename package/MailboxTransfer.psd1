@@ -19,7 +19,7 @@
         'Write-MbtStep', 'Write-MbtItem', 'Write-MbtDetail', 'Write-MbtBanner', 'Write-MbtSummary', 'Write-MbtLog', 'Start-MbtLog', 'Stop-MbtLog', 'Get-MbtLogPath', 'Format-MbtBytes', 'Format-MbtNumber', 'Format-MbtDuration', 'Format-MbtRate'
         'Import-MbtConfiguration', 'Initialize-MbtEngine', 'Initialize-MbtAuthEngine', 'Find-MbtMsal', 'Get-MbtWindowsSignIn', 'Get-MbtWorkFolderStatus'
         'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath'
-        'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'Set-MbtExchangeServerHandler', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtReadSession'
+        'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtReadSession'
         'Test-MbtMailboxId', 'ConvertTo-MbtMailboxId', 'Get-MbtPrimaryMailboxId', 'Test-MbtMailboxAddress', 'Resolve-MbtMailboxAddress', 'Get-MbtAccessHint', 'Get-MbtMailboxLocation', 'Read-MbtMailboxLocationFile', 'Get-MbtGraphException', 'Get-MbtMailboxTree', 'Resolve-MbtFolder', 'Get-MbtFolderItems', 'New-MbtFolderPath'
         'Export-MbtItems', 'Open-MbtExportStore', 'Save-MbtFolderTree', 'Save-MbtItemList', 'Export-MbtItemsToStore', 'Get-MbtStoreItems', 'Import-MbtStoreItem'
         'Read-MbtFxStream', 'Show-MbtFxReport', 'Import-MbtItem'

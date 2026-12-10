@@ -147,8 +147,8 @@ Assert-MbtPackageIntegrity
 $script:Session = $null
 # the Exchange Servers (on-premises) reached through EWS (Connect-MbtExchangeServer): the one an import writes into (Target) and the one an export or a browse reads (Source)
 $script:ExchangeServers = @{}
-# test hook: a script block that gives the HTTP handler of an EWS client from its URL (no network); $null in production
-$script:EwsHandlerFactory = $null
+# Test hook: a script block in the data 'MailboxTransfer.EwsHandlerFactory' of the process gives the HTTP handler of an EWS client from its URL and role (a fake service, no network).
+# The data of the process survives the reload of the module that the entry script makes; nothing sets it in production.
 # Engine sources compiled together (Engine.Store.cs needs the SQLite assemblies of lib\sqlite, loaded first).
 # Engine.Auth.cs is compiled apart (it needs MSAL.NET).
 $script:EngineFiles = @('Engine.Graph.cs', 'Engine.JsonStream.cs', 'Engine.Mailbox.cs', 'Engine.Ews.cs', 'Engine.FastTransfer.cs', 'Engine.FxModel.cs', 'Engine.FxStream.cs', 'Engine.PstNdb.cs', 'Engine.PstLtp.cs', 'Engine.PstFile.cs', 'Engine.PstWriter.cs', 'Engine.PstReader.cs', 'Engine.PstCompare.cs', 'Engine.FxDiff.cs', 'Engine.FxImport.cs', 'Engine.PstImportPlan.cs', 'Engine.PstImportJob.cs', 'Engine.PstChecker.cs', 'Engine.PstScan.cs', 'Engine.PstNameMap.cs', 'Engine.PstSalvagedBlob.cs', 'Engine.PstRepair.cs', 'Engine.Message.cs', 'Engine.Store.cs', 'Engine.Transfer.cs', 'Engine.Export.cs', 'Engine.Import.cs', 'Engine.Browse.cs', 'Engine.PstExport.cs', 'Engine.Mime.cs', 'Engine.EmlRtf.cs', 'Engine.EmlHtml.cs', 'Engine.EmlMapi.cs', 'Engine.Eml.cs', 'Engine.EmlImport.cs', 'Engine.FolderFilter.cs', 'Engine.PstPreview.cs', 'Engine.PstCopy.cs', 'Engine.Events.cs')
@@ -990,7 +990,8 @@ function Connect-MbtExchangeServer {
     $graphOptions = if ($Configuration) { New-MbtGraphOptions -Configuration $Configuration } else { $null }
     if ($graphOptions) { $graphOptions.BaseUrl = $o.Url }
     if ($script:ExchangeServers[$Role]) { try { $script:ExchangeServers[$Role].Ews.Dispose() } catch { Write-Verbose "previous EWS client: $_" } }
-    $handler = if ($script:EwsHandlerFactory) { & $script:EwsHandlerFactory $o.Url $Role } else { $null }
+    $factory = [AppDomain]::CurrentDomain.GetData('MailboxTransfer.EwsHandlerFactory')
+    $handler = if ($factory) { & $factory $o.Url $Role } else { $null }
     $ews = [MailboxTransfer.EwsClient]::new($o, $graphOptions, $handler)
     $script:ExchangeServers[$Role] = [pscustomobject]@{ Role = $Role; Url = $o.Url; Access = $Access; Account = $ews.AccountText; Ews = $ews; Graph = $ews.Transport; Api = [MailboxTransfer.MailboxApi]::new($ews); Configuration = $Configuration }
     if ($MailboxId) {
@@ -1062,13 +1063,6 @@ function Get-MbtReadSession {
         return $script:ExchangeServers['Source']
     }
     return (Get-MbtSession)
-}
-
-function Set-MbtExchangeServerHandler {
-    <# Test hook: the HTTP handler of the EWS clients, from their URL and role (a fake service instead of the network); no argument: the real one. #>
-    [CmdletBinding()]
-    param([scriptblock]$Factory)
-    $script:EwsHandlerFactory = $Factory
 }
 
 #endregion
@@ -3785,7 +3779,7 @@ function Get-MbtPstPreview {
 Export-ModuleMember -Function @(
     'Write-MbtStep', 'Write-MbtItem', 'Write-MbtDetail', 'Write-MbtBanner', 'Write-MbtSummary', 'Write-MbtLog', 'Start-MbtLog', 'Stop-MbtLog', 'Get-MbtLogPath', 'Format-MbtBytes', 'Format-MbtNumber', 'Format-MbtDuration', 'Format-MbtRate',
     'Import-MbtConfiguration', 'Initialize-MbtEngine', 'Initialize-MbtAuthEngine', 'Find-MbtMsal', 'Get-MbtWindowsSignIn', 'Get-MbtWorkFolderStatus',
-    'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'Set-MbtExchangeServerHandler', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtReadSession', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath',
+    'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtReadSession', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath',
     'Test-MbtMailboxId', 'ConvertTo-MbtMailboxId', 'Get-MbtPrimaryMailboxId', 'Test-MbtMailboxAddress', 'Resolve-MbtMailboxAddress', 'Get-MbtAccessHint', 'Get-MbtMailboxLocation', 'Read-MbtMailboxLocationFile', 'Get-MbtGraphException', 'Get-MbtMailboxTree', 'Resolve-MbtFolder', 'Get-MbtFolderItems', 'New-MbtFolderPath',
     'Export-MbtItems', 'Open-MbtExportStore', 'Save-MbtFolderTree', 'Save-MbtItemList', 'Export-MbtItemsToStore', 'Get-MbtStoreItems', 'Import-MbtStoreItem',
     'Read-MbtFxStream', 'Show-MbtFxReport', 'Import-MbtItem'
