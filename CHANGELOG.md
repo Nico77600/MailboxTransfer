@@ -2,6 +2,14 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
+## 1.6.0 — 2026-12-11
+
+### Added
+- **Export, browse and copy from an Exchange Server (on-premises)**: read a mailbox of Exchange 2016, 2019 or Subscription Edition, its Primary, its Archive or both, into a store, PST files or `.eml` files, or copy it into Exchange Online or into another Exchange Server, through Exchange Web Services (`-SourceServer`, `-SourceAccess Impersonation|FullAccess`, `-SourceCredential`); no Microsoft 365 sign-in unless a copy writes into Exchange Online.
+- **Console**: the **From** page of an export and of a copy asks **Where is the mailbox?** (Microsoft 365, or an Exchange Server with its own account and a **Connect** button); the **To** page of a copy asks the same for the mailbox that receives.
+- **Batches and resume**: a list of mailboxes can be read from an Exchange Server, and a job or a store continues from the server it was started on.
+- **Guides**: the User guide, the Reference guide and the Setup guide (chapter 12, now *reading and writing*) cover an Exchange Server as the source.
+
 ## 1.5.2 — 2026-12-10
 
 ### Fixed

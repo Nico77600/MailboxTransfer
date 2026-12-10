@@ -1,6 +1,6 @@
 # Mailbox Transfer
 
-Exports Exchange Online mailboxes (primary mailbox and archive) to a verified local store or to PST files, imports PST files, stores and `.eml` files into a mailbox of Exchange Online or of an Exchange Server (on-premises), copies a mailbox into another, and checks and repairs PST files. A guided Windows console and a PowerShell 7 command line. Author: Nicolas Fabert. Version 1.5.2.
+Exports mailboxes of Exchange Online and of an Exchange Server (on-premises: 2016, 2019 or Subscription Edition), primary mailbox and archive, to a verified local store, to PST files or to `.eml` files, imports PST files, stores and `.eml` files into a mailbox of Exchange Online or of an Exchange Server, copies a mailbox into another (Exchange Server to Microsoft 365 included, the migration case) and checks and repairs PST files. A guided Windows console and a PowerShell 7 command line. Author: Nicolas Fabert. Version 1.6.0.
 
 This folder contains everything needed to run the tool: the command line (`Invoke-MailboxTransfer.ps1`), the console (`Start-MailboxTransferConsole.ps1` and `.cmd`, `module\`), the C# engine (`src\`), SQLite (`lib\sqlite\`), the configuration, the app registration script (`setup\`) and the three guides (setup guide, user guide and reference guide, HTML with their pictures). Tests and build tools stay outside it, in the repository.
 
@@ -18,7 +18,8 @@ This folder contains everything needed to run the tool: the command line (`Invok
 - Windows 10 or 11 (x64 or arm64).
 - PowerShell 7.6 or later (`pwsh.exe`), for the console and for the command line. Windows PowerShell 5.1 and older PowerShell 7 releases are refused. PowerShell 7 is not part of this folder: `winget install Microsoft.PowerShell`.
 - The module `Microsoft.Graph.Authentication` (the tool borrows its MSAL library to sign you in): `Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`.
-- For a mailbox: one app registration for your company with the minimum permission of each task, listed in the [user guide, chapter 2](docs/MailboxTransfer-UserGuide.html). Checking and repairing a PST, and opening an export, need no right.
+- For a mailbox of Exchange Online: one app registration for your company with the minimum permission of each task, listed in the [user guide, chapter 2](docs/MailboxTransfer-UserGuide.html). Checking and repairing a PST, and opening an export, need no right.
+- For a mailbox of an Exchange Server (on-premises), to read or to write: a Windows account with the `ApplicationImpersonation` role (or FullAccess on the mailbox). No app registration and no Microsoft 365 sign-in for that side; the Exchange administrator does it once (setup guide, chapter 12).
 - Free disk: about twice the size of the data.
 - Not needed: Outlook, Exchange Online PowerShell, any third-party PST tool.
 
@@ -30,6 +31,7 @@ Get-ChildItem . -Recurse -File -Force | Unblock-File
 .\Start-MailboxTransferConsole.cmd                  # the console (or: .\Start-MailboxTransferConsole.ps1)
 .\Start-MailboxTransferConsole.ps1 -Demo            # made-up data: no network, no mailbox
 .\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\pst\mail.pst     # the command line: read only
+.\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -MailboxId alex@contoso.com -StorePath D:\store   # a mailbox of an Exchange Server
 ```
 
 Your own tenant id and application id go in the `Tenant` section of `config\MailboxTransfer.config.local.psd1` (you create it; it is read after the shipped file; the console shows them on its first page, Setup). Keep exports, PST files and logs outside this folder, or in its `out\` and `logs\` folders.
