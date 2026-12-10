@@ -145,8 +145,10 @@ function Assert-MbtPackageIntegrity {
 }
 Assert-MbtPackageIntegrity
 $script:Session = $null
-# the Exchange Server (on-premises) of an import through EWS (Connect-MbtExchangeServer)
-$script:ExchangeServer = $null
+# the Exchange Servers (on-premises) reached through EWS (Connect-MbtExchangeServer): the one an import writes into (Target) and the one an export or a browse reads (Source)
+$script:ExchangeServers = @{}
+# test hook: a script block that gives the HTTP handler of an EWS client from its URL (no network); $null in production
+$script:EwsHandlerFactory = $null
 # Engine sources compiled together (Engine.Store.cs needs the SQLite assemblies of lib\sqlite, loaded first).
 # Engine.Auth.cs is compiled apart (it needs MSAL.NET).
 $script:EngineFiles = @('Engine.Graph.cs', 'Engine.JsonStream.cs', 'Engine.Mailbox.cs', 'Engine.Ews.cs', 'Engine.FastTransfer.cs', 'Engine.FxModel.cs', 'Engine.FxStream.cs', 'Engine.PstNdb.cs', 'Engine.PstLtp.cs', 'Engine.PstFile.cs', 'Engine.PstWriter.cs', 'Engine.PstReader.cs', 'Engine.PstCompare.cs', 'Engine.FxDiff.cs', 'Engine.FxImport.cs', 'Engine.PstImportPlan.cs', 'Engine.PstImportJob.cs', 'Engine.PstChecker.cs', 'Engine.PstScan.cs', 'Engine.PstNameMap.cs', 'Engine.PstSalvagedBlob.cs', 'Engine.PstRepair.cs', 'Engine.Message.cs', 'Engine.Store.cs', 'Engine.Transfer.cs', 'Engine.Export.cs', 'Engine.Import.cs', 'Engine.Browse.cs', 'Engine.PstExport.cs', 'Engine.Mime.cs', 'Engine.EmlRtf.cs', 'Engine.EmlHtml.cs', 'Engine.EmlMapi.cs', 'Engine.Eml.cs', 'Engine.EmlImport.cs', 'Engine.FolderFilter.cs', 'Engine.PstPreview.cs', 'Engine.PstCopy.cs', 'Engine.Events.cs')
@@ -956,15 +958,16 @@ function Disconnect-MbtGraph {
 
 #region 5. Mailbox ---------------------------------------------------------------------------
 
-#region 4b. Exchange Server (on-premises): the target of an import through EWS ---------------------------
+#region 4b. Exchange Server (on-premises): the source of an export and the target of an import, through EWS ---------------------------
 
 function Connect-MbtExchangeServer {
     <#
     .SYNOPSIS
-        Opens the way to the mailboxes of an Exchange Server (2016, 2019, Subscription Edition) through Exchange Web Services, for an import into them.
+        Opens the way to the mailboxes of an Exchange Server (2016, 2019, Subscription Edition) through Exchange Web Services: -Role Target (the default) for an import into them,
+        -Role Source for an export, a browse or a copy that reads them. A session holds one server of each role (they may be the same server, with other accounts).
     .DESCRIPTION
         No Microsoft Graph, no application registration: a Windows account signs in to EWS (Kerberos, else NTLM). Without -Credential it is the account
-        running the tool (the account of a scheduled task, a gMSA). It reaches the target mailbox by impersonation (-Access Impersonation, the default: the
+        running the tool (the account of a scheduled task, a gMSA). It reaches the mailbox by impersonation (-Access Impersonation, the default: the
         ApplicationImpersonation role, limited by a management scope) or by FullAccess on the mailbox (-Access FullAccess). With -MailboxId the sign-in and the
         access to that mailbox are checked at once (one GetFolder), so that a wrong account or a missing right stops before any plan.
         The mailboxes are named EWS:<primary SMTP address> (EWS:<address>#archive for the In-Place archive): ConvertTo-MbtExchangeMailboxId.
@@ -975,18 +978,21 @@ function Connect-MbtExchangeServer {
         [pscredential]$Credential,
         [ValidateSet('Impersonation', 'FullAccess')][string]$Access = 'Impersonation',
         [string]$MailboxId,
-        $Configuration
+        $Configuration,
+        [ValidateSet('Source', 'Target')][string]$Role = 'Target'
     )
     Initialize-MbtEngine
     $o = [MailboxTransfer.EwsOptions]::new()
     $o.Url = [MailboxTransfer.EwsOptions]::NormalizeUrl($Server)
     if ($Credential) { $o.Credential = $Credential.GetNetworkCredential() }
     $o.Impersonate = $Access -eq 'Impersonation'
+    $o.AccessParameter = "-${Role}Access"; $o.CredentialParameter = "-${Role}Credential"
     $graphOptions = if ($Configuration) { New-MbtGraphOptions -Configuration $Configuration } else { $null }
     if ($graphOptions) { $graphOptions.BaseUrl = $o.Url }
-    if ($script:ExchangeServer) { try { $script:ExchangeServer.Ews.Dispose() } catch { Write-Verbose "previous EWS client: $_" } }
-    $ews = [MailboxTransfer.EwsClient]::new($o, $graphOptions, $null)
-    $script:ExchangeServer = [pscustomobject]@{ Url = $o.Url; Access = $Access; Account = $ews.AccountText; Ews = $ews; Graph = $ews.Transport; Api = [MailboxTransfer.MailboxApi]::new($ews) }
+    if ($script:ExchangeServers[$Role]) { try { $script:ExchangeServers[$Role].Ews.Dispose() } catch { Write-Verbose "previous EWS client: $_" } }
+    $handler = if ($script:EwsHandlerFactory) { & $script:EwsHandlerFactory $o.Url $Role } else { $null }
+    $ews = [MailboxTransfer.EwsClient]::new($o, $graphOptions, $handler)
+    $script:ExchangeServers[$Role] = [pscustomobject]@{ Role = $Role; Url = $o.Url; Access = $Access; Account = $ews.AccountText; Ews = $ews; Graph = $ews.Transport; Api = [MailboxTransfer.MailboxApi]::new($ews); Configuration = $Configuration }
     if ($MailboxId) {
         try { $null = $ews.Check($MailboxId) }
         catch {
@@ -994,20 +1000,23 @@ function Connect-MbtExchangeServer {
             throw "Exchange Server $($o.Url): $($e.Message)"
         }
     }
-    return $script:ExchangeServer
+    return $script:ExchangeServers[$Role]
 }
 
 function Disconnect-MbtExchangeServer {
-    <# Forgets the Exchange Server of this session. #>
+    <# Forgets the Exchange Server of this session: the one of -Role, or both. #>
     [CmdletBinding()]
-    param()
-    if ($script:ExchangeServer) { try { $script:ExchangeServer.Ews.Dispose() } catch { Write-Verbose "EWS client: $_" } }
-    $script:ExchangeServer = $null
+    param([ValidateSet('Source', 'Target')][string]$Role)
+    foreach ($r in @(if ($Role) { $Role } else { 'Source', 'Target' })) {
+        if ($script:ExchangeServers[$r]) { try { $script:ExchangeServers[$r].Ews.Dispose() } catch { Write-Verbose "EWS client: $_" } }
+        $script:ExchangeServers.Remove($r)
+    }
 }
 
 function Get-MbtExchangeServer {
-    <# The Exchange Server of this session (Connect-MbtExchangeServer), or $null. #>
-    return $script:ExchangeServer
+    <# The Exchange Server of this session for a role (Connect-MbtExchangeServer), or $null. #>
+    param([ValidateSet('Source', 'Target')][string]$Role = 'Target')
+    return $script:ExchangeServers[$Role]
 }
 
 function ConvertTo-MbtExchangeMailboxId {
@@ -1029,15 +1038,37 @@ function Test-MbtExchangeMailboxId {
 function Get-MbtMailboxApi {
     <#
     .SYNOPSIS
-        The API that reaches a mailbox: the Exchange Server of the session for an EWS:<address> id, Microsoft Graph (Connect-MbtGraph) for any other.
+        The API that reaches a mailbox: the Exchange Server of the session for an EWS:<address> id (the one of -Role: Target, the default, for a write; Source for a read),
+        Microsoft Graph (Connect-MbtGraph) for any other.
+    #>
+    [CmdletBinding()]
+    param([string]$MailboxId, [ValidateSet('Source', 'Target')][string]$Role = 'Target')
+    if (Test-MbtExchangeMailboxId $MailboxId) {
+        if (-not $script:ExchangeServers[$Role]) { throw "The mailbox $MailboxId is on an Exchange Server: connect to it first (Connect-MbtExchangeServer -Role $Role, or $(if ($Role -eq 'Source') { '-SourceServer' } else { '-TargetServer' }) of Invoke-MailboxTransfer.ps1)." }
+        return $script:ExchangeServers[$Role].Api
+    }
+    return (Get-MbtSession).Api
+}
+
+function Get-MbtReadSession {
+    <#
+    .SYNOPSIS
+        What reads a mailbox: the Exchange Server of the source for an EWS:<address> id (Api, Graph, Configuration), the Microsoft Graph session for any other id.
     #>
     [CmdletBinding()]
     param([string]$MailboxId)
     if (Test-MbtExchangeMailboxId $MailboxId) {
-        if (-not $script:ExchangeServer) { throw "The mailbox $MailboxId is on an Exchange Server: connect to it first (Connect-MbtExchangeServer, or -TargetServer of Invoke-MailboxTransfer.ps1)." }
-        return $script:ExchangeServer.Api
+        if (-not $script:ExchangeServers['Source']) { throw "The mailbox $MailboxId is on an Exchange Server: connect to it first (Connect-MbtExchangeServer -Role Source, or -SourceServer of Invoke-MailboxTransfer.ps1)." }
+        return $script:ExchangeServers['Source']
     }
-    return (Get-MbtSession).Api
+    return (Get-MbtSession)
+}
+
+function Set-MbtExchangeServerHandler {
+    <# Test hook: the HTTP handler of the EWS clients, from their URL and role (a fake service instead of the network); no argument: the real one. #>
+    [CmdletBinding()]
+    param([scriptblock]$Factory)
+    $script:EwsHandlerFactory = $Factory
 }
 
 #endregion
@@ -1486,7 +1517,7 @@ function Get-MbtMailboxTree {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$MailboxId, [switch]$Sizes, [int]$PageSize = -1)
-    $s = Get-MbtSession
+    $s = Get-MbtReadSession $MailboxId
     if ($PageSize -lt 0) { $PageSize = [int]$s.Configuration.Graph.ItemPageSize }
     $tree = @($s.Api.GetFolderTree($MailboxId))
     if ($Sizes) {
@@ -1533,7 +1564,7 @@ function Get-MbtFolderItems {
     <# Items of a folder (id, type, size, dates, change key). The listing carries no subject. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$MailboxId, [Parameter(Mandatory)][string]$FolderId, [int]$PageSize = -1, [int]$First = 0)
-    $s = Get-MbtSession
+    $s = Get-MbtReadSession $MailboxId
     if ($PageSize -lt 0) { $PageSize = [int]$s.Configuration.Graph.ItemPageSize }
     $items = [System.Collections.Generic.List[object]]::new()
     foreach ($item in $s.Api.EnumerateItems($MailboxId, $FolderId, $PageSize)) {
@@ -1610,10 +1641,11 @@ function Get-MbtBrowseLocation {
 }
 
 function Get-MbtBrowser {
-    <# The browser object of the session (C#: MailboxTransfer.MailboxBrowser). -RecoverableItems adds Recoverable Items to the tree (-RecoverableItemsFolders: only these folders of it, else all six); -NoNonMailFolders leaves out Calendar, Contacts... #>
+    <# The browser object of the session (C#: MailboxTransfer.MailboxBrowser). -Location: the mailbox to read (an Exchange Server mailbox is read through the Exchange Server of the source, any other through Microsoft Graph).
+       -RecoverableItems adds Recoverable Items to the tree (-RecoverableItemsFolders: only these folders of it, else all six); -NoNonMailFolders leaves out Calendar, Contacts... #>
     [CmdletBinding()]
-    param([switch]$RecoverableItems, [string[]]$RecoverableItemsFolders, [switch]$NoNonMailFolders)
-    $s = Get-MbtSession
+    param($Location, [switch]$RecoverableItems, [string[]]$RecoverableItemsFolders, [switch]$NoNonMailFolders)
+    $s = Get-MbtReadSession $(if ($Location) { $Location.MailboxId })
     Initialize-MbtEngine
     $b = [MailboxTransfer.MailboxBrowser]::new($s.Api)
     $b.IncludeRecoverableItems = [bool]$RecoverableItems
@@ -1641,7 +1673,7 @@ function Get-MbtBrowseFolder {
         [switch]$AsTree,
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
-    $b = Get-MbtBrowser -RecoverableItems:$RecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -NoNonMailFolders:$NoNonMailFolders
+    $b = Get-MbtBrowser -Location $Location -RecoverableItems:$RecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -NoNonMailFolders:$NoNonMailFolders
     if ($Lazy) { return $b.ListFolders($Location, $Parent, $CancellationToken) }
     $tree = $b.GetFolderTree($Location, $CancellationToken, $null)
     if ($AsTree) { return $tree }
@@ -1663,7 +1695,7 @@ function Find-MbtBrowseFolder {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Location, [Parameter(Mandatory)][string]$Path, [switch]$RecoverableItems, [string[]]$RecoverableItemsFolders, [switch]$NoNonMailFolders, [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None)
-    $b = Get-MbtBrowser -RecoverableItems:$RecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -NoNonMailFolders:$NoNonMailFolders
+    $b = Get-MbtBrowser -Location $Location -RecoverableItems:$RecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -NoNonMailFolders:$NoNonMailFolders
     $current = $null
     $found = $true
     foreach ($segment in @($Path.Trim('/') -split '/' | Where-Object { $_ })) {
@@ -1698,7 +1730,7 @@ function Get-MbtBrowseItem {
         [switch]$Page,
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
-    $b = Get-MbtBrowser
+    $b = Get-MbtBrowser -Location $Location
     if ($Folder -is [string]) { $Folder = Find-MbtBrowseFolder -Location $Location -Path $Folder -CancellationToken $CancellationToken }
     $q = [MailboxTransfer.BrowseItemsQuery]::new()
     $q.PageSize = if ($Top -gt 0 -and $Top -lt $PageSize) { $Top } else { $PageSize }
@@ -1725,7 +1757,7 @@ function Get-MbtBrowsePreview {
     <#
     .SYNOPSIS
         Header fields, an excerpt of the text body, the attachments (with the attached items read one level down) of one item. -Item is a row of
-        Get-MbtBrowseItem; -ItemId alone reads a message of the Mail API by id (Primary / Archive only).
+        Get-MbtBrowseItem; -ItemId alone reads a message of the Mail API (an Exchange Server: Exchange Web Services) by id (Primary / Archive only).
     #>
     [CmdletBinding()]
     param(
@@ -1738,9 +1770,9 @@ function Get-MbtBrowsePreview {
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
     process {
-        $b = Get-MbtBrowser
+        $b = Get-MbtBrowser -Location $Location
         if ($PSCmdlet.ParameterSetName -eq 'Id') {
-            $Item = [MailboxTransfer.BrowseItem]@{ Id = $ItemId; Source = [MailboxTransfer.MailboxBrowser]::MailApi }
+            $Item = [MailboxTransfer.BrowseItem]@{ Id = $ItemId; Source = $(if (Test-MbtExchangeMailboxId $Location.MailboxId) { [MailboxTransfer.MailboxBrowser]::EwsApi } else { [MailboxTransfer.MailboxBrowser]::MailApi }) }
         }
         $o = [MailboxTransfer.BrowsePreviewOptions]::new()
         $o.BodyChars = $BodyChars; $o.Attachments = -not $NoAttachments; $o.NestedDepth = $NestedDepth
@@ -1850,7 +1882,7 @@ function Resolve-MbtBrowsePlan {
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
     Initialize-MbtEngine
-    $b = Get-MbtBrowser -RecoverableItemsFolders ([MailboxTransfer.RecoverableItems]::Chosen([string[]]@($RecoverableItemsFolders | Where-Object { $_ })))
+    $b = Get-MbtBrowser -Location $Selection -RecoverableItemsFolders ([MailboxTransfer.RecoverableItems]::Chosen([string[]]@($RecoverableItemsFolders | Where-Object { $_ })))
     $others = [System.Collections.Generic.List[MailboxTransfer.BrowseLocation]]::new()
     foreach ($l in @($AlsoSearch | Where-Object { $_ })) { $others.Add($l) }
     $progress = if ($script:PhaseProgress) { $script:PhaseProgress.Browse() }
@@ -1894,7 +1926,7 @@ function Show-MbtBrowseTree {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Tree, [int]$MaxDepth = 99)
     foreach ($n in $Tree.Notes) { Write-MbtItem WARN $n }
-    Write-MbtItem INFO ("{0} folder(s), source: {1}" -f $Tree.Folders.Count, $(if ($Tree.FromMailApi) { 'Microsoft Graph Mail API (counts and sizes of each folder)' } else { 'mailbox import and export API (item counts; the size of a folder is not given, the sizes of the items are in the listing of a folder)' }))
+    Write-MbtItem INFO ("{0} folder(s), source: {1}" -f $Tree.Folders.Count, $(if ($Tree.FromEws) { 'Exchange Web Services (counts and sizes of each folder)' } elseif ($Tree.FromMailApi) { 'Microsoft Graph Mail API (counts and sizes of each folder)' } else { 'mailbox import and export API (item counts; the size of a folder is not given, the sizes of the items are in the listing of a folder)' }))
     foreach ($f in $Tree.Folders) {
         if ($f.Depth -gt $MaxDepth) { continue }
         $name = (' ' * (2 * $f.Depth)) + $f.DisplayName
@@ -1925,7 +1957,7 @@ function Show-MbtBrowseItems {
     begin { $n = 0 }
     process {
         $n++
-        if ($Item.Source -eq 'MailApi') {
+        if ($Item.Source -in 'MailApi', 'Ews') {
             $flags = (@($(if ($Item.HasAttachments) { 'A' }), $(if ($Item.Importance -eq 'high') { '!' } elseif ($Item.Importance -eq 'low') { 'v' }), $(if ($Item.IsRead -eq $false) { 'U' }), $(if ($Item.FlagStatus -and $Item.FlagStatus -ne 'notFlagged') { 'F' }), $(if ($Item.Sensitivity -and $Item.Sensitivity -ne 'normal') { 'S' })) | Where-Object { $_ }) -join ''
             $from = if ($Item.FromName) { $Item.FromName } else { $Item.FromAddress }
             $recipients = if ($Item.ToCount -ge 0) { "to {0}/cc {1}" -f $Item.ToCount, $Item.CcCount } else { '' }
@@ -1946,7 +1978,7 @@ function Show-MbtBrowsePreview {
         $pad = ' ' * $Indent
         $h = $Preview.Header
         foreach ($n in $Preview.Notes) { Write-MbtItem WARN $n }
-        if ($h.Source -eq 'MailApi') {
+        if ($h.Source -in 'MailApi', 'Ews') {
             Write-Host "${pad}Subject    : $($h.Subject)"
             Write-Host "${pad}From       : $($h.FromName) <$($h.FromAddress)>"
             if ($Preview.To.Count) { Write-Host "${pad}To         : $($Preview.To -join '; ')" }
@@ -2007,7 +2039,7 @@ function Export-MbtItems {
         [string]$FolderPath,
         [object[]]$ItemInfo = @()
     )
-    $s = Get-MbtSession
+    $s = Get-MbtReadSession $MailboxId
     $null = New-Item -ItemType Directory -Force -Path $OutputPath
     $listed = @{}
     foreach ($i in $ItemInfo) { $listed[$i.Id] = $i }
@@ -2147,7 +2179,7 @@ function Export-MbtItemsToStore {
         [string]$FolderId,
         [object[]]$ItemInfo = @()
     )
-    $s = Get-MbtSession
+    $s = Get-MbtReadSession $MailboxId
     $tmp = Join-Path $TempPath 'export-tmp'
     $null = New-Item -ItemType Directory -Force -Path $tmp
     $listed = @{}
@@ -2644,7 +2676,7 @@ function Export-MbtMailbox {
         [Parameter(Mandatory)][string]$TempPath,
         [int]$IntervalSeconds = 5
     )
-    $s = Get-MbtSession
+    $s = Get-MbtReadSession $MailboxId
     $o = [MailboxTransfer.ExportOptions]::new()
     if (-not $Kind) { $Kind = if ($Archive) { 'Archive' } else { 'Primary' } }
     $o.MailboxId = $MailboxId; $o.Kind = $Kind; $o.Upn = $UserPrincipalName
@@ -2655,8 +2687,11 @@ function Export-MbtMailbox {
     if ($RecoverableItemsFolders) { $o.RecoverableItemsFolders = [string[]]$RecoverableItemsFolders }
     if ($Period) {
         $o.Period = $Period
-        $availability = Get-MbtReceivedDateAvailability -Session $s
-        if (-not $availability.Available) { $o.ReceivedDateUnavailable = $availability.Reason }
+        # an Exchange Server gives the received date in its listing: no Mail API, nothing to ask of a token
+        if (-not $s.Api.IsExchangeServer) {
+            $availability = Get-MbtReceivedDateAvailability -Session $s
+            if (-not $availability.Available) { $o.ReceivedDateUnavailable = $availability.Reason }
+        }
     }
     $job = [MailboxTransfer.ExportJob]::Start($s.Api, $Store, $o)
     $null = Wait-MbtTransferJob -Job $job -IntervalSeconds $IntervalSeconds
@@ -3465,7 +3500,7 @@ function Show-MbtLiveExportPlan {
         else { $folders = @($folders | Where-Object { $_.Path -ieq $root.Path -or $_.Path.StartsWith($root.Path + '/', [StringComparison]::OrdinalIgnoreCase) }) }
     }
     $totals = [MailboxTransfer.BrowseTotals]::Of([MailboxTransfer.BrowseFolder[]]$folders)
-    $source = if ($Tree.FromMailApi) { 'Mail API' } else { 'import-export API' }
+    $source = if ($Tree.FromEws) { 'Exchange Web Services' } elseif ($Tree.FromMailApi) { 'Mail API' } else { 'import-export API' }
     Write-MbtItem INFO ("{0} {1}: {2} ({3})" -f $Kind, $Tree.Location.MailboxId, (Format-MbtBrowseTotals $totals), $source)
     $shown = 0
     $withItems = @($folders | Where-Object { $_.TotalItemCount -gt 0 })
@@ -3726,7 +3761,7 @@ function Get-MbtPstPreview {
 Export-ModuleMember -Function @(
     'Write-MbtStep', 'Write-MbtItem', 'Write-MbtDetail', 'Write-MbtBanner', 'Write-MbtSummary', 'Write-MbtLog', 'Start-MbtLog', 'Stop-MbtLog', 'Get-MbtLogPath', 'Format-MbtBytes', 'Format-MbtNumber', 'Format-MbtDuration', 'Format-MbtRate',
     'Import-MbtConfiguration', 'Initialize-MbtEngine', 'Initialize-MbtAuthEngine', 'Find-MbtMsal', 'Get-MbtWindowsSignIn', 'Get-MbtWorkFolderStatus',
-    'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath',
+    'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'Set-MbtExchangeServerHandler', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtReadSession', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath',
     'Test-MbtMailboxId', 'ConvertTo-MbtMailboxId', 'Get-MbtPrimaryMailboxId', 'Test-MbtMailboxAddress', 'Resolve-MbtMailboxAddress', 'Get-MbtAccessHint', 'Get-MbtMailboxLocation', 'Read-MbtMailboxLocationFile', 'Get-MbtGraphException', 'Get-MbtMailboxTree', 'Resolve-MbtFolder', 'Get-MbtFolderItems', 'New-MbtFolderPath',
     'Export-MbtItems', 'Open-MbtExportStore', 'Save-MbtFolderTree', 'Save-MbtItemList', 'Export-MbtItemsToStore', 'Get-MbtStoreItems', 'Import-MbtStoreItem',
     'Read-MbtFxStream', 'Show-MbtFxReport', 'Import-MbtItem'

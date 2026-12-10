@@ -43,7 +43,7 @@ function Export-MbtEml {
     $reader = $null
     try {
         $source = switch ($PSCmdlet.ParameterSetName) {
-            'Live' { [MailboxTransfer.LiveEmlSource]::new((Get-MbtBrowser -NoNonMailFolders), $Location) }
+            'Live' { [MailboxTransfer.LiveEmlSource]::new((Get-MbtBrowser -Location $Location -NoNonMailFolders), $Location) }
             'Store' { [MailboxTransfer.StoreEmlSource]::new($Store, $(if ($MailboxId) { $MailboxId } else { $null })) }
             'Pst' { $reader = [MailboxTransfer.PstReader]::Open($PstPath); [MailboxTransfer.PstEmlSource]::new($reader, [IO.Path]::GetFileNameWithoutExtension($PstPath)) }
         }

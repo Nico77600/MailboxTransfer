@@ -23,6 +23,8 @@ $script:KeepAwake = $null
 $script:JobInfo = $null
 $script:JobProgress = $null
 $script:PhaseProgress = $null
+# the API whose folder trees the phase progress reports (the session of Microsoft Graph, or the Exchange Server of the source)
+$script:PhaseApi = $null
 
 #region Event log ------------------------------------------------------------------------------
 
@@ -86,13 +88,16 @@ function Start-MbtPhaseProgress {
         A read-only job that reads the folder trees before it transfers anything: the trees are read once for the whole run (the reading of the selection and the export share them),
         and the reading says how far it is, as step events of -Step (the first one at once, then every second at most): "1,240 folders read".
     .DESCRIPTION
-        Needs Connect-MbtGraph first. Without an event log (no -EventsFile) only the sharing of the trees is switched on. Call Stop-MbtPhaseProgress when the phase is over.
+        Needs Connect-MbtGraph first (-OnPremisesSource: Connect-MbtExchangeServer -Role Source, the trees of the Exchange Server of the source). Without an event log (no -EventsFile) only the sharing of the trees is switched on.
+        Call Stop-MbtPhaseProgress when the phase is over.
     #>
     [CmdletBinding()]
-    param([string]$Step = 'tree')
+    param([string]$Step = 'tree', [switch]$OnPremisesSource)
     Initialize-MbtEngine
     Stop-MbtPhaseProgress
-    $session = Get-MbtSession
+    $session = if ($OnPremisesSource) { Get-MbtExchangeServer -Role Source } else { Get-MbtSession }
+    if (-not $session) { throw 'The Exchange Server of the source is not connected: Connect-MbtExchangeServer -Role Source first.' }
+    $script:PhaseApi = $session.Api
     $session.Api.CacheFolderTrees = $true
     if ($script:EventLog) {
         $script:PhaseProgress = [MailboxTransfer.PhaseProgress]::new($script:EventLog, $Step)
@@ -107,7 +112,7 @@ function Stop-MbtPhaseProgress {
     if ($script:PhaseProgress) {
         $script:PhaseProgress.Dispose()
         $script:PhaseProgress = $null
-        if ($script:Session) { $script:Session.Api.TreeProgress = $null }
+        if ($script:PhaseApi) { $script:PhaseApi.TreeProgress = $null }
     }
 }
 

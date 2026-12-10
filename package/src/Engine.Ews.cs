@@ -722,6 +722,38 @@ namespace MailboxTransfer
             return preview;
         }
 
+        /// <summary>The MIME of a message (GetItem with IncludeMimeContent) written to <paramref name="dest"/> as it is read from the answer: the memory used does not depend on the size of the message.</summary>
+        public void WriteMime(string mailboxId, string itemId, Stream dest, CancellationToken ct)
+        {
+            string envelope = Head(mailboxId) + "<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent></m:ItemShape>"
+                + "<m:ItemIds><t:ItemId Id=\"" + X(itemId) + "\"/></m:ItemIds></m:GetItem>" + Tail;
+            string code = null, text = null;
+            bool written = false;
+            using (HttpResponseMessage resp = Send(mailboxId, () => new StringContent(envelope, Encoding.UTF8, "text/xml"), true, ct, HttpCompletionOption.ResponseHeadersRead))
+            using (Stream s = Transport.ReadBody(resp, ct))
+            using (XmlReader r = XmlReader.Create(s, new XmlReaderSettings { IgnoreWhitespace = true, DtdProcessing = DtdProcessing.Prohibit }))
+            {
+                r.Read();
+                while (!r.EOF)
+                {
+                    if (r.NodeType == XmlNodeType.Element && r.LocalName == "ResponseCode") { code = r.ReadElementContentAsString(); continue; }
+                    if (r.NodeType == XmlNodeType.Element && r.LocalName == "MessageText") { text = r.ReadElementContentAsString(); continue; }
+                    if (r.NodeType == XmlNodeType.Element && r.LocalName == "MimeContent" && !r.IsEmptyElement)
+                    {
+                        var buffer = new byte[48 * 1024];
+                        int n;
+                        while ((n = r.ReadElementContentAsBase64(buffer, 0, buffer.Length)) > 0) dest.Write(buffer, 0, n);
+                        written = true;
+                        break;
+                    }
+                    r.Read();
+                }
+            }
+            if (written) return;
+            if (code != null && code != "NoError") throw new GraphException(StatusFor(code), code, "GetItem -> " + code + ": " + Explain(code, text ?? code, mailboxId), Options.Url);
+            throw new GraphException(0, "EwsAnswerUnreadable", "GetItem: Exchange answered without the MIME content of the message.", Options.Url);
+        }
+
         /// <summary>Signs in and opens the top of the mailbox: the account, the way to the mailbox and the mailbox itself are right. Returns the folder at the top.</summary>
         public FolderInfo Check(string mailboxId, CancellationToken ct = default(CancellationToken))
         {

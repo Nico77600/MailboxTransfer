@@ -485,7 +485,7 @@ namespace MailboxTransfer
             _browser = browser; _location = location;
         }
 
-        public override string Description { get { return "mailbox " + _location.Kind + " " + _location.MailboxId + " (Mail API $value)"; } }
+        public override string Description { get { return "mailbox " + _location.Kind + " " + _location.MailboxId + (_browser.Api.IsExchangeServer ? " (Exchange Web Services, MIME content)" : " (Mail API $value)"); } }
         public override string Label { get { return _location.MailboxId; } }
         public override bool AllowsParallel { get { return true; } }
 
@@ -502,7 +502,7 @@ namespace MailboxTransfer
             {
                 var fs = new EmlFolderSource { Path = f.Path, Count = f.TotalItemCount };
                 if (f.Recoverable) fs.SkipReason = "Recoverable Items are not exported";
-                else if (f.Source != MailboxBrowser.MailApi) fs.SkipReason = "folder only the import-export API lists" + (f.FolderClass != null ? " (" + f.FolderClass + ")" : "") + ": items are not messages (v1 does not convert them to .ics / .vcf)";
+                else if (f.Source != MailboxBrowser.MailApi && f.Source != MailboxBrowser.EwsApi) fs.SkipReason = "folder only the import-export API lists" + (f.FolderClass != null ? " (" + f.FolderClass + ")" : "") + ": items are not messages (v1 does not convert them to .ics / .vcf)";
                 else if (!IsMailFolderClass(f.FolderClass)) fs.SkipReason = "folder class " + f.FolderClass + " is not mail";
                 else if (f.TotalItemCount == 0) fs.SkipReason = null;
                 if (fs.SkipReason == null && f.TotalItemCount > 0) { BrowseFolder bf = f; fs.Items = Items(bf, ct); }
@@ -521,7 +521,7 @@ namespace MailboxTransfer
                 listed++;
                 if (Period != null)
                 {
-                    DateTimeOffset? when = r.Source == MailboxBrowser.MailApi ? r.Received : r.Created;
+                    DateTimeOffset? when = r.Source == MailboxBrowser.MailApi || r.Source == MailboxBrowser.EwsApi ? r.Received : r.Created;
                     if (!when.HasValue) System.Threading.Interlocked.Increment(ref _withoutDate);
                     else if (!Period.Contains(when.Value)) { System.Threading.Interlocked.Increment(ref _outsidePeriod); continue; }
                 }
@@ -546,6 +546,7 @@ namespace MailboxTransfer
         /// </summary>
         List<string> Fetch(string id, Stream dest, CancellationToken ct, bool? hasAttachments)
         {
+            if (_browser.Api.IsExchangeServer) { _browser.Api.Ews.WriteMime(_location.MailboxId, id, dest, ct); return null; }
             bool sawAttachment = false;
             byte[] needle = Encoding.ASCII.GetBytes("ontent-disposition: attachment");
             int matched = 0;
