@@ -3,7 +3,7 @@
 Export, import and copy Exchange Online mailboxes, and import into Exchange Server. Check and repair PST files.
 A guided Windows console and a PowerShell 7 command line.
 
-**Version 1.5.0** · Nicolas Fabert · [Latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest)
+**Version 1.5.1** · Nicolas Fabert · [Latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest)
 
 <br>
 

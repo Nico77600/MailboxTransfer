@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: User guide
-version: 1.5.0
+version: 1.5.1
 author: Nicolas Fabert
 updated: 2026-12-08
 requires: PowerShell 7.6+
@@ -167,7 +167,7 @@ With **The application (certificate)**, the same names end in `.All`. The exact 
 **Do:**
 
 1. Open **https://github.com/Nico77600/MailboxTransfer/releases/latest**.
-2. Under **Assets**, click **`MailboxTransfer-1.5.0.zip`** (the number may be newer). Not *Source code*.
+2. Under **Assets**, click **`MailboxTransfer-1.5.1.zip`** (the number may be newer). Not *Source code*.
 3. Right-click the ZIP › **Extract All** into a folder such as `C:\Tools\MailboxTransfer`.
 
 **You should see:** `Start-MailboxTransferConsole.cmd` directly in that folder, not one level deeper.
