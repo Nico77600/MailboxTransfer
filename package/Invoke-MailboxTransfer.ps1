@@ -11,6 +11,11 @@
     answers 429 / 503 and grows back slowly, it never exceeds the 4 concurrent requests per mailbox the service documents, and one
     application and one identity are used.
 
+    Exchange Server  -SourceServer reads the mailboxes of an Exchange Server (on-premises) through Exchange Web Services instead of Exchange Online: Export (and -OutputPst), ExportEml (live),
+                  Browse and Copy (into Exchange Online, or into an Exchange Server with -TargetServer), single or in a batch (-MailboxCsv). The mailbox is named by its SMTP address (-MailboxId),
+                  -Mailbox Primary, Archive or All. A Windows account signs in (-SourceCredential, else the account running the tool), by impersonation or FullAccess (-SourceAccess). Nothing is signed
+                  in to in Microsoft 365 unless a copy writes into Exchange Online. The export store records the server it was filled from, so that -ResumeJob and the same command again read the same server.
+
     Mode Export   Folder tree, inventory of the items, then the items in batches of 20 items / 200 MiB by -Concurrency workers (4 at
                   most), streamed into the packs of the store. Running it again does only what is left: Pending items, Failed items
                   tried fewer than -MaxAttempts times, items whose change key moved. -Mailbox Archive exports the In-Place archive
