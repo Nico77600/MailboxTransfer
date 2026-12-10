@@ -379,6 +379,23 @@ Describe 'Exchange Server source: the job and its resume' {
         $recorded | Should -Not -Match 'not-a-real-password'
         { Invoke-Entry @{ ResumeJob = $job } } | Should -Throw '*-CertificatePassword, -TargetCredential or -SourceCredential*never saved*'
     }
+    It 'the console hands another account to the process it starts through its environment: read once, removed at once, never written, and only for a run of the console' {
+        $p = New-Paths 'console'
+        $env:MBT_SOURCE_USER = 'CONTOSO\svc-console'; $env:MBT_SOURCE_PASSWORD = 'not-a-real-password'
+        try { $text = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; EventsFile = (Join-Path $script:Tmp 'console-events.jsonl'); JobId = 'console-job' } + $p) }
+        finally { $left = @($env:MBT_SOURCE_USER, $env:MBT_SOURCE_PASSWORD); Remove-Item Env:MBT_SOURCE_USER, Env:MBT_SOURCE_PASSWORD -ErrorAction SilentlyContinue }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'as CONTOSO\\svc-console'
+        $text | Should -Not -Match 'not-a-real-password'
+        @($left | Where-Object { $_ }).Count | Should -Be 0 -Because 'the entry script removed both variables'
+        $events = Get-Content -LiteralPath (Join-Path $script:Tmp 'console-events.jsonl') -Raw
+        $events | Should -Not -Match 'not-a-real-password'
+        # a command line has -SourceCredential: the variables are no way to sign in there
+        $env:MBT_SOURCE_USER = 'CONTOSO\svc-console'; $env:MBT_SOURCE_PASSWORD = 'not-a-real-password'
+        try { $plain = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + (New-Paths 'console-plain')) }
+        finally { Remove-Item Env:MBT_SOURCE_USER, Env:MBT_SOURCE_PASSWORD -ErrorAction SilentlyContinue }
+        $plain | Should -Not -Match 'CONTOSO\\svc-console'
+    }
     It 'the status of the store says which Exchange Server it was filled from, and how to continue it' {
         $p = New-Paths 'status'
         $null = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + $p)

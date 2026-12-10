@@ -1025,6 +1025,13 @@ else {
 # An Exchange Server (on-premises) as the SOURCE of an export, a browse or a copy (-SourceServer): reached through Exchange Web Services by a Windows account (the account running the tool,
 # or -SourceCredential), by impersonation or FullAccess (-SourceAccess). Microsoft Graph is not used for the source: the Microsoft 365 sign-in is made only when a copy writes into Exchange Online.
 $onPremSource = [bool]$SourceServer
+# The console hands the account and the password of "Another account" to the process it starts through the environment of that process only (never an argument, never a file): read once, removed at once.
+$consoleSourceUser = $env:MBT_SOURCE_USER; $consoleSourcePassword = $env:MBT_SOURCE_PASSWORD
+Remove-Item -LiteralPath Env:MBT_SOURCE_USER, Env:MBT_SOURCE_PASSWORD -ErrorAction SilentlyContinue
+if ($onPremSource -and -not $SourceCredential -and $EventsFile -and $consoleSourceUser -and $consoleSourcePassword) {
+    $SourceCredential = [pscredential]::new($consoleSourceUser, (ConvertTo-SecureString -String $consoleSourcePassword -AsPlainText -Force))
+}
+$consoleSourcePassword = $null
 $onPremSourceAccess = if ($SourceAccess) { $SourceAccess } else { 'Impersonation' }
 $onPremSourceAddress = $null
 $onPremSourceHost = ''
