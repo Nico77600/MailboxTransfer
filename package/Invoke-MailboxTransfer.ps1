@@ -443,8 +443,8 @@
     Import, ImportPst, ImportEml, Copy: writes into a mailbox of an Exchange Server (on-premises: 2016, 2019 or Subscription Edition) instead of Exchange Online.
     The name of the server (mail.contoso.com) or the full EWS URL (https://mail.contoso.com/EWS/Exchange.asmx); https only. The tool talks to Exchange Web Services
     with a Windows account (Kerberos, else NTLM): no application registration, no Microsoft Graph for the target. The target mailbox is named by its SMTP
-    address: -MailboxId (Import, ImportPst, ImportEml; -Mailbox Primary or Archive) or -TargetMailboxId (Copy; -TargetMailbox Primary or Archive). A copy still
-    reads its source in Exchange Online. Status -Unknown -Check with -TargetServer looks for the items in the Exchange Server. See the Setup guide, chapter
+    address: -MailboxId (Import, ImportPst, ImportEml; -Mailbox Primary or Archive) or -TargetMailboxId (Copy; -TargetMailbox Primary or Archive). A copy reads its
+    source in Exchange Online, or in an Exchange Server with -SourceServer. Status -Unknown -Check with -TargetServer looks for the items in the Exchange Server. See the Setup guide, chapter
     "Exchange Server (on-premises)", for the service account and its rights.
 
 .PARAMETER TargetCredential
@@ -456,6 +456,25 @@
     With -TargetServer: how the account reaches the target mailbox. Impersonation (default): the ApplicationImpersonation role, limited by a management scope to
     the mailboxes to fill (the recommended way: one account, no right on each mailbox). FullAccess: the account has FullAccess on the mailbox
     (Add-MailboxPermission). Exchange can take some time to apply a right it was just given.
+
+.PARAMETER SourceServer
+    Export, ExportEml (live mailbox), Browse, Copy: reads a mailbox of an Exchange Server (on-premises: 2016, 2019 or Subscription Edition) instead of Exchange Online.
+    The name of the server (mail.contoso.com) or the full EWS URL (https://mail.contoso.com/EWS/Exchange.asmx); https only. The tool talks to Exchange Web Services with a
+    Windows account (Kerberos, else NTLM): no application registration and no Microsoft 365 sign-in at all, unless a copy writes into Exchange Online. The mailbox is named by its
+    SMTP address: -MailboxId alex@contoso.com (-UserPrincipalName is accepted for an export, a browse and an EML export) with -Mailbox Primary, Archive or All (the Primary and
+    the Archive). -Mailbox AuxArchive, -PrimaryMailboxId, -ArchiveMailboxId and -LocationsFile are Exchange Online only. -ReceivedFrom / -ReceivedTo use the received date that the
+    Exchange Server gives. Recoverable Items (-IncludeRecoverableItems) are read from the server too. The export store records the server it was filled from: continue it with the
+    same -SourceServer. A copy may read an Exchange Server and write into Exchange Online (the usual sign-in), or into an Exchange Server (-TargetServer, the same server or
+    another). See the Setup guide, chapter "Exchange Server (on-premises)", for the service account and its rights (the same as for a target; reading needs no write right).
+
+.PARAMETER SourceCredential
+    With -SourceServer: the Windows account that signs in to Exchange (Get-Credential, DOMAIN\account). Without it, the account running the tool (the user, the account of a
+    scheduled task, a gMSA). Its password is never written anywhere: a job started with it is continued by running the command again with it. Not with -MailboxCsv: run the
+    batch under that account instead.
+
+.PARAMETER SourceAccess
+    With -SourceServer: how the account reaches the source mailbox. Impersonation (default): the ApplicationImpersonation role, limited by a management scope to the mailboxes to
+    read. FullAccess: the account has FullAccess on the mailbox (Add-MailboxPermission). Reading needs no write right.
 
 .PARAMETER ConfigPath
     The configuration file (.psd1) to read. Default: config\MailboxTransfer.config.psd1 of the package, with config\MailboxTransfer.config.local.psd1 read over it when
@@ -559,6 +578,24 @@
     written with EWS.
 
 .EXAMPLE
+    .\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -StorePath D:\stores\alex -OutputPst D:\pst\alex.pst -ReceivedFrom 2025-01-01
+
+    Exports the Primary and the Archive of the mailbox alex@contoso.com of an Exchange Server (the messages received since 1 January 2025) into a store, then into PST files, as the
+    account running the command (impersonation). No Microsoft 365 sign-in. Add -SourceCredential (Get-Credential) to sign in as another account, -SourceAccess FullAccess for FullAccess.
+
+.EXAMPLE
+    .\Invoke-MailboxTransfer.ps1 -Mode Browse -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Folder Inbox -Top 10
+
+    Lists the first 10 messages of the Inbox of alex@contoso.com on the Exchange Server (subject, sender, dates, size); -ItemId 2 shows the preview of the second.
+
+.EXAMPLE
+    .\Invoke-MailboxTransfer.ps1 -Mode Copy -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -UserPrincipalName alex@contoso.com -TargetLayout Mirror -WhatIf
+    .\Invoke-MailboxTransfer.ps1 -Mode Copy -SourceServer mail.contoso.com -MailboxId alex@contoso.com -TargetServer mail2.contoso.com -TargetMailboxId alex@contoso.com -TargetRoot 'From the old server'
+
+    The first line plans the copy of an Exchange Server mailbox into Exchange Online (the migration case: read with EWS, written with Microsoft Graph by the signed-in account). The second
+    copies it into a mailbox of another Exchange Server (the same address or another one).
+
+.EXAMPLE
     .\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\pst\mail.pst
     .\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\pst\mail.pst -Destination D:\pst\mail.repaired.pst -Level Automatic
     .\Invoke-MailboxTransfer.ps1 -Mode Export -DeviceCode -StorePath D:\store
@@ -654,6 +691,9 @@ param(
     [string]$TargetServer,
     [pscredential]$TargetCredential,
     [ValidateSet('Impersonation', 'FullAccess')][string]$TargetAccess,
+    [string]$SourceServer,
+    [pscredential]$SourceCredential,
+    [ValidateSet('Impersonation', 'FullAccess')][string]$SourceAccess,
     [string[]]$PstPath,
     [switch]$MergeWellKnown,
     [switch]$PerFileSubfolder,
@@ -887,7 +927,7 @@ if ($ResumeJob -or $RemoveJob) {
     $jobRequest = Read-MbtJobRequest -Folder $foundJob.Folder
     if ($null -eq $jobRequest) { throw "The job '$($foundJob.Name)' has no request.json: nothing says what it ran, so it cannot be run again. Run its command again." }
     if ([string](Get-MbtJobField $jobRequest 'Source' '') -eq 'cli') {
-        if ([bool](Get-MbtJobField $jobRequest 'NeedsSecret' $false)) { throw "The job '$($foundJob.Name)' was started with a password (-CertificatePassword or -TargetCredential), which is never saved. Run its command again with it." }
+        if ([bool](Get-MbtJobField $jobRequest 'NeedsSecret' $false)) { throw "The job '$($foundJob.Name)' was started with a password (-CertificatePassword, -TargetCredential or -SourceCredential), which is never saved. Run its command again with it." }
         $jobFolder = [string](Get-MbtJobField $jobRequest 'WorkingDirectory' '')
         if (-not $jobFolder -or -not (Test-Path -LiteralPath $jobFolder -PathType Container)) { throw "The job '$($foundJob.Name)' ran in the folder '$jobFolder', which is not there any more: its journals and its relative paths are relative to it. Create the folder again, or run its command again: $(Get-MbtJobField $jobRequest 'CommandLine' '')" }
         $replay = Get-MbtCliJobParameter -Request $jobRequest
@@ -977,6 +1017,67 @@ else {
     }
 }
 
+# An Exchange Server (on-premises) as the SOURCE of an export, a browse or a copy (-SourceServer): reached through Exchange Web Services by a Windows account (the account running the tool,
+# or -SourceCredential), by impersonation or FullAccess (-SourceAccess). Microsoft Graph is not used for the source: the Microsoft 365 sign-in is made only when a copy writes into Exchange Online.
+$onPremSource = [bool]$SourceServer
+$onPremSourceAccess = if ($SourceAccess) { $SourceAccess } else { 'Impersonation' }
+$onPremSourceAddress = $null
+$onPremSourceHost = ''
+if (-not $onPremSource) {
+    foreach ($onPremOnly in 'SourceCredential', 'SourceAccess') {
+        if ($PSBoundParameters.ContainsKey($onPremOnly)) { throw "-$onPremOnly goes with -SourceServer: it says how the tool signs in to an Exchange Server (on-premises) that it reads. For Exchange Online leave it out." }
+    }
+}
+else {
+    Initialize-MbtEngine
+    try { $SourceServer = [MailboxTransfer.EwsOptions]::NormalizeUrl($SourceServer) } catch { throw $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
+    $onPremSourceHost = ([uri]$SourceServer).Host
+    # the values of the parameters are not case sensitive: the code below compares them with the exact spelling
+    foreach ($canonical in 'Primary', 'Archive', 'AuxArchive', 'All') { if ($Mailbox -ieq $canonical) { $Mailbox = $canonical } }
+    $onPremSourceAccess = if ($onPremSourceAccess -ieq 'FullAccess') { 'FullAccess' } else { 'Impersonation' }
+    if ($Mode -eq 'ExportPst') { throw '-SourceServer names the Exchange Server that a mailbox is read from. -Mode ExportPst only converts what a store or a PST already holds (the store records the server it was filled from): give -SourceServer to the -Mode Export that fills the store (with -OutputPst it writes the PST files in the same command).' }
+    if ($Mode -eq 'Status') { throw '-SourceServer names the Exchange Server that a mailbox is read from. -Mode Status reads a store, which records the server it was filled from, and shows it: leave -SourceServer out.' }
+    if ($Mode -notin 'Export', 'ExportEml', 'Browse', 'Copy') { throw "-SourceServer names the Exchange Server (on-premises) that an export, a browse or a copy reads: it belongs to -Mode Export, ExportEml (the live mailbox), Browse and Copy. -Mode $Mode does not read a mailbox." }
+    if ($Mode -eq 'ExportEml') {
+        $emlSourceGiven = if ($EmlSource) { $EmlSource } elseif ($PstPath) { 'Pst' } elseif ($PSBoundParameters.ContainsKey('StorePath')) { 'Store' } else { 'Live' }
+        if ($emlSourceGiven -ne 'Live') { throw "-SourceServer reads the live mailbox: with -Mode ExportEml it goes with -EmlSource Live (a store or a PST is read from its own file, -EmlSource $emlSourceGiven)." }
+    }
+    if ($batchMode -and $SourceCredential) { throw 'A batch starts a process for each mailbox and cannot hand a password to them. Run the batch under the account that signs in to Exchange (a scheduled task or runas with that account), without -SourceCredential.' }
+    if ($Mailbox -eq 'AuxArchive') { throw '-Mailbox AuxArchive is an auxiliary archive of Exchange Online (an auto-expanding archive). A mailbox of an Exchange Server has a Primary and an Archive: -Mailbox Primary, Archive or All (the Primary and the Archive).' }
+    foreach ($cloudOnly in 'PrimaryMailboxId', 'ArchiveMailboxId', 'LocationsFile') {
+        if ($PSBoundParameters.ContainsKey($cloudOnly)) { throw "-$cloudOnly is an Exchange Online id or file: a mailbox of an Exchange Server is named by its SMTP address (-MailboxId alex@contoso.com, and -Mailbox Archive for its archive)." }
+    }
+    # the only Microsoft 365 sign-in is the one of a copy that writes into Exchange Online
+    if (-not ($Mode -eq 'Copy' -and -not $onPremTarget)) {
+        foreach ($signInOption in 'AppOnly', 'DeviceCode', 'CertificateThumbprint', 'CertificatePath', 'CertificatePassword', 'TenantId', 'ClientId') {
+            if ($PSBoundParameters.ContainsKey($signInOption)) { throw "-$signInOption is a Microsoft 365 sign-in option: with -SourceServer$(if ($Mode -eq 'Copy') { ' and -TargetServer' }) nothing is signed in to in Microsoft 365. Leave it out." }
+        }
+    }
+    if (-not $batchMode) {
+        $givenAddress = if ($MailboxId) { $MailboxId.Trim() } elseif ($Mode -ne 'Copy' -and $PSBoundParameters.ContainsKey('UserPrincipalName')) { ([string]$UserPrincipalName).Trim() } else { '' }
+        if ($givenAddress) {
+            if ([MailboxTransfer.EwsMailbox]::Is($givenAddress)) {
+                if ([MailboxTransfer.EwsMailbox]::IsArchive($givenAddress)) {
+                    if ($mailboxGiven -and $Mailbox -ne 'Archive') { throw "-MailboxId $givenAddress is the archive of the mailbox: it does not go with -Mailbox $Mailbox." }
+                    $Mailbox = 'Archive'; $mailboxGiven = $true
+                }
+                $givenAddress = [MailboxTransfer.EwsMailbox]::Address($givenAddress)
+            }
+            elseif ($givenAddress -match '^MBX:' -or -not [MailboxTransfer.EwsMailbox]::IsAddress($givenAddress)) { throw "'$givenAddress' is not the SMTP address of a mailbox: a mailbox of an Exchange Server is named by its primary SMTP address (-MailboxId alex@contoso.com), not by an Exchange Online id." }
+            $onPremSourceAddress = $givenAddress
+        }
+        elseif (-not $SelectionFile) {
+            throw $(if ($Mode -eq 'Copy') { 'With -SourceServer, name the mailbox to read by its SMTP address: -MailboxId alex@contoso.com (add -Mailbox Archive or All for its archive). The account of the Microsoft 365 configuration is never assumed for an Exchange Server.' }
+                else { 'With -SourceServer, name the mailbox to read by its SMTP address: -MailboxId alex@contoso.com (add -Mailbox Archive for its archive; -Mailbox All exports the Primary and the Archive). The account of the Microsoft 365 configuration is never assumed for an Exchange Server.' })
+        }
+        # the mailbox of an Exchange Server is read through its address from here on; what is left of -MailboxId is not an Exchange Online id
+        $MailboxId = $null
+        if ($Mode -ne 'Copy') { $UserPrincipalName = [string]$onPremSourceAddress }
+    }
+}
+# what the store records as its source, and what the reports say
+$storeSourceText = if ($onPremSource) { "$onPremSourceAddress (Exchange Server $onPremSourceHost)".Trim() } else { $null }
+
 $pstMaxBytes = if ($PSBoundParameters.ContainsKey('PstMaxSizeMiB')) { $PstMaxSizeMiB * 1MB } else { [long]($PstMaxSizeGB * 1024) * 1MB }
 if ($batchMode) {
     if ($Mode -notin 'Export', 'Import', 'ImportPst', 'ImportEml', 'Copy') { throw '-MailboxCsv and -ResumeBatch belong to -Mode Export, Import, ImportPst, ImportEml and Copy.' }
@@ -1054,7 +1155,11 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
         if ($selections.Count -eq 2 -and $mailboxGiven -and $Mailbox -ne 'All') { throw "-Mailbox $Mailbox does not match the selection, which is of the Primary and the Archive mailbox (-Mailbox All)." }
         $copy.Both = ($selections.Count -eq 2)
         $copy.SourceKind = if ($copy.Both) { 'All' } else { $selectionKinds[0] }
-        foreach ($selection in $selections) { $copy.SourceIds[[string]$selection.Kind] = ConvertTo-MbtMailboxId -Value $selection.MailboxId -TenantId $TenantId }
+        foreach ($selection in $selections) {
+            if ($onPremSource -and -not (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of Exchange Online ($($selection.MailboxId)): with -SourceServer a copy reads an Exchange Server mailbox (select it with -Mode Browse -SourceServer ...)." }
+            if (-not $onPremSource -and (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of an Exchange Server ($($selection.MailboxId)): give -SourceServer (and -SourceAccess, -SourceCredential) to read it." }
+            $copy.SourceIds[[string]$selection.Kind] = ConvertTo-MbtMailboxId -Value $selection.MailboxId -TenantId $TenantId
+        }
         if (-not $copy.Both) { $copy.SourceId = $copy.SourceIds[$copy.SourceKind] }
     }
     elseif ($Mailbox -eq 'All') {
@@ -1062,7 +1167,7 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
         $copy.Both = $true
     }
     elseif ($MailboxId -and -not (Test-MbtMailboxAddress $MailboxId)) { $copy.SourceId = ConvertTo-MbtMailboxId -Value $MailboxId -TenantId $TenantId }
-    $copy.SourceAddress = if ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) { $MailboxId.Trim() } elseif ($MailboxId -or $SelectionFile) { '' } else { [string]$UserPrincipalName }
+    $copy.SourceAddress = if ($onPremSource) { [string]$onPremSourceAddress } elseif ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) { $MailboxId.Trim() } elseif ($MailboxId -or $SelectionFile) { '' } else { [string]$UserPrincipalName }
     if ($onPremTarget -and -not ($TargetMailboxId -and (Test-MbtMailboxAddress $TargetMailboxId))) { throw 'With -TargetServer, name the mailbox to write into by its SMTP address: -TargetMailboxId alex@contoso.com (the mailbox on the Exchange Server; -TargetMailbox Archive for its archive).' }
     if ($TargetMailboxId -and (Test-MbtMailboxAddress $TargetMailboxId)) { $copy.TargetAddress = $TargetMailboxId.Trim() }
     elseif ($TargetMailboxId) { $copy.TargetId = ConvertTo-MbtMailboxId -Value $TargetMailboxId -TenantId $TenantId }
@@ -1091,6 +1196,11 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
         $copy.Parts = @([pscustomobject]@{ SourceKind = [string]$copy.SourceKind; SourceId = [string]$copy.SourceId; TargetKind = [string]$copy.TargetKind; TargetId = [string]$copy.TargetId; Root = [string]$TargetRoot })
     }
     $copy.SourceText = if ($copy.Both) { 'Primary + Archive' } else { [string]$copy.SourceKind }
+    if ($onPremSource -and $copy.SourceAddress) {
+        # the source places are mailboxes of the Exchange Server, named by the address: EWS:<address> and EWS:<address>#archive
+        foreach ($part in $copy.Parts) { $part.SourceId = ConvertTo-MbtExchangeMailboxId -Address $copy.SourceAddress -Mailbox $part.SourceKind }
+        if (-not $copy.Both) { $copy.SourceId = @($copy.Parts)[0].SourceId }
+    }
     if ($onPremTarget) {
         # the target places are mailboxes of the Exchange Server, named by the address: EWS:<address> and EWS:<address>#archive
         foreach ($part in $copy.Parts) { $part.TargetId = ConvertTo-MbtExchangeMailboxId -Address $copy.TargetAddress -Mailbox $part.TargetKind }
@@ -1098,21 +1208,29 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
     }
     if ($useCertificate) {
         if (-not $TargetMailboxId) { throw 'The application has no mailbox of its own: give the mailbox to write into with -TargetMailboxId (its address).' }
-        if (-not $copy.SourceAddress -and -not $UserPrincipalName) { throw 'Give the mailbox to read: -UserPrincipalName (its address), or -MailboxId.' }
-        if (-not $UserPrincipalName) { $UserPrincipalName = $copy.SourceAddress }
+        if (-not $copy.SourceAddress -and -not $UserPrincipalName -and -not $SelectionFile) { throw 'Give the mailbox to read: -UserPrincipalName (its address), or -MailboxId.' }
+        if (-not $UserPrincipalName) { $UserPrincipalName = if ($onPremSource) { $TargetMailboxId } else { $copy.SourceAddress } }
     }
     elseif (-not $onPremTarget -and $copy.TargetAddress -and $UserPrincipalName -and $copy.TargetAddress -ine $UserPrincipalName) {
         throw "A delegated sign-in writes into the mailbox of the signed-in account only ($UserPrincipalName): $($copy.TargetAddress) is another mailbox, and the service refuses a delegated write into another person's or a shared mailbox. Nothing was started, so nothing was read: sign in as the application (-AppOnly) to write into $($copy.TargetAddress), or copy into $UserPrincipalName."
     }
-    # the same address in Exchange Online and on an Exchange Server are two mailboxes: a copy between them is the point of -TargetServer
-    foreach ($part in @(if (-not $onPremTarget) { $copy.Parts })) {
+    # the same address in Exchange Online and on an Exchange Server are two mailboxes: a copy between them is the point of -TargetServer and -SourceServer;
+    # on two Exchange Servers (or two accounts of one) it is the same mailbox only when the server and the address are the same
+    if ($onPremSource -and $onPremTarget -and $SourceServer -ieq $TargetServer) {
+        foreach ($part in @($copy.Parts)) {
+            if ($part.SourceKind -ieq $part.TargetKind -and $copy.SourceAddress -and $copy.SourceAddress -ieq $copy.TargetAddress) {
+                throw "The source and the target are the same mailbox location (the $($part.SourceKind) mailbox of $($copy.SourceAddress) on the Exchange Server $onPremSourceHost): a copy writes into another location. Choose another $(if ($copy.Both) { '-TargetLayout, ' })-TargetMailbox, another -TargetMailboxId, or another source."
+            }
+        }
+    }
+    foreach ($part in @(if (-not $onPremTarget -and -not $onPremSource) { $copy.Parts })) {
         if ($part.SourceKind -ceq $part.TargetKind -and (($copy.SourceAddress -and $copy.SourceAddress -ieq $copy.TargetAddress) -or ($part.SourceId -and $part.SourceId -ieq $part.TargetId))) {
             throw "The source and the target are the same mailbox location (the $($part.SourceKind) mailbox of $(if ($copy.SourceAddress) { $copy.SourceAddress } else { $part.SourceId })): a copy writes into another location. Choose another $(if ($copy.Both) { '-TargetLayout, ' })-TargetMailbox, another -TargetMailboxId, or another source."
         }
     }
     if ($MappingFile -and -not (Test-Path -LiteralPath $MappingFile -PathType Leaf)) { throw "-MappingFile not found: $MappingFile" }
     # the store of a copy is named after what it holds, so that another choice never lands in it
-    $copy.ChoiceKey = Get-MbtCopyChoiceKey -Kind $copy.SourceKind -SelectionFile $SelectionFile -Folder $Folder -Period $arrivalPeriod -IncludeRecoverableItems:$IncludeRecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders
+    $copy.ChoiceKey = Get-MbtCopyChoiceKey -Kind $copy.SourceKind -SelectionFile $SelectionFile -Folder $Folder -Period $arrivalPeriod -IncludeRecoverableItems:$IncludeRecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -SourceServer $SourceServer
     if (-not $PSBoundParameters.ContainsKey('StorePath')) {
         $StorePath = Get-MbtCopyStorePath -WorkFolder $copyWork -Source $(if ($copy.SourceAddress) { $copy.SourceAddress } elseif (@($copy.Parts)[0].SourceId) { @($copy.Parts)[0].SourceId } else { 'mailbox' }) -Kind $copy.SourceKind -Key $copy.ChoiceKey
     }
@@ -1178,7 +1296,8 @@ if ($bannerSource) { $bannerDetails.Source = @('Folder', $bannerSource) }
 if ($OutputPst) { $bannerDetails.Output = @('Folder', $OutputPst) }
 if ($arrivalPeriod) { $bannerDetails.Period = @('Clock', $arrivalPeriod.Describe()) }
 if ($Destination) { $bannerDetails.Output = @('Folder', $Destination) }
-if ($onPremTarget) { $bannerDetails.Exchange = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $TargetServer, $onPremAccess, $(if ($TargetCredential) { $TargetCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME" }))) }
+if ($onPremTarget) { $bannerDetails[$(if ($onPremSource) { 'Server to' } else { 'Exchange' })] = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $TargetServer, $onPremAccess, $(if ($TargetCredential) { $TargetCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME" }))) }
+if ($onPremSource) { $bannerDetails[$(if ($onPremTarget) { 'Server from' } else { 'Exchange' })] = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $SourceServer, $onPremSourceAccess, $(if ($SourceCredential) { $SourceCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME" }))) }
 if ($cliJob) { $bannerDetails.Job = @('Folder', ($cliJob.Name + $(if ($cliJob.Reused) { ' (the same command again: this job continues)' }))) }
 if ($logPath) { $bannerDetails.Log = @('Log', $logPath) }
 Write-MbtBanner -Title 'Mailbox Transfer' -Subtitle $bannerSubtitle -Details $bannerDetails
@@ -1275,10 +1394,10 @@ if ($EventsFile) {
         'CheckPst' { "Check - $Path" } 'RepairPst' { "Repair - $Path" } default { $Mode }
     }
     $mailboxText = if ($MailboxId) { $MailboxId } else { $UserPrincipalName }
-    $mailboxText = ($mailboxText + $(if ($Mailbox -and $Mailbox -ne 'Primary') { " ($Mailbox)" } else { '' })).Trim()
+    $mailboxText = ($mailboxText + $(if ($Mailbox -and $Mailbox -ne 'Primary') { " ($Mailbox)" } else { '' }) + $(if ($onPremSource) { " on the Exchange Server $onPremSourceHost" } else { '' })).Trim()
     $sourceText = switch ($Mode) {
         'Export' { $mailboxText } 'ExportPst' { $(if ($PstPath) { $PstPath } else { $StorePath }) } 'Import' { $StorePath } 'ImportPst' { $PstPath } 'ExportEml' { $(if ($PstPath) { $PstPath } elseif ($StorePath) { $StorePath } else { $mailboxText }) }
-        'ImportEml' { $EmlPath } 'CheckPst' { $Path } 'RepairPst' { $Path } 'Copy' { "$($copyText.Source) ($($copy.SourceText))" } default { '' }
+        'ImportEml' { $EmlPath } 'CheckPst' { $Path } 'RepairPst' { $Path } 'Copy' { "$($copyText.Source) ($($copy.SourceText)$(if ($onPremSource) { ", Exchange Server $onPremSourceHost" }))" } default { '' }
     }
     $destinationText = switch ($Mode) {
         'Export' { $StorePath + $(if ($OutputPst) { ", PST files: $OutputPst" } else { '' }) } 'ExportPst' { $OutputPst } 'Import' { $mailboxText + $(if ($TargetRoot) { ", folder $TargetRoot" } else { '' }) }
@@ -1312,7 +1431,7 @@ if ($EventsFile) {
     }
     Write-MbtJobPlan -Steps $steps
     # the first step is under way from the start: the sign-in and the reading of the selection are part of it, so the console never shows a job that waits
-    if ($Mode -in 'Export', 'Copy') { Write-MbtJobStep -Id tree -State running -Msg 'Signing in to Microsoft' }
+    if ($Mode -in 'Export', 'Copy') { Write-MbtJobStep -Id tree -State running -Msg $(if ($onPremSource) { 'Connecting to the Exchange Server' } else { 'Signing in to Microsoft' }) }
 }
 $storeExists = Test-Path -LiteralPath (Join-Path $StorePath 'catalog.db')
 $store = $null
@@ -1360,17 +1479,44 @@ function Connect-AppOnlyForTransfer {
     return $session
 }
 
-# -TargetServer: signs in to the Exchange Server and opens the target mailbox once (a wrong account, a missing right or a wrong address stops here, before any plan).
-function Connect-OnPremTarget([string]$Id) {
-    $who = if ($TargetCredential) { $TargetCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME (the account running the tool)" }
+# -TargetServer and -SourceServer: sign in to the Exchange Server of the role and open a mailbox once (a wrong account, a missing right or a wrong address stops here, before any plan).
+function Connect-OnPremServer([string]$Role, [string]$Id) {
+    $server = if ($Role -eq 'Source') { $SourceServer } else { $TargetServer }
+    $access = if ($Role -eq 'Source') { $onPremSourceAccess } else { $onPremAccess }
+    $credential = if ($Role -eq 'Source') { $SourceCredential } else { $TargetCredential }
+    $who = if ($credential) { $credential.UserName } else { "$env:USERDOMAIN\$env:USERNAME (the account running the tool)" }
     $what = if ($Id) { ' to open the mailbox ' + [MailboxTransfer.EwsMailbox]::Address($Id) + $(if ([MailboxTransfer.EwsMailbox]::IsArchive($Id)) { ' (its archive)' }) } else { '' }
-    Write-MbtItem INFO ("connecting to the Exchange Server {0} as {1}, by {2}{3}" -f $TargetServer, $who, $(if ($onPremAccess -eq 'Impersonation') { 'impersonation' } else { 'FullAccess' }), $what)
-    $arguments = @{ Server = $TargetServer; Access = $onPremAccess; Configuration = $config }
-    if ($TargetCredential) { $arguments.Credential = $TargetCredential }
+    Write-MbtItem INFO ("connecting to the Exchange Server {0} as {1}, by {2}{3}" -f $server, $who, $(if ($access -eq 'Impersonation') { 'impersonation' } else { 'FullAccess' }), $what)
+    $arguments = @{ Server = $server; Access = $access; Configuration = $config; Role = $Role }
+    if ($credential) { $arguments.Credential = $credential }
     if ($Id) { $arguments.MailboxId = $Id }
     $x = Connect-MbtExchangeServer @arguments
     if ($Id) { Write-MbtItem OK ("Exchange Server {0}: signed in as {1}; the mailbox can be opened" -f $x.Url, $x.Account) }
     else { Write-MbtItem INFO ("Exchange Server {0}: ready for {1} (the sign-in is checked on the first mailbox read)" -f $x.Url, $x.Account) }
+}
+function Connect-OnPremTarget([string]$Id) { Connect-OnPremServer 'Target' $Id }
+function Connect-OnPremSource([string]$Id) { Connect-OnPremServer 'Source' $Id }
+
+# A mailbox of the Exchange Server of the source, opened once before it is read: the account, its right and the address are checked here, not at the first folder of a long run.
+function Test-OnPremSourceMailbox([string]$Id) {
+    $x = Get-MbtExchangeServer -Role Source
+    try { $null = $x.Ews.Check($Id) }
+    catch {
+        $inner = $_.Exception
+        while ($inner.InnerException -and -not ($inner -is [MailboxTransfer.GraphException])) { $inner = $inner.InnerException }
+        throw "Exchange Server $($x.Url): $($inner.Message)"
+    }
+    Write-MbtItem OK ("source: {0}{1} on the Exchange Server {2} can be opened (as {3})" -f [MailboxTransfer.EwsMailbox]::Address($Id), $(if ([MailboxTransfer.EwsMailbox]::IsArchive($Id)) { ' (archive)' }), $onPremSourceHost, $x.Account)
+}
+
+# The id of the mailbox a read starts from: an Exchange Server mailbox is named by its address (the kind is its Primary or its Archive), an Exchange Online one is looked up.
+function Resolve-ReadMailboxId([string]$Kind, [string]$Id, $Store) {
+    if ($onPremSource) {
+        $address = if ($Id) { $Id } else { $onPremSourceAddress }
+        if (-not $address) { throw 'Name the mailbox to read by its SMTP address: -MailboxId alex@contoso.com.' }
+        return (ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox $Kind)
+    }
+    return (Resolve-MbtMailboxId -Mailbox $Kind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $Id -Store $Store -LocationsFile $LocationsFile)
 }
 
 function Connect-ForTransfer {
@@ -1389,7 +1535,7 @@ function Connect-ForTransfer {
     # application for this user, so no other scope is asked; a token cached before the grant is renewed once with the refresh token to pick it up.
     $browseMail = ($Mode -eq 'Browse' -or $Mode -eq 'ExportEml') -and $Mailbox -ne 'AuxArchive'
     # a period of an export is the received date of the messages: the Mail API gives it, so Mail.Read is wanted there too
-    $periodMail = [bool]$arrivalPeriod -and $Mode -in 'Export', 'Copy'
+    $periodMail = [bool]$arrivalPeriod -and $Mode -in 'Export', 'Copy' -and -not $onPremSource
     $hasMailRead = { param($Scopes) [bool]('Mail.Read' -in $Scopes -or 'Mail.ReadWrite' -in $Scopes -or 'Mail.ReadBasic' -in $Scopes) }
     if (($browseMail -or $periodMail) -and -not (& $hasMailRead $t.Scopes)) {
         Write-MbtItem INFO 'Mail.Read is not in the cached token: asking for a new one with the refresh token'
@@ -1489,6 +1635,7 @@ function Get-OtherArchiveLocation([string]$ExceptId) {
 function Resolve-CopySourceId([string]$Kind) {
     $part = @($copy.Parts | Where-Object { $_.SourceKind -ceq $Kind })[0]
     if ($part -and $part.SourceId) { return [string]$part.SourceId }
+    if ($onPremSource) { return (Resolve-ReadMailboxId $Kind $null $null) }
     $arguments = @{ Mailbox = $Kind; TenantId = $TenantId; UserPrincipalName = $UserPrincipalName; PrimaryMailboxId = $PrimaryMailboxId; ArchiveMailboxId = $ArchiveMailboxId; LocationsFile = $LocationsFile }
     if (-not $copy.Both) { $arguments.MailboxId = $MailboxId }
     elseif ($Kind -eq 'Primary' -and -not $PrimaryMailboxId -and -not $LocationsFile) { $arguments.MailboxId = $UserPrincipalName }
@@ -1545,6 +1692,8 @@ function Resolve-CopyTarget {
 
 # The source of a copy is never the target.
 function Assert-CopySource([string]$SourceId) {
+    # the same address on two Exchange Servers is two mailboxes; an Exchange Server mailbox is never an Exchange Online one
+    if ($onPremSource -and $onPremTarget -and $SourceServer -ine $TargetServer) { return }
     foreach ($part in @($copy.Parts)) {
         if ($part.TargetId -and $SourceId -ieq $part.TargetId) {
             throw "The source and the target are the same mailbox location ($($part.TargetKind) mailbox $SourceId): a copy writes into another location. Choose another $(if ($copy.Both) { '-TargetLayout, ' })-TargetMailbox, another -TargetMailboxId, or another source. Nothing was read."
@@ -1563,6 +1712,14 @@ function Write-CopyPlan {
     }
     if ($copy.Both) { $arguments.Parts = @($copy.Parts | ForEach-Object { [pscustomobject]@{ SourceKind = $_.SourceKind; TargetKind = $_.TargetKind; Root = $_.Root } }) }
     if ($arrivalPeriod) { $arguments.Period = $arrivalPeriod.Describe() }
+    if ($onPremSource -or $onPremTarget) {
+        $signIn = @(
+            if ($onPremSource) { "reads the Exchange Server $onPremSourceHost as $(if ($SourceCredential) { $SourceCredential.UserName } else { 'the account running the tool' }), by $onPremSourceAccess" }
+            if ($onPremTarget) { "writes into the Exchange Server $(([uri]$TargetServer).Host) as $(if ($TargetCredential) { $TargetCredential.UserName } else { 'the account running the tool' }), by $onPremAccess" }
+            if (-not $onPremTarget) { "writes into Exchange Online $(if ($useCertificate) { 'as the application' } else { "as $UserPrincipalName (delegated: the mailbox of that account only)" })" }
+        )
+        $arguments.SignInText = ($signIn -join '; ')
+    }
     Show-MbtCopyPlan @arguments
     Write-MbtPeriodPlanNote
     Write-MbtItem WARN 'WhatIf: nothing was exported, no store was created and nothing was written into the target mailbox.'
@@ -1576,7 +1733,7 @@ function Test-CopyExportDone {
         Set-CopySourceId $part.SourceKind $sourceId
         Assert-CopySource $sourceId
     }
-    if (-not $script:store) { $script:store = Open-MbtExportStore -Path $StorePath -Name 'export' -Source "$UserPrincipalName ($TenantId)" }
+    if (-not $script:store) { $script:store = Open-MbtExportStore -Path $StorePath -Name 'export' -Source $(if ($onPremSource) { $storeSourceText } else { "$UserPrincipalName ($TenantId)" }) }
     Set-MbtCopyStoreKey -Store $store -Key (Get-CopyStoreKey) -StorePath $StorePath
     $done = $store.GetExportOption('copy.export')
     if (-not $done -or $Force) { return $false }
@@ -1590,7 +1747,7 @@ function Test-CopyExportDone {
 
 # The key that says a store is the store of this copy: what is read (the choice) and from which mailbox locations.
 function Get-CopyStoreKey {
-    $sources = (@($copy.Parts | ForEach-Object { $_.SourceId.ToLowerInvariant() }) -join '+')
+    $sources = (@($copy.Parts | ForEach-Object { $_.SourceId.ToLowerInvariant() }) -join '+') + $(if ($onPremSource) { '@' + $SourceServer.ToLowerInvariant() })
     return ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($copy.ChoiceKey + '|' + $sources)))).Substring(0, 16).ToLowerInvariant())
 }
 
@@ -1635,6 +1792,12 @@ function Enter-CopyImport([int]$Index) {
 # What a plan (-WhatIf) of an export with a period says about its numbers: the folder totals are the most the export can take; the period is applied while the items are listed.
 function Write-MbtPeriodPlanNote {
     if (-not $arrivalPeriod) { return }
+    if ($onPremSource) {
+        $note = "period ($($arrivalPeriod.Describe())): the numbers above are the totals of the folders, the most this export can take. The period is applied while the items are listed during the export, on the received date of the messages that the Exchange Server gives in the listing of each folder (an item that is not a message, such as a calendar item or a contact, and a message without a received date use the arrival date in the mailbox, and the end of the export says which); the end of the export gives the exact numbers (items kept, items outside the period)."
+        Write-MbtItem INFO $note
+        Write-MbtEvent info ([ordered]@{ msg = $note })
+        return
+    }
     $available = Get-MbtReceivedDateAvailability
     $dateText = if ($available.Available) { 'on the received date of the messages, asked to the Mail API folder by folder (an item that is not a message, such as a calendar item or a contact, and a folder the Mail API refuses use the arrival date in the mailbox, and the end of the export says which)' }
         else { "on the arrival date in the mailbox, not the received date ($($available.Reason))" }
@@ -1731,6 +1894,16 @@ function Invoke-BatchRun {
     $batchOnPrem = $onPremTarget -or ($stored.Contains('OnPremises') -and [bool]$stored.OnPremises)
     if ($onPremTarget) { $pass['TargetServer'] = $TargetServer; $pass['TargetAccess'] = $onPremAccess }
     elseif ($batchOnPrem) { $script:TargetServer = [string]$pass['TargetServer']; $script:onPremAccess = if ($pass['TargetAccess']) { [string]$pass['TargetAccess'] } else { 'Impersonation' } }
+    # an Exchange Server source: given now, or kept by the first run of the batch
+    $batchOnPremSource = $onPremSource -or ($stored.Contains('OnPremisesSource') -and [bool]$stored.OnPremisesSource)
+    if ($onPremSource) { $pass['SourceServer'] = $SourceServer; $pass['SourceAccess'] = $onPremSourceAccess }
+    elseif ($batchOnPremSource) {
+        $script:SourceServer = [string]$pass['SourceServer']; $script:onPremSource = $true
+        $script:onPremSourceAccess = if ($pass['SourceAccess']) { [string]$pass['SourceAccess'] } else { 'Impersonation' }
+        $script:onPremSourceHost = ([uri]$script:SourceServer).Host
+    }
+    # nothing is signed in to in Microsoft 365 when every mailbox the batch reads and writes is on an Exchange Server
+    $noGraphSignIn = switch ($Mode) { 'Export' { $batchOnPremSource } 'Copy' { $batchOnPremSource -and $batchOnPrem } default { $batchOnPrem } }
     $givenAuth = $useCertificate -or $boundParameters.ContainsKey('UserPrincipalName') -or $boundParameters.ContainsKey('TenantId') -or $boundParameters.ContainsKey('ClientId')
     $appOnly = [bool]$useCertificate
     $signInUser = if ($appOnly) { '' } else { [string]$UserPrincipalName }
@@ -1751,19 +1924,20 @@ function Invoke-BatchRun {
     $storeBase = if ($boundParameters.ContainsKey('StorePath')) { $StorePath } elseif ($batch -and $stored.Contains('StoreBase') -and $stored.StoreBase) { [string]$stored.StoreBase } else { Join-Path (Join-Path $work 'stores') $id }
     $parallel = if ($boundParameters.ContainsKey('ParallelMailboxes')) { $ParallelMailboxes } elseif ($batch -and $batch.Contains('parallel')) { [int]$batch.parallel } else { 1 }
     # an import into an Exchange Server signs in to nothing in Microsoft 365: each line names its mailbox by its address
-    if ($batchOnPrem -and $Mode -ne 'Copy') { $signInUser = '' }
-    if (-not $appOnly -and -not $signInUser -and -not ($batchOnPrem -and $Mode -ne 'Copy')) { & $stop @('Delegated sign-in needs the account that signs in: give -UserPrincipalName (or set Tenant.UserPrincipalName in the configuration), or sign in as the application (-AppOnly).'); return }
-    $option = @{ AppOnly = $appOnly; SignInUser = $signInUser; OutputPst = $globalOutput; StoreBase = $storeBase; Pass = $pass; OnPremises = $batchOnPrem }
+    if ($noGraphSignIn) { $signInUser = '' }
+    if (-not $appOnly -and -not $signInUser -and -not $noGraphSignIn) { & $stop @('Delegated sign-in needs the account that signs in: give -UserPrincipalName (or set Tenant.UserPrincipalName in the configuration), or sign in as the application (-AppOnly).'); return }
+    $option = @{ AppOnly = $appOnly; SignInUser = $signInUser; OutputPst = $globalOutput; StoreBase = $storeBase; Pass = $pass; OnPremises = $batchOnPrem; OnPremisesSource = $batchOnPremSource }
 
     # the whole CSV file, before anything starts
     if ($MailboxCsv) {
-        $csv = if ($Mode -eq 'Export') { Read-MbtBatchCsv -Path $MailboxCsv -DefaultLocation $Mailbox -OutputPst $globalOutput -StoreBase $storeBase -SignedInUser $signInUser -AppOnly:$appOnly }
+        $csv = if ($Mode -eq 'Export') { Read-MbtBatchCsv -Path $MailboxCsv -DefaultLocation $Mailbox -OutputPst $globalOutput -StoreBase $storeBase -SignedInUser $signInUser -AppOnly:$appOnly -OnPremisesSource:$batchOnPremSource }
         elseif ($Mode -eq 'Copy') {
             $choice = @{ IncludeRecoverableItems = [bool]$IncludeRecoverableItems }
+            if ($batchOnPremSource) { $choice.SourceServer = $SourceServer }
             if ($Folder) { $choice.Folder = $Folder }
             if ($arrivalPeriod) { $choice.Period = $arrivalPeriod }
             if ($RecoverableItemsFolders) { $choice.RecoverableItemsFolders = $RecoverableItemsFolders }
-            Read-MbtCopyBatchCsv -Path $MailboxCsv -DefaultSourceLocation $Mailbox -DefaultTargetLocation $TargetMailbox -DefaultTargetLayout $TargetLayout -DefaultTargetRoot $TargetRoot -DefaultTargetArchiveRoot $TargetArchiveRoot -StoreBase $storeBase -Choice $choice -SignedInUser $signInUser -AppOnly:$appOnly -OnPremisesTarget:$batchOnPrem
+            Read-MbtCopyBatchCsv -Path $MailboxCsv -DefaultSourceLocation $Mailbox -DefaultTargetLocation $TargetMailbox -DefaultTargetLayout $TargetLayout -DefaultTargetRoot $TargetRoot -DefaultTargetArchiveRoot $TargetArchiveRoot -StoreBase $storeBase -Choice $choice -SignedInUser $signInUser -AppOnly:$appOnly -OnPremisesTarget:$batchOnPrem -OnPremisesSource:$batchOnPremSource
         }
         else { Read-MbtImportBatchCsv -Path $MailboxCsv -Mode $Mode -DefaultLocation $Mailbox -DefaultTargetRoot $TargetRoot -DefaultSourceMailbox $SourceMailbox -MergeWellKnown:$MergeWellKnown -SignedInUser $signInUser -AppOnly:$appOnly -WorkFolder $work -OnPremisesTarget:$batchOnPrem }
         if ($csv.Problems.Count) { & $stop $csv.Problems; return }
@@ -1812,6 +1986,15 @@ function Invoke-BatchRun {
 
     # one sign-in for the whole batch: the account or the application is checked here, and what is cached serves every mailbox silently
     if ($counts.Complete -lt $counts.Total) {
+        if ($batchOnPremSource) {
+            # the account of the Exchange Server of the source, checked on the first line that is not complete (each line opens its own mailbox)
+            $firstSource = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
+            if (-not $firstSource) { $firstSource = @($batch.rows)[0] }
+            $sourceAddress = if ($Mode -eq 'Copy') { [string]$firstSource.sourceUpn } else { [string]$firstSource.upn }
+            $sourceLocation = if ($Mode -eq 'Copy') { [string]$firstSource.sourceLocation } else { [string]$firstSource.location }
+            Connect-OnPremSource (ConvertTo-MbtExchangeMailboxId -Address $sourceAddress -Mailbox $(if ($sourceLocation -eq 'Archive') { 'Archive' } else { 'Primary' }))
+            Disconnect-MbtExchangeServer -Role Source
+        }
         if ($batchOnPrem) {
             # the account of the Exchange Server, checked on the first line that is not complete (each line opens its own mailbox)
             $firstRow = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
@@ -1820,8 +2003,8 @@ function Invoke-BatchRun {
             Connect-OnPremTarget (ConvertTo-MbtExchangeMailboxId -Address ([string]$firstRow.upn) -Mailbox $firstKind)
             Disconnect-MbtExchangeServer
         }
-        if (-not ($batchOnPrem -and $Mode -ne 'Copy')) {
-            if ($appOnly) { $script:UserPrincipalName = if ($Mode -eq 'Copy') { [string]@($batch.rows)[0].sourceUpn } else { [string]@($batch.rows)[0].upn } }
+        if (-not $noGraphSignIn) {
+            if ($appOnly) { $script:UserPrincipalName = if ($Mode -eq 'Copy' -and -not $batchOnPremSource) { [string]@($batch.rows)[0].sourceUpn } else { [string]@($batch.rows)[0].upn } }
             $null = Connect-ForTransfer
             Disconnect-MbtGraph
         }
@@ -1914,7 +2097,9 @@ try {
             }
             'Export' {
                 if ($batchMode) { Invoke-BatchRun; break }
-                $null = Connect-ForTransfer
+                # an Exchange Server source is read through EWS (each mailbox is opened before it is read); Microsoft 365 is signed in to for the Exchange Online target of a copy only
+                if ($onPremSource) { Connect-OnPremSource $null }
+                if (-not $onPremSource -or ($Mode -eq 'Copy' -and -not $onPremTarget)) { $null = Connect-ForTransfer }
                 # a copy checks its target and its store before it reads anything; an export half that is already complete is not done again
                 if ($Mode -eq 'Copy') {
                     Resolve-CopyTarget
@@ -1922,7 +2107,7 @@ try {
                 }
                 # read-only: the folder trees are read once for the whole run, and the reading says how far it is
                 Write-MbtJobStep -Id tree -State running -Msg $(if ($SelectionFile) { 'Reading your selection' } else { 'Reading the folder tree' })
-                Start-MbtPhaseProgress -Step tree
+                Start-MbtPhaseProgress -Step tree -OnPremisesSource:$onPremSource
                 $plan = $null
                 # what the run exports: everything asked by -Mailbox / -MailboxId / -Folder (one unit without a plan), or one unit per mailbox of -SelectionFile
                 $units = @([pscustomobject]@{ Plan = $null; Kind = $null; Id = $null })
@@ -1931,12 +2116,16 @@ try {
                     if ($Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
                     $units = @()
                     foreach ($selection in @(Read-MbtBrowseSelectionSet -Path $SelectionFile)) {
+                        if ($onPremSource -and -not (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of Exchange Online ($($selection.MailboxId)): with -SourceServer an export reads an Exchange Server mailbox (select it with -Mode Browse -SourceServer ...)." }
+                        if (-not $onPremSource -and (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of an Exchange Server ($($selection.MailboxId)): give -SourceServer (and -SourceAccess, -SourceCredential) to read it." }
                         $selectedId = ConvertTo-MbtMailboxId -Value $selection.MailboxId -TenantId $TenantId
                         if ($mailboxGiven -and $Mailbox -ne $selection.Kind) { throw "-Mailbox $Mailbox does not match the selection, which is of the $($selection.Kind) mailbox." }
+                        if ($onPremSource -and $onPremSourceAddress -and $onPremSourceAddress -ine [MailboxTransfer.EwsMailbox]::Address($selectedId)) { throw "-MailboxId $onPremSourceAddress is not the mailbox of the selection ($([MailboxTransfer.EwsMailbox]::Address($selectedId)))." }
+                        if ($onPremSource) { Test-OnPremSourceMailbox $selectedId }
                         if ($MailboxId -and (ConvertTo-MbtMailboxId -Value $MailboxId -TenantId $TenantId) -ine $selectedId) { throw "-MailboxId $MailboxId is not the mailbox of the selection ($selectedId)." }
                         Write-MbtItem INFO ("selection {0}: {1} entr{2} for the {3} mailbox {4}" -f $SelectionFile, $selection.Entries.Count, $(if ($selection.Entries.Count -eq 1) { 'y' } else { 'ies' }), $selection.Kind, $selectedId)
                         # a selection made on an archive still resolves when a folder moved to an auxiliary archive since: the other archives are searched by folder entry key
-                        $also = if ($selection.Kind -in 'Archive', 'AuxArchive') { @(Get-OtherArchiveLocation $selectedId) } else { @() }
+                        $also = if ($selection.Kind -in 'Archive', 'AuxArchive' -and -not $onPremSource) { @(Get-OtherArchiveLocation $selectedId) } else { @() }
                         $selectionPlan = Resolve-MbtBrowsePlan -Selection $selection -AlsoSearch $also -RecoverableItemsFolders $RecoverableItemsFolders
                         Show-MbtExportPlan -Plan $selectionPlan -AtMost:([bool]$arrivalPeriod)
                         if (-not $selectionPlan.IsComplete) { throw "-SelectionFile: $($selectionPlan.Problems.Count) problem(s), nothing was exported. Remove those entries from the selection (or select them again) and run again." }
@@ -1970,15 +2159,16 @@ try {
                     foreach ($kind in $(if ($asked -eq 'All') { @('Primary', 'Archive') } else { @($asked) })) {
                         try {
                             $id = if ($Mode -eq 'Copy' -and $copy.Both) { Resolve-CopySourceId $kind }
-                            else { Resolve-MbtMailboxId -Mailbox $kind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $(if ($asked -ne 'All') { $MailboxId }) -Store $store -LocationsFile $LocationsFile }
+                            else { Resolve-ReadMailboxId $kind $(if ($asked -ne 'All') { $MailboxId }) $store }
                             if ($Mode -eq 'Copy') { Assert-CopySource $id; Set-CopySourceId $kind $id }
+                            if ($onPremSource) { Test-OnPremSourceMailbox $id }
                             $targets.Add([pscustomobject]@{ Kind = $kind; Id = $id })
                         } catch {
                             if ($asked -ne 'All') { throw }
                             Write-MbtItem WARN "the $kind mailbox cannot be planned: $($_.Exception.Message)"
                         }
                     }
-                    if ($asked -eq 'All' -and $Mode -ne 'Copy') {
+                    if ($asked -eq 'All' -and $Mode -ne 'Copy' -and -not $onPremSource) {
                         foreach ($a in @(Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -LocationsFile $LocationsFile -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -SkipGraph -NoSave -Verbose:$false | Where-Object Kind -EQ 'AuxArchive')) {
                             $targets.Add([pscustomobject]@{ Kind = 'AuxArchive'; Id = $a.MailboxId })
                         }
@@ -1994,7 +2184,7 @@ try {
                             $sumItems += $totals.Items; $sumBytes += $totals.KnownSizeBytes; if (-not $totals.SizeComplete) { $sumUnknown = $true }
                         } catch { Write-MbtItem WARN "the folders of the $($tg.Kind) mailbox $($tg.Id) could not be read: $($_.Exception.Message)" }
                     }
-                    if ($asked -in 'Archive', 'All') { Write-MbtDetail 'an auto-expanding archive: the items of its expanded folders live in auxiliary archives; the export follows them and records them under the folder of the main archive' }
+                    if ($asked -in 'Archive', 'All' -and -not $onPremSource) { Write-MbtDetail 'an auto-expanding archive: the items of its expanded folders live in auxiliary archives; the export follows them and records them under the folder of the main archive' }
                     if ($Mode -eq 'Copy') { Stop-MbtPhaseProgress; Write-MbtJobStep -Id tree -State done; Write-CopyPlan -Items $sumItems -Bytes $sumBytes -SizeUnknown $sumUnknown; break }
                     Write-MbtItem INFO ("total: {0}{1} item(s), {2}{3}; about {4} PST file(s) of at most {5} if converted ({6})" -f $(if ($arrivalPeriod) { 'at most ' }), $sumItems, (Format-MbtBytes $sumBytes), $(if ($sumUnknown) { ' announced (some folders give no size)' } else { ' announced' }),
                         [math]::Max(1, [math]::Ceiling($sumBytes / $pstMaxBytes)), (Format-MbtBytes $pstMaxBytes), $(if ($OutputPst) { $OutputPst } else { 'give -OutputPst to convert' }))
@@ -2004,10 +2194,10 @@ try {
                     if (-not $PSCmdlet.ShouldProcess($StorePath, "Export $($targets.Count) location(s) into the store")) { Write-MbtItem WARN 'WhatIf: nothing was exported and no store was created.' }
                     break
                 }
-                if (-not $store) { $store = Open-MbtExportStore -Path $StorePath -Name 'export' -Source "$UserPrincipalName ($TenantId)" }
+                if (-not $store) { $store = Open-MbtExportStore -Path $StorePath -Name 'export' -Source $(if ($onPremSource) { $storeSourceText } else { "$UserPrincipalName ($TenantId)" }) }
                 if ($Mailbox -eq 'All' -and $MailboxId) { throw '-MailboxId is one location: it cannot be combined with -Mailbox All.' }
-                # the locations given up front (operator file, parameters, Graph) are recorded in the store, with how they were learned
-                $known = @(Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -LocationsFile $LocationsFile -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -SkipGraph -Verbose:$false)
+                # the locations given up front (operator file, parameters, Graph) are recorded in the store, with how they were learned (an Exchange Server mailbox has no other location than its Primary and its Archive)
+                $known = if ($onPremSource) { @() } else { @(Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -LocationsFile $LocationsFile -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -SkipGraph -Verbose:$false) }
                 $auxKnown = @($known | Where-Object Kind -EQ 'AuxArchive')
                 if ($auxKnown) { Write-MbtItem INFO ("{0} auxiliary archive(s) known: {1}" -f $auxKnown.Count, (($auxKnown | ForEach-Object { "$($_.MailboxId) [$($_.Source)]" }) -join ', ')) }
                 $failures = 0
@@ -2019,9 +2209,10 @@ try {
                     # a plan names folders of several mailboxes when a folder moved to an auxiliary archive: each mailbox exports its own part
                     $subPlan = if ($plan) { $plan.ForMailbox($Id) }
                     if ($plan -and $subPlan.Folders.Count -eq 0) { Write-MbtItem INFO "nothing of the selection is in the $Kind mailbox $Id"; return }
+                    if ($onPremSource) { Test-OnPremSourceMailbox $Id }
                     Write-MbtItem INFO "exporting the $Kind mailbox $Id into $StorePath"
                     $exported[$Id.ToLowerInvariant()] = $true
-                    $r = Export-MbtMailbox -Store $store -MailboxId $Id -Kind $Kind -UserPrincipalName $UserPrincipalName -Concurrency $Concurrency `
+                    $r = Export-MbtMailbox -Store $store -MailboxId $Id -Kind $Kind -UserPrincipalName $(if ($onPremSource) { [MailboxTransfer.EwsMailbox]::Address($Id) } else { $UserPrincipalName }) -Concurrency $Concurrency `
                         -BatchItems $BatchItems -BatchBytes ([long]$BatchMiB * 1MB) -MaxAttempts $MaxAttempts -NotReadyTrip $NotReadyTrip -SkipInventory:$SkipInventory -Folder $Folder -Plan $subPlan -IncludeRecoverableItems:$IncludeRecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -Period $arrivalPeriod -TempPath $TempPath -IntervalSeconds $IntervalSeconds
                     if ($r.Error) { throw $r.Error.Message }
                     if ($arrivalPeriod) {
@@ -2050,7 +2241,7 @@ try {
                 foreach ($kind in $kinds) {
                     try {
                         $id = if ($Mode -eq 'Copy' -and $copy.Both) { Resolve-CopySourceId $kind }
-                        else { Resolve-MbtMailboxId -Mailbox $kind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $(if ($asked -ne 'All') { $MailboxId }) -Store $store -LocationsFile $LocationsFile }
+                        else { Resolve-ReadMailboxId $kind $(if ($asked -ne 'All') { $MailboxId }) $store }
                         if ($Mode -eq 'Copy') { Assert-CopySource $id }
                         Invoke-OneExport $kind $id
                     } catch {
@@ -2059,7 +2250,7 @@ try {
                         Write-MbtItem FAIL "export of the $kind mailbox failed: $($_.Exception.Message)"
                     }
                 }
-                if ($asked -eq 'All' -and $Mode -ne 'Copy') {
+                if ($asked -eq 'All' -and $Mode -ne 'Copy' -and -not $onPremSource) {
                     # the auxiliary archives learned while the main archive was exported are exported by themselves too (their own tree; folders the
                     # main archive already records are not recorded twice); one that cannot be listed is reported and does not stop the others
                     $aux = @(Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -SkipGraph -NoSave -Verbose:$false | Where-Object Kind -EQ 'AuxArchive')
@@ -2140,18 +2331,18 @@ try {
                 if ($Mailbox -eq 'All') { throw '-Mailbox All is for Export. Browse one mailbox: Primary, Archive or AuxArchive (-MailboxId).' }
                 if ($SaveSelection -and -not $Folder) { throw '-SaveSelection needs -Folder (the folder to select; with -ItemId, the items of it).' }
                 if ($ItemId -and -not $Folder) { throw '-ItemId needs -Folder.' }
-                $null = Connect-ForTransfer
+                if ($onPremSource) { Connect-OnPremSource $null } else { $null = Connect-ForTransfer }
                 if ($storeExists) { $store = Open-MbtExportStore -Path $StorePath -ReadOnly }
                 $kind = Get-AskedKind
-                $id = Resolve-MbtMailboxId -Mailbox $kind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId `
-                    -MailboxId $MailboxId -Store $store -LocationsFile $LocationsFile
+                $id = Resolve-ReadMailboxId $kind $MailboxId $store
+                if ($onPremSource) { Test-OnPremSourceMailbox $id }
                 $loc = New-MbtBrowseLocation -Kind $kind -MailboxId $id
-                Write-MbtItem INFO ("browsing the {0} mailbox {1} ({2})" -f $kind, $id, $(if ($loc.HasMailApi) { 'Microsoft Graph Mail API' } else { 'import-export API only: the Mail API does not reach an auxiliary archive' }))
+                Write-MbtItem INFO ("browsing the {0} mailbox {1} ({2})" -f $kind, $id, $(if ($onPremSource) { "Exchange Web Services of the Exchange Server $onPremSourceHost" } elseif ($loc.HasMailApi) { 'Microsoft Graph Mail API' } else { 'import-export API only: the Mail API does not reach an auxiliary archive' }))
                 $watch = [Diagnostics.Stopwatch]::StartNew()
                 if (-not $Folder) {
                     $tree = Get-MbtBrowseFolder -Location $loc -AsTree -RecoverableItems:($RecoverableItems -or $IncludeRecoverableItems) -RecoverableItemsFolders $RecoverableItemsFolders
                     # a folder in the main archive and in an auxiliary archive: where its items are (the other side's tree is read for it)
-                    if ($kind -in 'Archive', 'AuxArchive' -and ($ShowMoves -or $kind -eq 'Archive')) {
+                    if ($kind -in 'Archive', 'AuxArchive' -and ($ShowMoves -or $kind -eq 'Archive') -and -not $onPremSource) {
                         try {
                             $sides = @(Get-OtherArchiveLocation $id | Where-Object { ($kind -eq 'Archive' -and $_.Kind -eq 'AuxArchive') -or ($kind -eq 'AuxArchive' -and $_.Kind -eq 'Archive') })
                             $trees = @($tree) + @($sides | ForEach-Object { Get-MbtBrowseFolder -Location $_ -AsTree })
@@ -2260,9 +2451,10 @@ try {
                         $r = Export-MbtEml @emlArgs -Store $store
                     }
                     'Live' {
-                        $null = Connect-ForTransfer
+                        if ($onPremSource) { Connect-OnPremSource $null } else { $null = Connect-ForTransfer }
                         $kind = Get-AskedKind
-                        $id = Resolve-MbtMailboxId -Mailbox $kind -TenantId $TenantId -UserPrincipalName $UserPrincipalName -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -MailboxId $MailboxId -LocationsFile $LocationsFile
+                        $id = Resolve-ReadMailboxId $kind $MailboxId $null
+                        if ($onPremSource) { Test-OnPremSourceMailbox $id }
                         $loc = New-MbtBrowseLocation -Kind $kind -MailboxId $id
                         if ($arrivalPeriod) { $emlArgs.Period = $arrivalPeriod }
                         $r = Export-MbtEml @emlArgs -Location $loc
@@ -2461,6 +2653,7 @@ try {
     if ($store) { $store.Dispose() }
     Stop-MbtPhaseProgress
     Disconnect-MbtGraph
+    Disconnect-MbtExchangeServer
     Stop-MbtStopWatch
     Stop-MbtKeepAwake
     Close-MbtEventLog

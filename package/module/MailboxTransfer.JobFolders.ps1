@@ -434,7 +434,7 @@ function Get-MbtJobResumeText {
     elseif ([string](Get-MbtJobField $Job 'Batch' '')) { $problem = "This job belongs to the batch $(Get-MbtJobField $Job 'Batch' ''). A batch is continued from the command line: run the same command with -ResumeBatch $(Get-MbtJobField $Job 'Batch' '')." }
     elseif ($null -eq $Request) { $problem = 'This job has no request.json, so nothing says what it ran. Run its command again from the command line.' }
     elseif ([string](Get-MbtJobField $Request 'Source' '') -eq 'cli') {
-        if ([bool](Get-MbtJobField $Request 'NeedsSecret' $false)) { $problem = 'This job was started with a password (the certificate password of -CertificatePassword, or the Exchange Server password of -TargetCredential), which is never saved. Run its command again with it.' }
+        if ([bool](Get-MbtJobField $Request 'NeedsSecret' $false)) { $problem = 'This job was started with a password (the certificate password of -CertificatePassword, or the Exchange Server password of -TargetCredential or -SourceCredential), which is never saved. Run its command again with it.' }
         else {
             $folder = [string](Get-MbtJobField $Request 'WorkingDirectory' '')
             if (-not $folder -or -not [IO.Directory]::Exists($folder)) { $problem = "This job ran in the folder '$folder', which is not there any more. Its journals and its relative paths are relative to that folder: create it again, or run its command again from the command line." }

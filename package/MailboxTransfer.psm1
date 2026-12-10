@@ -1131,15 +1131,17 @@ function Test-MbtMailboxId {
 function ConvertTo-MbtMailboxId {
     <#
     .SYNOPSIS
-        Physical mailbox id "MBX:<mailbox guid>@<tenant id>" from that form or from the bare mailbox guid (the tenant id is added).
+        Physical mailbox id "MBX:<mailbox guid>@<tenant id>" from that form or from the bare mailbox guid (the tenant id is added); the id of an Exchange Server mailbox (EWS:<address>) is returned as it is.
     .DESCRIPTION
         The guids of a user's mailboxes come from Exchange Online PowerShell:
             Get-MailboxLocation -User <upn> | Format-Table MailboxLocationType, MailboxGuid
         (MailboxLocationType Primary, MainArchive, AuxArchive).
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Value, [Parameter(Mandatory)][string]$TenantId)
+    param([Parameter(Mandatory)][string]$Value, [Parameter(Mandatory)][AllowEmptyString()][string]$TenantId)
     $v = $Value.Trim()
+    # the id of a mailbox of an Exchange Server (EWS:<address>, EWS:<address>#archive) has no tenant: it is given back in its canonical form
+    if (Test-MbtExchangeMailboxId $v) { return (ConvertTo-MbtExchangeMailboxId -Address $v -Mailbox $(if ($v -match '(?i)#archive$') { 'Archive' } else { 'Primary' })) }
     $guid = [guid]::Empty
     $tenantGuid = [guid]::Empty
     # The canonical form is lower case, so the same mailbox always gets the same id whatever the operator typed.
@@ -2835,7 +2837,9 @@ function Get-MbtCopyChoiceKey {
         whatever the case of the text. The default store of a copy is named after it: another choice never lands in the store of this one.
     #>
     [CmdletBinding()]
-    param([string]$Kind = 'Primary', [string]$SelectionFile, [string]$Folder, $Period, [switch]$IncludeRecoverableItems, [string[]]$RecoverableItemsFolders)
+    param([string]$Kind = 'Primary', [string]$SelectionFile, [string]$Folder, $Period, [switch]$IncludeRecoverableItems, [string[]]$RecoverableItemsFolders,
+        # the Exchange Server a copy reads (its normalized EWS URL): the same address on another server is another source
+        [string]$SourceServer)
     Initialize-MbtEngine
     # the selection by what it chooses (the mailbox, the folders and the items), not by the counts the browse view wrote in it: the same ticks are the same choice on another day
     $selection = ''
@@ -2848,7 +2852,9 @@ function Get-MbtCopyChoiceKey {
     }
     $folderKey = if ($Folder) { (($Folder -replace '\\', '/').Trim('/', ' ')) } else { '' }
     $names = (@($RecoverableItemsFolders | Where-Object { $_ } | ForEach-Object { $_.Trim() } | Sort-Object { $_.ToLowerInvariant() }) -join ',')
-    $text = (@($Kind, $selection, $folderKey, [MailboxTransfer.ArrivalPeriod]::KeyOf($Period), [string][bool]$IncludeRecoverableItems, $names) | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() }) -join '|'
+    $parts = @($Kind, $selection, $folderKey, [MailboxTransfer.ArrivalPeriod]::KeyOf($Period), [string][bool]$IncludeRecoverableItems, $names)
+    if ($SourceServer) { $parts += $SourceServer }
+    $text = ($parts | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() }) -join '|'
     return ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))).Substring(0, 8).ToLowerInvariant())
 }
 
@@ -2921,6 +2927,8 @@ function Show-MbtCopyPlan {
         [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$SourceKind, [string]$What = 'the whole mailbox',
         [Parameter(Mandatory)][string]$Target, [Parameter(Mandatory)][string]$TargetKind, [string]$TargetRoot, [string]$MappingFile,
         [Parameter(Mandatory)][string]$StorePath, [long]$Items, [double]$Bytes, [switch]$SizeUnknown, [switch]$AtMost, [string]$Period, [switch]$AppOnly, [string]$SignedIn,
+        # a copy that reads or writes an Exchange Server: the sign-in line, in words (nothing is signed in to in Microsoft 365 for an Exchange Server)
+        [string]$SignInText,
         # a copy of the Primary and the Archive: one object per part (SourceKind, TargetKind, Root); the write line is then one line for each part
         [object[]]$Parts
     )
@@ -2944,7 +2952,8 @@ function Show-MbtCopyPlan {
     $seconds = Get-MbtCopyEstimate -Bytes $Bytes
     if ($seconds -gt 0) { Write-MbtItem INFO ("time:  {0}{1}, dominated by the import at the observed rate of about 4 GiB per hour per target mailbox (the reading before it is faster). The real time depends on the service" -f $(if ($SizeUnknown -or $AtMost) { 'at least ' } else { '' }), (Format-MbtCopyDuration $seconds)) }
     else { Write-MbtItem INFO 'time:  cannot be estimated (the service announces no size); the import goes at about 4 GiB per hour per target mailbox' }
-    if ($AppOnly) { Write-MbtItem INFO 'sign-in: as the application: it reads and writes the mailboxes of its scope' }
+    if ($SignInText) { Write-MbtItem INFO ('sign-in: ' + $SignInText) }
+    elseif ($AppOnly) { Write-MbtItem INFO 'sign-in: as the application: it reads and writes the mailboxes of its scope' }
     elseif ($SignedIn) { Write-MbtItem INFO "sign-in: delegated as ${SignedIn}: it reads what that account can read and writes into the mailbox of that account only" }
 }
 
@@ -3232,7 +3241,21 @@ function Get-MbtStoreStatus {
         [pscustomobject]@{ Mailbox = $m; Items = $Store.GetItemStats($m.Id); Tree = $Store.GetFolderTree($m.Id) }
     }
     $jobs = foreach ($j in $Store.GetImportJobs()) { [pscustomobject]@{ Job = $j; States = $Store.GetImportStats($j.JobId) } }
-    [pscustomobject]@{ Name = $Store.Name; Source = $Store.Source; CreatedUtc = $Store.CreatedUtc; Stats = $stats; Mailboxes = @($mailboxes); ImportJobs = @($jobs); Locations = @($Store.GetLocations()) }
+    [pscustomobject]@{ Name = $Store.Name; Source = $Store.Source; CreatedUtc = $Store.CreatedUtc; Stats = $stats; Mailboxes = @($mailboxes); ImportJobs = @($jobs); Locations = @($Store.GetLocations()); SourceServer = (Get-MbtStoreSourceServer -Store $Store) }
+}
+
+function Get-MbtStoreSourceServer {
+    <#
+    .SYNOPSIS
+        The Exchange Server (on-premises) an export store was filled from: Server (the EWS URL) and Access (Impersonation or FullAccess); $null for a store filled from Exchange Online.
+        A job that continues the store (-ResumeJob, Continue in the console) reads the same server: the account and its password are never recorded.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Store)
+    Initialize-MbtEngine
+    $recorded = [MailboxTransfer.ExportJob]::ParseSourceServer($Store.GetExportOption([MailboxTransfer.ExportJob]::SourceServerOption))
+    if (-not $recorded) { return $null }
+    return [pscustomobject]@{ Server = [string]$recorded[0]; Access = [string]$recorded[1] }
 }
 
 function Show-MbtStoreStatus {
@@ -3241,6 +3264,7 @@ function Show-MbtStoreStatus {
     param([Parameter(Mandatory)]$Status, [int]$MaxFolders = 200)
     $st = $Status.Stats
     Write-MbtItem INFO ("store '{0}' (source {1}), created {2:u}" -f $Status.Name, $Status.Source, $Status.CreatedUtc)
+    if ($Status.PSObject.Properties['SourceServer'] -and $Status.SourceServer) { Write-MbtItem INFO ("read from the Exchange Server {0} ({1}): continue it with -SourceServer {0}" -f $Status.SourceServer.Server, $Status.SourceServer.Access) }
     Write-MbtItem INFO ("{0} mailbox(es), {1} folders, {2} items, {3} previews; {4} stored in {5} pack(s) ({6} on disk)" -f $st.Mailboxes, $st.Folders, $st.Items, $st.Previews, (Format-MbtBytes $st.StoredBytes), $st.Packs, (Format-MbtBytes $st.PackBytesOnDisk))
     if ($Status.Locations.Count) {
         Write-MbtStep 'Mailbox locations (primary, main archive, auxiliary archives of an auto-expanding archive)'
@@ -3765,7 +3789,7 @@ Export-ModuleMember -Function @(
     'Test-MbtMailboxId', 'ConvertTo-MbtMailboxId', 'Get-MbtPrimaryMailboxId', 'Test-MbtMailboxAddress', 'Resolve-MbtMailboxAddress', 'Get-MbtAccessHint', 'Get-MbtMailboxLocation', 'Read-MbtMailboxLocationFile', 'Get-MbtGraphException', 'Get-MbtMailboxTree', 'Resolve-MbtFolder', 'Get-MbtFolderItems', 'New-MbtFolderPath',
     'Export-MbtItems', 'Open-MbtExportStore', 'Save-MbtFolderTree', 'Save-MbtItemList', 'Export-MbtItemsToStore', 'Get-MbtStoreItems', 'Import-MbtStoreItem',
     'Read-MbtFxStream', 'Show-MbtFxReport', 'Import-MbtItem'
-    'Resolve-MbtMailboxId', 'Wait-MbtTransferJob', 'ConvertTo-MbtArrivalPeriod', 'Get-MbtReceivedDateAvailability', 'Get-MbtPeriodDateNote', 'Export-MbtMailbox', 'Import-MbtMapping', 'Import-MbtMailbox', 'Import-MbtPst', 'Export-MbtPstImportReport', 'Show-MbtPstImportPlan', 'Get-MbtImportUnknown', 'Resolve-MbtImportUnknown', 'Get-MbtStoreStatus', 'Show-MbtStoreStatus'
+    'Resolve-MbtMailboxId', 'Wait-MbtTransferJob', 'ConvertTo-MbtArrivalPeriod', 'Get-MbtReceivedDateAvailability', 'Get-MbtPeriodDateNote', 'Export-MbtMailbox', 'Import-MbtMapping', 'Import-MbtMailbox', 'Import-MbtPst', 'Export-MbtPstImportReport', 'Show-MbtPstImportPlan', 'Get-MbtImportUnknown', 'Resolve-MbtImportUnknown', 'Get-MbtStoreStatus', 'Get-MbtStoreSourceServer', 'Show-MbtStoreStatus'
     'Get-MbtCopyChoiceKey', 'Get-MbtCopyStorePath', 'Get-MbtCopyJobName', 'Set-MbtCopyStoreKey', 'Get-MbtCopyEstimate', 'Format-MbtCopyDuration', 'Show-MbtCopyPlan'
     'New-MbtBrowseLocation', 'Get-MbtBrowseLocation', 'Get-MbtBrowser', 'Get-MbtBrowseFolder', 'Find-MbtBrowseFolder', 'Get-MbtBrowseItem', 'Get-MbtBrowsePreview'
     'New-MbtBrowseSelection', 'Add-MbtBrowseSelection', 'Save-MbtBrowseSelection', 'Read-MbtBrowseSelection', 'Save-MbtBrowseSelectionSet', 'Read-MbtBrowseSelectionSet', 'Resolve-MbtBrowsePlan', 'Add-MbtBrowseMoveInfo', 'Format-MbtBrowseTotals'

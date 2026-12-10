@@ -169,7 +169,9 @@ function Read-MbtBatchCsv {
     param(
         [Parameter(Mandatory)][string]$Path,
         [ValidateSet('Primary', 'Archive', 'Both', 'All')][string]$DefaultLocation = 'Primary',
-        [string]$OutputPst, [string]$StoreBase, [string]$SignedInUser, [switch]$AppOnly
+        [string]$OutputPst, [string]$StoreBase, [string]$SignedInUser, [switch]$AppOnly,
+        # the mailboxes are on an Exchange Server (-SourceServer): the addresses are read by the account that signs in to it, whatever the Location (no Microsoft 365 sign-in to match them with)
+        [switch]$OnPremisesSource
     )
     Set-StrictMode -Version Latest
     $problems = [Collections.Generic.List[string]]::new()
@@ -235,7 +237,7 @@ function Read-MbtBatchCsv {
         if ($clash) { $problems.Add("line ${line}: $upn is already on line $($clash.Line) (the same mailbox for the same Location, or the same SelectionFile; upper and lower case are the same; Both covers Primary and Archive)."); continue }
         if (-not $seen.ContainsKey($key)) { $seen[$key] = [Collections.Generic.List[object]]::new() }
         $seen[$key].Add([pscustomobject]@{ Line = $line; Location = $location; Selection = $selection })
-        if (-not $selection -and $SignedInUser -and -not $AppOnly -and $location -ne 'Primary' -and $upn -ine $SignedInUser) {
+        if (-not $selection -and $SignedInUser -and -not $AppOnly -and -not $OnPremisesSource -and $location -ne 'Primary' -and $upn -ine $SignedInUser) {
             $problems.Add("line ${line}: $upn is not the signed-in account ($SignedInUser). With a delegated sign-in only its primary mailbox can be exported: use Location Primary, or sign in as the application (-AppOnly).")
             continue
         }
@@ -503,7 +505,9 @@ function Read-MbtCopyBatchCsv {
         [ValidateSet('Primary', 'Archive', 'All')][string]$DefaultSourceLocation = 'Primary',
         [ValidateSet('Primary', 'Archive')][string]$DefaultTargetLocation = 'Primary',
         [ValidateSet('', 'Mirror', 'Primary', 'Archive')][string]$DefaultTargetLayout = '',
-        [string]$DefaultTargetRoot, [string]$DefaultTargetArchiveRoot, [string]$StoreBase, [hashtable]$Choice = @{}, [string]$SignedInUser, [switch]$AppOnly, [switch]$OnPremisesTarget
+        [string]$DefaultTargetRoot, [string]$DefaultTargetArchiveRoot, [string]$StoreBase, [hashtable]$Choice = @{}, [string]$SignedInUser, [switch]$AppOnly, [switch]$OnPremisesTarget,
+        # the sources are mailboxes of an Exchange Server (-SourceServer): read by the account that signs in to it, not by the signed-in account of Microsoft 365
+        [switch]$OnPremisesSource
     )
     Set-StrictMode -Version Latest
     $problems = [Collections.Generic.List[string]]::new()
@@ -596,7 +600,7 @@ function Read-MbtCopyBatchCsv {
                 } catch { $problems.Add("line ${line}: the SelectionFile cannot be read: $($_.Exception.Message)"); $selection = '' }
             }
         }
-        if ($source -and $sourceLocation -in 'Archive', 'All' -and $SignedInUser -and -not $AppOnly -and $source -ine $SignedInUser) {
+        if ($source -and $sourceLocation -in 'Archive', 'All' -and $SignedInUser -and -not $AppOnly -and -not $OnPremisesSource -and $source -ine $SignedInUser) {
             $problems.Add("line ${line}: $source is not the signed-in account ($SignedInUser). With a delegated sign-in only its primary mailbox can be read: use SourceLocation Primary, or sign in as the application (-AppOnly).")
         }
 
@@ -625,7 +629,7 @@ function Read-MbtCopyBatchCsv {
             $layout = ''; $archiveRoot = ''
         }
 
-        if ($source -and $target -and $sourceLocation -and $targetLocation -and $source -ieq $target) {
+        if ($source -and $target -and $sourceLocation -and $targetLocation -and $source -ieq $target -and -not $OnPremisesSource -and -not $OnPremisesTarget) {
             $partPairs = [Collections.Generic.List[object]]::new()
             if ($both) {
                 $partPairs.Add(@('Primary', $(if ($layout -eq 'Archive') { 'Archive' } else { 'Primary' })))
@@ -648,7 +652,8 @@ function Read-MbtCopyBatchCsv {
     if ($StoreBase) {
         foreach ($r in $rows) {
             $key = Get-MbtCopyChoiceKey -Kind $r.SourceLocation -SelectionFile $r.SelectionFile -Folder $(if ($Choice.ContainsKey('Folder')) { $Choice.Folder }) -Period $(if ($Choice.ContainsKey('Period')) { $Choice.Period }) `
-                -IncludeRecoverableItems:($Choice.ContainsKey('IncludeRecoverableItems') -and [bool]$Choice.IncludeRecoverableItems) -RecoverableItemsFolders $(if ($Choice.ContainsKey('RecoverableItemsFolders')) { $Choice.RecoverableItemsFolders })
+                -IncludeRecoverableItems:($Choice.ContainsKey('IncludeRecoverableItems') -and [bool]$Choice.IncludeRecoverableItems) -RecoverableItemsFolders $(if ($Choice.ContainsKey('RecoverableItemsFolders')) { $Choice.RecoverableItemsFolders }) `
+                -SourceServer $(if ($Choice.ContainsKey('SourceServer')) { $Choice.SourceServer })
             $r.Store = [IO.Path]::GetFullPath((Get-MbtCopyStorePath -StoreBase $StoreBase -Source $r.SourceAddress -Kind $r.SourceLocation -Key $key))
         }
     }
@@ -871,8 +876,10 @@ function Get-MbtBatchChildArgument {
     $a.AddRange([string[]]@('-Mode', 'Export'))
     $kind = switch ([string]$Row.location) { 'Archive' { 'Archive' } 'Both' { 'All' } default { 'Primary' } }
     $signer = [string]$Option.SignInUser
-    $other = (-not $Option.AppOnly) -and $signer -and ([string]$Row.upn -ine $signer)
-    if ($Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.upn)) }
+    # a mailbox of an Exchange Server is named by its address; nothing is signed in to in Microsoft 365
+    $onPremSource = $Option.Contains('OnPremisesSource') -and [bool]$Option.OnPremisesSource
+    $other = (-not $onPremSource) -and (-not $Option.AppOnly) -and $signer -and ([string]$Row.upn -ine $signer)
+    if ($onPremSource -or $Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.upn)) }
     elseif ($other) { $a.AddRange([string[]]@('-UserPrincipalName', $signer, '-MailboxId', [string]$Row.upn)) }
     else { $a.AddRange([string[]]@('-UserPrincipalName', $signer)) }
     if ([string]$Row.selection) { $a.AddRange([string[]]@('-SelectionFile', [string]$Row.selection)) }
@@ -931,15 +938,22 @@ function Get-MbtCopyChildArgument {
     param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)][hashtable]$Option, [Parameter(Mandatory)]$Job, [Parameter(Mandatory)][string]$BatchId)
     $signer = [string]$Option.SignInUser
     $onPremises = $Option.Contains('OnPremises') -and [bool]$Option.OnPremises
+    $onPremSource = $Option.Contains('OnPremisesSource') -and [bool]$Option.OnPremisesSource
     if (-not $onPremises -and -not $Option.AppOnly -and $signer -and [string]$Row.upn -ine $signer) { throw "A delegated sign-in writes into the mailbox of the signed-in account ($signer) only: $($Row.upn) needs the application sign-in (-AppOnly). Nothing was read or written." }
     $a = [Collections.Generic.List[string]]::new()
     $a.AddRange([string[]]@('-Mode', 'Copy'))
     $other = (-not $Option.AppOnly) -and $signer -and ([string]$Row.sourceUpn -ine $signer)
-    if ($Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.sourceUpn, '-TargetMailboxId', [string]$Row.upn)) }
+    if ($onPremSource) {
+        # the source is read from the Exchange Server by its address; the Microsoft 365 account (if the target is in Exchange Online) is the target's
+        if (-not [string]$Row.selection) { $a.AddRange([string[]]@('-MailboxId', [string]$Row.sourceUpn)) }
+        if (-not $onPremises) { $a.AddRange([string[]]@('-UserPrincipalName', $(if ($Option.AppOnly -or -not $signer) { [string]$Row.upn } else { $signer }))) }
+        if ($Option.AppOnly -and -not $onPremises) { $a.AddRange([string[]]@('-TargetMailboxId', [string]$Row.upn)) }
+    }
+    elseif ($Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.sourceUpn, '-TargetMailboxId', [string]$Row.upn)) }
     elseif ($other -and -not [string]$Row.selection) { $a.AddRange([string[]]@('-UserPrincipalName', $signer, '-MailboxId', [string]$Row.sourceUpn)) }
     else { $a.AddRange([string[]]@('-UserPrincipalName', $signer)) }
     # the target on an Exchange Server is always named (the signed-in account of Microsoft 365 has no mailbox there)
-    if ($onPremises -and -not ($Option.AppOnly -or -not $signer)) { $a.AddRange([string[]]@('-TargetMailboxId', [string]$Row.upn)) }
+    if ($onPremises -and ($onPremSource -or -not ($Option.AppOnly -or -not $signer))) { $a.AddRange([string[]]@('-TargetMailboxId', [string]$Row.upn)) }
     $both = ([string]$Row.sourceLocation -eq 'All')
     if ([string]$Row.selection) { $a.AddRange([string[]]@('-SelectionFile', [string]$Row.selection)) }
     else { $a.AddRange([string[]]@('-Mailbox', [string]$Row.sourceLocation)) }

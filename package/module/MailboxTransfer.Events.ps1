@@ -576,6 +576,7 @@ function Get-MbtCapability {
         AppOnly       parameter -CertificateThumbprint of the entry script (sign-in as the application with a certificate, for every mode)
         SharedMailbox parameter -MailboxId of the entry script that takes an SMTP address / UPN (command Resolve-MbtMailboxAddress): a shared
                       mailbox or another user's mailbox is given by its address
+        ExchangeSource  parameter -SourceServer of the entry script (an Exchange Server, on-premises, read through EWS by an export, a browse or a copy)
     #>
     [CmdletBinding()]
     param([string]$EntryScript = (Join-Path $script:ToolRoot 'Invoke-MailboxTransfer.ps1'))
@@ -598,6 +599,7 @@ function Get-MbtCapability {
         EmlImport     = $modes -contains 'ImportEml'
         AppOnly       = [bool](& $has 'CertificateThumbprint')
         SharedMailbox = [bool]((& $has 'MailboxId') -and (Get-Command -Name Resolve-MbtMailboxAddress -ErrorAction SilentlyContinue))
+        ExchangeSource = [bool](& $has 'SourceServer')
         Modes         = $modes
     }
 }
