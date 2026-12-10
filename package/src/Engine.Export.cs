@@ -40,7 +40,7 @@ using System.Threading.Tasks;
 namespace MailboxTransfer
 {
     /// <summary>
-    /// The period of an export: the messages whose RECEIVED date (receivedDateTime of the Mail API, the date the operator sees in a mail client) is between From and To, both included.
+    /// The period of an export: the messages whose RECEIVED date (receivedDateTime of the Mail API, DateTimeReceived of Exchange Web Services: the date the operator sees in a mail client) is between From and To, both included.
     /// Items that have no received date (calendar items, contacts, tasks, notes) and the folders the Mail API cannot read keep the arrival date (createdDateTime of the import-export
     /// listing: the date the item arrived in THIS mailbox; in an archive the date it was moved there, for imported mail the date of the import).
     /// A bound left out is open. A date written without a time is a whole day of the local time zone (From: its first instant, To: its last one); a date and a time is used as it is.
@@ -341,6 +341,43 @@ namespace MailboxTransfer
             return StoreMailboxKind.Primary;
         }
 
+        /// <summary>The name of the value of the store that says the mailboxes were read from an Exchange Server: "<EWS URL>|Impersonation" or "<EWS URL>|FullAccess" (never an account or a password).</summary>
+        public const string SourceServerOption = "source.server";
+
+        /// <summary>The value to record for the source of an export: the Exchange Server of the API and how it is reached, or null for Exchange Online.</summary>
+        public static string SourceServerOf(MailboxApi api)
+        {
+            return api.Ews == null ? null : api.Ews.Options.Url + "|" + (api.Ews.Options.Impersonate ? "Impersonation" : "FullAccess");
+        }
+
+        /// <summary>The Exchange Server a store was filled from, and how it was reached, from its recorded value; null when the store was filled from Exchange Online (or nothing was recorded).</summary>
+        public static string[] ParseSourceServer(string recorded)
+        {
+            if (string.IsNullOrEmpty(recorded)) return null;
+            string[] p = recorded.Split('|');
+            return new[] { p[0], p.Length > 1 ? p[1] : "Impersonation" };
+        }
+
+        /// <summary>
+        /// A store holds mailboxes of one source: the Exchange Server it was filled from, or Exchange Online. A run that reads another source is refused, so that a job continued from its store
+        /// never reads Exchange Online when its mailboxes are on an Exchange Server (and the other way round), and two sources never end up in one store.
+        /// </summary>
+        static void CheckSource(MailboxApi api, ExportStore store, ExportOptions options)
+        {
+            string[] was = ParseSourceServer(store.GetExportOption(SourceServerOption));
+            string now = SourceServerOf(api);
+            if (now != null)
+            {
+                if (was != null && !string.Equals(was[0], api.Ews.Options.Url, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("This export store was filled from the Exchange Server " + was[0] + "; this run reads the Exchange Server " + api.Ews.Options.Url + ". Continuing it would mix two sources in one store. Give the same -SourceServer, or another -StorePath.");
+                if (was == null && store.GetMailboxes().Any(m => !EwsMailbox.Is(m.Id) && store.GetItemStats(m.Id).Sum(s => s.Count) > 0))
+                    throw new InvalidOperationException("This export store holds mailboxes read from Exchange Online: this run reads an Exchange Server. Continuing it would mix two sources in one store. Use another -StorePath.");
+            }
+            else if (was != null)
+                throw new InvalidOperationException("This export store was filled from the Exchange Server " + was[0] + " (" + was[1] + "): continue it with -SourceServer " + was[0] + (was[1] == "FullAccess" ? " -SourceAccess FullAccess" : "") +
+                    ". A run without it would read Exchange Online, a different source.");
+        }
+
         public static ExportJob Start(MailboxApi api, ExportStore store, ExportOptions options)
         {
             if (string.IsNullOrEmpty(options.MailboxId)) throw new ArgumentException("MailboxId is required.");
@@ -362,6 +399,7 @@ namespace MailboxTransfer
             if (options.BatchItems < 1 || options.BatchItems > MailboxApi.MaxExportBatch)
                 throw new ArgumentOutOfRangeException("options", "BatchItems must be between 1 and " + MailboxApi.MaxExportBatch + ".");
             options.Period = ArrivalPeriod.OrNull(options.Period);
+            CheckSource(api, store, options);
             var job = new ExportJob(api, store, options);
             job.Begin(job.Run);
             return job;
@@ -378,6 +416,8 @@ namespace MailboxTransfer
             tree = AddRecoverableItems(tree, ct);
             Metrics.Detail = null;
             _tree = tree;
+            string sourceServer = SourceServerOf(_api);
+            if (sourceServer != null) _store.SetExportOption(SourceServerOption, sourceServer);
             _store.UpsertMailbox(new StoreMailbox { Id = mailbox, Kind = _kind, Upn = _o.Upn, DisplayName = _kind + " mailbox" });
             _store.RecordLocation(new StoreMailboxLocation { MailboxId = mailbox, Kind = _kind, Upn = _o.Upn, Source = "ExportTarget", Detail = "mailbox exported", Rank = StoreMailboxLocation.RankGiven });
             if (_kind == StoreMailboxKind.AuxArchive) MapOwnedFolders(tree);
@@ -493,7 +533,7 @@ namespace MailboxTransfer
             var all = new List<FolderInfo>(tree);
             foreach (FolderInfo f in rt.Folders) if (!all.Any(x => x.Id == f.Id)) all.Add(f);
             _result.RecoverableFolders = rt.Folders.Count;
-            Log("Recoverable Items: " + rt.Folders.Count + " folder(s) read through the import-export API (" + string.Join(", ", rt.Folders.Skip(1).Select(f => f.Path.Substring(RecoverableItems.TopName.Length + 1) + " " + f.TotalItemCount)) + ")"
+            Log("Recoverable Items: " + rt.Folders.Count + " folder(s) read through " + (_api.IsExchangeServer ? "Exchange Web Services" : "the import-export API") + " (" + string.Join(", ", rt.Folders.Skip(1).Select(f => f.Path.Substring(RecoverableItems.TopName.Length + 1) + " " + f.TotalItemCount)) + ")"
                 + (rt.Skipped.Count > 0 && !byPlan && (!byPath || wholeRoot) ? "; not asked for: " + string.Join(", ", rt.Skipped) : ""));
             return all.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -615,7 +655,8 @@ namespace MailboxTransfer
                 _receivedUnavailable = !string.IsNullOrWhiteSpace(_o.ReceivedDateUnavailable) ? _o.ReceivedDateUnavailable.Trim()
                     : _kind == StoreMailboxKind.AuxArchive ? "the Mail API does not reach an auxiliary archive" : null;
                 Log("period: only the items " + _o.Period.Describe() + " are listed (items named one by one are always taken; an item with no date is kept); date used: " +
-                    (_receivedUnavailable == null ? "the received date of the messages, from the Mail API, folder by folder (the arrival date for what has no received date)" : "the arrival date in the mailbox (" + _receivedUnavailable + ")"));
+                    (_api.IsExchangeServer ? "the received date of the messages, from the Exchange Server (the arrival date for what has no received date)"
+                    : _receivedUnavailable == null ? "the received date of the messages, from the Mail API, folder by folder (the arrival date for what has no received date)" : "the arrival date in the mailbox (" + _receivedUnavailable + ")"));
             }
             if (_o.SkipInventory)
             {
@@ -659,7 +700,7 @@ namespace MailboxTransfer
         HashSet<string> ReceivedIdsOf(FolderInfo f, CancellationToken ct, out bool byDesign)
         {
             byDesign = false;
-            if (_o.Period == null || _receivedUnavailable != null) return null;
+            if (_o.Period == null || _receivedUnavailable != null || _api.IsExchangeServer) return null;
             if (!IsMailFolder(f)) { byDesign = true; return null; }
             string stopped = _receivedStopped;
             if (stopped != null) { NoteArrivalFolder(f, stopped); return null; }
@@ -760,7 +801,21 @@ namespace MailboxTransfer
                                     if (!ItemWanted(f.Id, i.Id)) continue;
                                     if (_o.Period != null && !ItemPicked(f.Id, i.Id))
                                     {
-                                        if (received != null && MapiToMime.IsMailClass(i.Type))
+                                        if (_api.IsExchangeServer)
+                                        {
+                                            // the listing of an Exchange Server gives the received date of a message; anything else (and a message without one) has its arrival date
+                                            if (MapiToMime.IsMailClass(i.Type) && i.Received.HasValue)
+                                            {
+                                                if (!_o.Period.Contains(i.Received.Value)) { Interlocked.Increment(ref _outsidePeriod); continue; }
+                                            }
+                                            else
+                                            {
+                                                Interlocked.Increment(ref _onArrival);
+                                                if (!i.Created.HasValue) Interlocked.Increment(ref _withoutDate);
+                                                else if (!_o.Period.Contains(i.Created.Value)) { Interlocked.Increment(ref _outsidePeriod); continue; }
+                                            }
+                                        }
+                                        else if (received != null && MapiToMime.IsMailClass(i.Type))
                                         {
                                             if (!received.Contains(i.Id)) { Interlocked.Increment(ref _outsidePeriod); continue; }
                                         }

@@ -53,6 +53,8 @@ namespace MailboxTransfer
         public long Size;
         public DateTimeOffset? Created;
         public DateTimeOffset? Modified;
+        /// <summary>The date the message was received (Exchange Server listings give it; the Graph listing does not, the Mail API does); null when the item has none.</summary>
+        public DateTimeOffset? Received;
         /// <summary>
         /// The mailbox that answered the listing this item comes from. It differs from the mailbox asked when the folder is an expanded
         /// folder of an auto-expanding archive (308 to the auxiliary archive): the item then lives in that auxiliary archive.
@@ -645,12 +647,11 @@ namespace MailboxTransfer
         /// <summary>
         /// Recoverable Items: the root and the folders below it that <paramref name="names"/> asks for (null: all of them), as folders of a tree whose top is "Recoverable Items"
         /// (paths "Recoverable Items/Deletions"; the root has no parent). The top-level listing of the service does not have them, so they are asked by their well-known name:
-        /// GET .../folders/recoverableitemsroot, then its childFolders, then the childFolders of a folder that announces some. A GraphException (404 when the mailbox has no
-        /// Recoverable Items) is the caller's to handle.
+        /// GET .../folders/recoverableitemsroot, then its childFolders, then the childFolders of a folder that announces some (an Exchange Server: the distinguished folder
+        /// recoverableitemsroot, or archiverecoverableitemsroot for an archive, then FindFolder). A GraphException (404 when the mailbox has no Recoverable Items) is the caller's to handle.
         /// </summary>
         public RecoverableTree GetRecoverableItemsTree(string mailboxId, IEnumerable<string> names, CancellationToken ct = default(CancellationToken))
         {
-            NotOnExchangeServer("Recoverable Items");
             var result = new RecoverableTree();
             var wanted = names == null ? null : names.ToList();
             FolderInfo root = GetFolder(mailboxId, RecoverableItems.RootWellKnown, ct);
