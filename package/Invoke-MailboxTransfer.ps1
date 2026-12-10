@@ -644,7 +644,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.5.2
+    Version : 1.6.0
     History : see CHANGELOG.md
 
     This Script is a Personal project.

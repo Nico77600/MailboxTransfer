@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: Reference guide
-version: 1.5.2
+version: 1.6.0
 author: Nicolas Fabert
 updated: 2026-12-08
 requires: PowerShell 7.6+

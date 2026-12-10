@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: Setup guide
-version: 1.5.2
+version: 1.6.0
 author: Nicolas Fabert
 updated: 2026-12-08
 requires: Entra ID admin · 15 minutes · once
