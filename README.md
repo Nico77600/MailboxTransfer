@@ -1,25 +1,55 @@
-# Mailbox Transfer
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-banner-dark.svg">
+    <img alt="Mailbox Transfer: exports and imports Exchange Online mailboxes (primary and archive) to a verified store or to PST files, imports PST files, stores and EML files into Exchange Online or an Exchange Server, and checks and repairs PST files; verified, resumable, with a guided Windows console and a PowerShell 7 command line" src="package/docs/images/readme-banner-light.svg">
+  </picture>
+</p>
 
-Export, import and copy Exchange Online mailboxes, and import into Exchange Server. Check and repair PST files.
-A guided Windows console and a PowerShell 7 command line.
+<p align="center">
+  <a href="#what-it-does"><b>What it does</b></a> &nbsp;&middot;&nbsp;
+  <a href="#before-you-start"><b>Before you start</b></a> &nbsp;&middot;&nbsp;
+  <a href="#get-started"><b>Get started</b></a> &nbsp;&middot;&nbsp;
+  <a href="#console"><b>Console</b></a> &nbsp;&middot;&nbsp;
+  <a href="package/docs/MailboxTransfer-UserGuide.md"><b>User guide</b></a> &nbsp;&middot;&nbsp;
+  <a href="package/docs/MailboxTransfer-Setup.md"><b>Setup guide</b></a> &nbsp;&middot;&nbsp;
+  <a href="package/docs/MailboxTransfer-Guide.md"><b>Reference guide</b></a>
+</p>
 
-**Version 1.5.1** · Nicolas Fabert · [Latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest)
+<p align="center">
+  <a href="https://github.com/Nico77600/MailboxTransfer/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/Nico77600/MailboxTransfer?label=Download%20the%20latest%20release&amp;style=for-the-badge"></a>
+</p>
 
-<br>
+**Author:** Nicolas Fabert  
+**Version:** 1.5.1 ([changelog](CHANGELOG.md))
+
+> [!TIP]
+> **Download** **`MailboxTransfer-1.5.1.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
+
+> [!IMPORTANT]
+> **PowerShell 7.6 or later** (`pwsh.exe`) is required, for the console and the command line. Windows PowerShell 5.1 is refused. Install it once: `winget install Microsoft.PowerShell`.
 
 ## What it does
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-why-dark.png">
+  <img alt="Three ideas: a mailbox (primary and archive); a PST file or an export store (checked, in parts, you can look inside); another mailbox (items are only added, nothing is deleted)" src="package/docs/images/readme-why-light.png">
+</picture>
+
 | I want to… | Task | The mailbox |
 |---|---|---|
-| Save a mailbox, or some folders, to disk or to PST | **Export** | is only read |
+| Save a mailbox, or some folders, to disk or to PST | **Browse and export** | is only read |
 | Put a PST, an export or `.eml` files into a mailbox | **Import** | only gets new items |
-| Copy one mailbox into another | **Copy** | only gets new items |
-| Bring mail back into an **Exchange Server** (on-premises) | **Import** or **Copy**, target *Exchange Server* | only gets new items |
-| Fix a PST that Outlook refuses to open | **Check and repair** | is not used |
+| Copy one mailbox into another | **Copy to another mailbox** | only gets new items |
+| Bring mail into an **Exchange Server** (on-premises) | **Import** or **Copy**, target *On an Exchange Server* | only gets new items |
+| Fix a PST that Outlook refuses to open | **Check and repair a PST** | is not used |
 
-Nothing in a mailbox is ever deleted or overwritten.
+- **You see before you copy.** Browse the mailbox, tick folders or messages, read the plan, then start.
+- **A long job survives.** Sleep, network loss, Microsoft throttling: press **Continue**, only what is left is done.
+- **PST done properly.** The real folder tree, split at 50 GB, every file checked. No Outlook needed.
+- **Honest about time.** About 4 GiB per hour into one mailbox: the window says so before you start.
 
-<br>
+> [!CAUTION]
+> An import writes to a real mailbox. It only **adds** items (nothing is deleted, overwritten or renamed), but the tool cannot undo it: try it on a test mailbox first.
 
 ## Before you start
 
@@ -27,27 +57,41 @@ Nothing in a mailbox is ever deleted or overwritten.
 |:-:|---|---|
 | **1** | Windows 10 or 11, **PowerShell 7.6 or later** | `winget install Microsoft.PowerShell` |
 | **2** | The module **Microsoft.Graph.Authentication** | `Install-Module Microsoft.Graph.Authentication -Scope CurrentUser` |
-| **3** | An **app registration** in Entra ID, made once by an admin | **[Setup guide](docs/MailboxTransfer-Setup.md)** (15 minutes) |
+| **3** | An **app registration** in Entra ID, made once by an admin | **[Setup guide](package/docs/MailboxTransfer-Setup.md)** (about 15 minutes) |
+| **4** | Only to write into an **Exchange Server**: a Windows account with Impersonation (or Full Access) | **[Setup guide, chapter 12](package/docs/MailboxTransfer-Setup.md#12-import-into-an-exchange-server-on-premises)** |
 
 Free disk: about **twice** the size of the data. Not needed: Outlook, Exchange Online PowerShell, admin rights on the PC.
 
 > [!TIP]
 > Checking or repairing a PST needs only 1 and 2: no app registration, no network.
 
-<br>
-
-## Who signs in
+### Who signs in
 
 | Sign-in | Who | Reaches |
 |---|---|---|
-| **Me** (default) | The operator, with their own work account | Their own mailbox; shared mailboxes with FullAccess, for export |
-| **The application** (certificate) | Nobody: a certificate on the operator's PC | Every mailbox, or only those an Exchange admin allows |
+| **Me** (default) | The operator, with their own work account | Their own mailbox; shared mailboxes with Full Access, for export |
+| **The application** (certificate) | Nobody: a certificate on the operator's PC or server | Every mailbox, or only those an Exchange admin allows |
+| **Exchange Server** (on-premises) | The Windows account that runs the tool | The mailboxes its Impersonation or Full Access right covers |
 
-The tool never gets more than the person, or the certificate, is allowed. Details: [Setup guide, chapter 2](docs/MailboxTransfer-Setup.md).
+The tool never gets more than the person, the certificate or the account is allowed. Details: [Setup guide, chapter 2](package/docs/MailboxTransfer-Setup.md#2-who-signs-in-and-what-it-can-reach).
 
+<details>
+<summary><b>Minimum permissions</b> · one row per task</summary>
 <br>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-permissions-dark.png">
+  <img alt="The delegated permissions (Microsoft Graph), the minimum for each task: a table with one row per task (open, check or repair a PST needs none; browse; export to a store or PST files; export EML; import; import EML with the Exchange conversion; browse a shared mailbox) and one column per permission; writing to a shared mailbox needs application permissions and an app-only sign-in with a certificate" src="package/docs/images/readme-permissions-light.png">
+</picture>
 
-## Quick start
+The exact rights, call by call: [reference guide, chapter 4](package/docs/MailboxTransfer-Guide.md#4-sign-in-permissions-and-scope).
+</details>
+
+## Get started
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-start-dark.png">
+  <img alt="The guided path. Get ready once: 1 get your rights, 2 put the tool on the PC, 3 write your two numbers, 4 open the console. Then task A, browse and export: 5 sign in and pick the mailbox, 6 tick, choose where to save, read the checks and the plan, 7 read the result. Or task B, import: 5 pick the file and the mailbox, 6 read the checks and tick the box that names the target, 7 read the result. Or task C, check and repair a PST: 5 pick the file, 6 check then repair into a new file, 7 read before and after" src="package/docs/images/readme-start-light.png">
+</picture>
 
 **1. Extract** the release ZIP, for example to `C:\Tools\MailboxTransfer`.
 
@@ -75,24 +119,123 @@ Get-ChildItem 'C:\Tools\MailboxTransfer' -Recurse -File -Force | Unblock-File
 > [!TIP]
 > Just looking? `.\Start-MailboxTransferConsole.ps1 -Demo` shows made-up data and touches nothing.
 
+The [user guide](package/docs/MailboxTransfer-UserGuide.md) takes each task screen by screen, with what you should see and what to do if not.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-path-dark.png">
+  <img alt="The path of the console in five pages: 1 Setup, check the computer and the sign-in; 2 Task, say what, from where and to where; 3 Verify, read the checks and the plan; 4 Run, wait, stop, continue; 5 Next steps, read the result" src="package/docs/images/readme-path-light.png">
+</picture>
+
+Every task goes through the same five pages. One question per page, the safe choice is the default, and the checks and the plan are read before anything starts. The console shows the same job as one command line you can copy.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-principles-dark.png">
+  <img alt="Import only creates, export only reads, everything is checked, a repair keeps the original, throttling is obeyed" src="package/docs/images/readme-principles-light.png">
+</picture>
+
+<details>
+<summary><b>Two formats, and how fast</b></summary>
 <br>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-formats-dark.png">
+  <img alt="An export store (a folder with catalog.db and packs, our own format, checked item by item, resumable) next to PST files (adele.pst, adele-002.pst and a manifest, the format Outlook opens, the real folder tree)" src="package/docs/images/readme-formats-light.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-speed-dark.png">
+  <img alt="Import into one mailbox about 4 GiB per hour, export from a mailbox 30 to 150 GiB per hour (observed up to about 150), writing, checking and repairing a PST as fast as your disk" src="package/docs/images/readme-speed-light.png">
+</picture>
+</details>
+
+## Console
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/console-run-export-dark.png">
+  <img alt="The Run page of an export: 1 the summary and the bar, 2 the six steps, 3 the folders being downloaded, 4 the details of the folder clicked (a folder not ready at Microsoft), 5 Stop and keep progress" src="package/docs/images/console-run-export-light.png">
+</picture>
+
+<details>
+<summary><b>Setup and Task</b> · is this computer ready, what do you want to do</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-setup-light.png"><img alt="The Setup page of the console: the box This computer with its lights, the box Sign-in with Me or The application, the box Files and folders, the button Choose a task" src="package/docs/images/console-setup-light.png"></a><br><sub><b>Setup</b> &middot; the lights of this computer, the sign-in</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-task-light.png"><img alt="The Task page of the console: the five task cards and the jobs you can continue" src="package/docs/images/console-task-light.png"></a><br><sub><b>Task</b> &middot; the five tasks and the jobs to continue</sub></td>
+  </tr>
+</table>
+</details>
+
+<details>
+<summary><b>Browse and export</b> · From, Verify</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-from-browse-light.png"><img alt="The From page browsing a mailbox: the places to look, the folders and the messages with their checkboxes" src="package/docs/images/console-from-browse-light.png"></a><br><sub><b>From</b> &middot; browse the mailbox, tick folders or messages</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-verify-export-light.png"><img alt="The Verify page of an export: the checks, what will be done, the time as a range, the command line" src="package/docs/images/console-verify-export-light.png"></a><br><sub><b>Verify</b> &middot; the checks, the plan, the time as a range</sub></td>
+  </tr>
+</table>
+</details>
+
+<details>
+<summary><b>Import</b> · Exchange Online or an Exchange Server, Verify</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-import-to-light.png"><img alt="The To page of an import: the mailbox, the new folder name and the room in the archive" src="package/docs/images/console-import-to-light.png"></a><br><sub><b>To</b> &middot; a mailbox of Exchange Online</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-import-to-exchange-server-light.png"><img alt="The To page of an import into an Exchange Server: the server, the address of the mailbox, the access (Impersonation or Full Access) and the Windows account that signs in" src="package/docs/images/console-import-to-exchange-server-light.png"></a><br><sub><b>To</b> &middot; a mailbox of an Exchange Server</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-verify-import-light.png"><img alt="The Verify page of an import: the target in big letters, the box that names what, where and how much, the Start button grey until the box is ticked" src="package/docs/images/console-verify-import-light.png"></a><br><sub><b>Verify</b> &middot; the box to tick to unlock Start</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-done-import-decision-light.png"><img alt="The Next steps page of an import that needs a decision: two items could be the one, with the buttons It arrived and Send it again" src="package/docs/images/console-done-import-decision-light.png"></a><br><sub><b>Next steps</b> &middot; the tool never guesses</sub></td>
+  </tr>
+</table>
+</details>
+
+<details>
+<summary><b>Check and repair a PST</b> · the check, before and after</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-repair-from-damaged-light.png"><img alt="The check of a damaged PST in words: what was found, the level that repairs it, the button Repair into a new file" src="package/docs/images/console-repair-from-damaged-light.png"></a><br><sub><b>Check</b> &middot; what was found, in words</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-repair-done-light.png"><img alt="The repair report: the result, the check before and after, the messages kept" src="package/docs/images/console-repair-done-light.png"></a><br><sub><b>Next steps</b> &middot; before and after</sub></td>
+  </tr>
+</table>
+</details>
+
+## Command line
+
+The same tasks, one mode at a time. Every mode is in the [reference guide](package/docs/MailboxTransfer-Guide.md#3-the-command-line).
+
+```powershell
+cd C:\Tools\MailboxTransfer
+.\Invoke-MailboxTransfer.ps1 -Mode Browse -Mailbox Archive                                   # folder tree, read only
+.\Invoke-MailboxTransfer.ps1 -Mode Export -Mailbox Archive -StorePath D:\store -OutputPst D:\pst\adele.pst
+.\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\old\archive.pst -TargetRoot Imported/archive -WhatIf   # the plan
+.\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\old\archive.pst -TargetServer mail.contoso.com -MailboxId alex@contoso.com -TargetRoot Imported/archive   # into an Exchange Server
+.\Invoke-MailboxTransfer.ps1 -Mode CheckPst  -Path D:\pst\mail.pst                           # read only
+.\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\pst\mail.pst -Destination D:\pst\mail.repaired.pst
+```
+
+Exit codes: `0` complete, `1` error or items refused for good, `2` not complete (run it again to continue), `3` uncertain items.
 
 ## Documentation
 
 | Guide | For | Inside |
 |---|---|---|
-| [Setup guide](docs/MailboxTransfer-Setup.md) | The Entra ID admin | App registration, permissions, certificate, scope |
-| [User guide](docs/MailboxTransfer-UserGuide.html) | The operator | Each task, screen by screen |
-| [Reference guide](docs/MailboxTransfer-Guide.html) | Scripts and experts | Command line, permissions per call, formats, limits |
-| [Events contract](docs/MailboxTransfer-Events.md) | Integrators | Events file, stop file, job folder |
+| **[Setup guide](package/docs/MailboxTransfer-Setup.md)** ([HTML](package/docs/MailboxTransfer-Setup.html)) | The admins | App registration, certificate, scope, the Exchange Server account |
+| **[User guide](package/docs/MailboxTransfer-UserGuide.md)** ([HTML](package/docs/MailboxTransfer-UserGuide.html)) | The operator | Each task, screen by screen, and what to do when something goes wrong |
+| **[Reference guide](package/docs/MailboxTransfer-Guide.md)** ([HTML](package/docs/MailboxTransfer-Guide.html)) | Scripts and experts | Command line, permissions per call, formats, limits |
+| [Events contract](package/docs/MailboxTransfer-Events.md) | Integrators | Events file, stop file, job folder |
+| [CHANGELOG](CHANGELOG.md), [SECURITY](SECURITY.md) | Everyone | What changed; how to report a vulnerability and check a release |
 
-<br>
+The HTML guides are single files with a light and a dark theme, pictures included: open them from the release ZIP. The pictures are generated from made-up data (`contoso.com`).
 
 ## Package integrity
 
 <details>
 <summary>The tool checks its own files at every start</summary>
-
 <br>
 
 - Every PowerShell file is signed by the owner. Every other file is listed, with its hash, in the signed `PackageIntegrity.psd1`.
@@ -105,24 +248,24 @@ Get-ChildItem 'C:\Tools\MailboxTransfer' -Recurse -File -Force | Unblock-File
 </details>
 
 <details>
-<summary>What is in the folder</summary>
-
+<summary>What is in this repository</summary>
 <br>
 
-| Item | Role |
+| Path | Role |
 |---|---|
-| `Start-MailboxTransferConsole.cmd`, `.ps1` | The console |
-| `Invoke-MailboxTransfer.ps1` | The command line |
-| `MailboxTransfer.psd1`, `.psm1`, `module\` | The PowerShell module |
-| `src\` | The C# engine, compiled in memory at first use |
-| `lib\sqlite\` | SQLite, for the export store |
-| `config\` | Configuration: edit `*.local.psd1` only |
-| `tools\New-MbtAppRegistration.ps1` | Creates the app registration (Setup guide) |
-| `docs\` | The guides |
+| `package\` | What a release contains: the console (`Start-MailboxTransferConsole.cmd`), the command line (`Invoke-MailboxTransfer.ps1`), the module, the C# engine (`src\`), SQLite (`lib\sqlite\`), the configuration and the guides |
+| `tests\` | Pester tests, no network: `Invoke-Pester -Path .\tests` |
+| `tools\` | The package builder, the signing helpers, the app registration script (`New-MbtAppRegistration.ps1`), the pictures of the documentation |
 
 </details>
 
-<br>
+## Data handling
+
+An export store and PST files contain **complete mail**: protect them like the mailbox. The sign-in is cached per user under `%LOCALAPPDATA%\MailboxTransfer`, encrypted with DPAPI. An Exchange Server is reached with the Windows account; a password typed with `-TargetCredential` is never written to disk. No telemetry: the tool contacts only Microsoft, or your Exchange Server, and only for the tasks that need a mailbox.
+
+## License
+
+[MIT](LICENSE).
 
 ## Disclaimer
 
