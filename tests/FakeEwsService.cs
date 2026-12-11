@@ -370,7 +370,7 @@ namespace MailboxTransfer.Tests
                 string wanted = (string)id.Attribute("Id");
                 FakeEwsItem i = FailExport.Contains(wanted) ? null : Find(wanted);
                 if (i == null) { messages.Append("<m:ExportItemsResponseMessage ResponseClass=\"Error\"><m:MessageText>The specified object was not found in the store.</m:MessageText><m:ResponseCode>ErrorItemNotFound</m:ResponseCode></m:ExportItemsResponseMessage>"); continue; }
-                messages.Append("<m:ExportItemsResponseMessage ResponseClass=\"Success\"><m:ResponseCode>NoError</m:ResponseCode><m:ItemId Id=\"" + System.Security.SecurityElement.Escape(i.Id) + "\" ChangeKey=\"" + i.ChangeKey + "\"/><m:Data>" + Convert.ToBase64String(i.Data ?? new byte[0]) + "</m:Data></m:ExportItemsResponseMessage>");
+                messages.Append("<m:ExportItemsResponseMessage ResponseClass=\"Success\"><m:ResponseCode>NoError</m:ResponseCode><m:ItemId Id=\"" + System.Security.SecurityElement.Escape(i.Id) + "\" ChangeKey=\"CQAAAA==\"/><m:Data>" + Convert.ToBase64String(i.Data ?? new byte[0]) + "</m:Data></m:ExportItemsResponseMessage>");
             }
             return Wrap("ExportItems", messages.ToString());
         }

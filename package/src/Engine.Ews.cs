@@ -519,7 +519,7 @@ namespace MailboxTransfer
                         if (r.NodeType != XmlNodeType.Element) { r.Read(); continue; }
                         if (r.LocalName == "ResponseCode") { string code = r.ReadElementContentAsString(); if (error) entry.ErrorCode = code; continue; }
                         if (r.LocalName == "MessageText") { string text = r.ReadElementContentAsString(); if (error) entry.ErrorMessage = text; continue; }
-                        if (r.LocalName == "ItemId") { entry.ItemId = r.GetAttribute("Id") ?? entry.ItemId; entry.ChangeKey = r.GetAttribute("ChangeKey"); r.Read(); continue; }
+                        if (r.LocalName == "ItemId") { entry.ItemId = r.GetAttribute("Id") ?? entry.ItemId; r.Read(); continue; }
                         if (r.LocalName != "Data" || r.IsEmptyElement) { r.Read(); continue; }
                         {
                             string path = Path.Combine(directory, ExportResponseReader.SafeName(entry.Index, entry.ItemId ?? "item"));

@@ -229,6 +229,23 @@ Describe 'Exchange Server source: the export' {
         $failed = try { Invoke-Entry $moved; '' } catch { $_.Exception.Message }
         $failed | Should -BeLike '*filled from the Exchange Server https://mail.contoso.com/EWS/Exchange.asmx*mix two sources*'
     }
+    It 'a second run exports only what changed: the key of the listing stays, whatever key the export answers' {
+        $p = New-Paths 'changekey'
+        $run = @{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + $p
+        $text = Invoke-Entry $run
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'export: 7 items to export'
+        $store = Open-MbtExportStore -Path $p.StorePath -ReadOnly
+        try { $store.GetItem($script:AlexId, 'I1-mail.contoso.com').ChangeKey | Should -Be 'ck1' } finally { $store.Dispose() }
+        $text = Invoke-Entry $run
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'export: 0 items to export'
+        $script:Svc.ItemsOf($script:Alex, 'F-INBOX-mail.contoso.com')[1].ChangeKey = 'ck2'
+        $text = Invoke-Entry $run
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match 'export: 1 items? to export'
+        Get-StoreItemCount $p.StorePath $script:AlexId | Should -Be 7
+    }
     It 'a store that holds Exchange Online mailboxes is not continued from an Exchange Server, and the other way round' {
         $tenant = $script:Tenant
         $svc = [MailboxTransfer.Tests.FakeMailboxService]::new()
