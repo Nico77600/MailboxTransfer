@@ -2,6 +2,17 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
+## 1.6.1 — 2026-12-11
+
+### Changed
+- **Faster with an Exchange Server (on-premises)**: the answers of the server are no longer compressed and the items are decoded faster, so the computer that runs the tool has more processor left.
+- **`-Concurrency` goes up to 16** when every mailbox the run reads or writes is on an Exchange Server (Exchange Online keeps 4); the Setup guide (chapter 12) says what it asks of the computer and of the Exchange throttling policy.
+
+### Fixed
+- Some imported items were refused by Exchange as corrupt (`ErrorCorruptData`, about one item in a few thousand, depending only on its size): the stream the tool builds for an import (`.eml`, PST, copy) is now cut where Exchange expects it.
+- A sign-in that Exchange refuses now and then during a long run (many connections at once) is asked again instead of stopping the job.
+- A load-balanced name whose Kerberos setup is not in step with the servers no longer blocks the tool: it signs in with NTLM and says so.
+
 ## 1.6.0 — 2026-12-11
 
 ### Added

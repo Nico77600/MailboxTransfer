@@ -70,6 +70,18 @@ namespace MailboxTransfer.Tests
         public readonly HashSet<string> FailExport = new HashSet<string>(StringComparer.Ordinal);
         /// <summary>UploadItems answers this code (nothing is created) while it is set.</summary>
         public string UploadError;
+        /// <summary>The next requests answered 401 (the sign-in refused): this many of them, whatever the way the client signs in. int.MaxValue: every request.</summary>
+        public int RefuseNext;
+        /// <summary>Every request that signs in with Negotiate is answered 401 (a Kerberos that the server cannot validate); those that sign in with NTLM only are served.</summary>
+        public bool RefuseNegotiate;
+        /// <summary>The schemes a 401 offers in WWW-Authenticate.</summary>
+        public string[] Challenge = { "Negotiate", "NTLM" };
+        /// <summary>Requests answered 401, requests that signed in with NTLM only, requests that signed in with Negotiate (all the requests seen).</summary>
+        public int Unauthorized, NtlmRequests, NegotiateRequests;
+        /// <summary>The base64 of an exported item is cut in lines of 76 characters.</summary>
+        public bool LineBreaks;
+        /// <summary>Ids of items whose exported data is not base64.</summary>
+        public readonly HashSet<string> CorruptExport = new HashSet<string>(StringComparer.Ordinal);
 
         public string AddMailbox(string key)
         {
@@ -171,6 +183,20 @@ namespace MailboxTransfer.Tests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             string body = request.Content == null ? "" : request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            bool ntlm;
+            request.Options.TryGetValue(new HttpRequestOptionsKey<bool>("MailboxTransfer.EwsNtlm"), out ntlm);
+            lock (_lock)
+            {
+                if (ntlm) NtlmRequests++; else NegotiateRequests++;
+                if (RefuseNext > 0 || (RefuseNegotiate && !ntlm))
+                {
+                    if (RefuseNext > 0 && RefuseNext != int.MaxValue) RefuseNext--;
+                    Unauthorized++;
+                    var refused = new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("") };
+                    foreach (string scheme in Challenge) refused.Headers.WwwAuthenticate.Add(new System.Net.Http.Headers.AuthenticationHeaderValue(scheme));
+                    return Task.FromResult(refused);
+                }
+            }
             string anchor = null;
             IEnumerable<string> values;
             if (request.Headers.TryGetValues("X-AnchorMailbox", out values)) anchor = values.FirstOrDefault();
@@ -370,7 +396,7 @@ namespace MailboxTransfer.Tests
                 string wanted = (string)id.Attribute("Id");
                 FakeEwsItem i = FailExport.Contains(wanted) ? null : Find(wanted);
                 if (i == null) { messages.Append("<m:ExportItemsResponseMessage ResponseClass=\"Error\"><m:MessageText>The specified object was not found in the store.</m:MessageText><m:ResponseCode>ErrorItemNotFound</m:ResponseCode></m:ExportItemsResponseMessage>"); continue; }
-                messages.Append("<m:ExportItemsResponseMessage ResponseClass=\"Success\"><m:ResponseCode>NoError</m:ResponseCode><m:ItemId Id=\"" + System.Security.SecurityElement.Escape(i.Id) + "\" ChangeKey=\"CQAAAA==\"/><m:Data>" + Convert.ToBase64String(i.Data ?? new byte[0]) + "</m:Data></m:ExportItemsResponseMessage>");
+                messages.Append("<m:ExportItemsResponseMessage ResponseClass=\"Success\"><m:ResponseCode>NoError</m:ResponseCode><m:ItemId Id=\"" + System.Security.SecurityElement.Escape(i.Id) + "\" ChangeKey=\"CQAAAA==\"/><m:Data>" + (CorruptExport.Contains(wanted) ? "AAAA*AAA" : Convert.ToBase64String(i.Data ?? new byte[0], LineBreaks ? Base64FormattingOptions.InsertLineBreaks : Base64FormattingOptions.None)) + "</m:Data></m:ExportItemsResponseMessage>");
             }
             return Wrap("ExportItems", messages.ToString());
         }

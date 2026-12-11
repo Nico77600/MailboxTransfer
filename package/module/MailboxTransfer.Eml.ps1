@@ -31,7 +31,7 @@ function Export-MbtEml {
         [Parameter(ParameterSetName = 'Store')][string]$MailboxId,
         [Parameter(Mandatory, ParameterSetName = 'Pst')][string]$PstPath,
         [string]$Folder,
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [switch]$NoResume,
         [switch]$NoTransportHeaders,
         # Live only: the messages that arrived in the mailbox inside this period (a [MailboxTransfer.ArrivalPeriod]); the others are left out and counted
@@ -47,6 +47,7 @@ function Export-MbtEml {
             'Store' { [MailboxTransfer.StoreEmlSource]::new($Store, $(if ($MailboxId) { $MailboxId } else { $null })) }
             'Pst' { $reader = [MailboxTransfer.PstReader]::Open($PstPath); [MailboxTransfer.PstEmlSource]::new($reader, [IO.Path]::GetFileNameWithoutExtension($PstPath)) }
         }
+        if ($Concurrency -gt $source.MaxConcurrency) { throw [MailboxTransfer.TransferLimits]::Refusal($Concurrency) }
         if ($source -is [MailboxTransfer.MapiEmlSource]) { $source.Mime.UseTransportHeaders = -not $NoTransportHeaders }
         if ($Period -and $source -is [MailboxTransfer.LiveEmlSource]) { $source.Period = $Period }
         $o = [MailboxTransfer.EmlExportOptions]::new()
@@ -164,10 +165,10 @@ function Compare-MbtEml {
 }
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCB5Kh73G/RXwnmO
-# dlZjJfSiO4J1d8wtYqG7U0oIe000lKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCArBwm2C6DMPzuK
+# IlhAZvncWbGeD60imCNr2/iIImtKqaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -239,28 +240,28 @@ function Compare-MbtEml {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCA7A6PdjSxL
-# eqLsAYa9LQRDvj0nGMVs9EnnEH2x3XQ8NTANBgkqhkiG9w0BAQEFAASCAgCZ6D7C
-# ISdbH35prigEj62eeQhwjI4Ta4iKnZS9NF4wW20Z/NZUF2n3TTyo8UYsMYB4jVY/
-# 0ZFFw+SWYA/a0Vn/gXFku2Sz0/YTNRpk/vLjHQxL19hYx5SsjpqfqJPYihbMh/cV
-# kc/IDwPJGOT8e3L08zatp7NRyLwvbjhk4RBwbgmxwFEd4EJCqtbGgEaXI82aVKjt
-# +lSmd/WmmtERmdQRgiuIXOK7N1AYQAIOAHK/QM5FEBU8aEv7HVZk3NA+Fnb2jgDG
-# Xvp9iXKka5SdIXYarZXLfGL3XJgi4oW/I7LymtYLxR8aSefIS2srBVXR8avutG2N
-# WdT34PSNrdtwXgx9vsX2a+r3o6XjocVxwIFs1GF+Qhx69Rk/v+NaOzKtOXEgIPUN
-# 6LP4EpJ5JBCsmdzwtapCahw99DcZ5PUFyhb890cm0APnRgHvbyIW3d98jdYhBeSZ
-# f2hEbp5yaLY5Q7DDjdQS6o6TrlWw58ooe4AFXkQ0zPyr/Gc21VoWIB0MdaK4ASOn
-# 81BtXVAl37m+UydwjnIs7xGuKZxD7iRQc7pn5rkD7k2G9rrRBahWReTtRDEEmBEk
-# KB4tP4TTNRrHddZZ56i0vGk8UFaHoxanpG+wiBGqXoZOUcxE/mOo46ai9U9WtzWC
-# mOi456EprUSc2Cwe/SJzDUJfb0PpDw6x55Mu4KGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDn/Z7ERYAi
+# zz4A8APYS0U5YXP8u6gUH2jGBghoK0MoZzANBgkqhkiG9w0BAQEFAASCAgBc+26A
+# jMhsT/aSL1ORMW+8ACMK5c0op7iNOxlx2zIKksvTBA6Nsr8UZVGvlgHbevc54Rns
+# xE8mnXm91/YqjQt8dswxzCUNhUzPJLT6KHs3cWO/HBgZSSLQSppFU5gI6jEe1aky
+# EoJKC8DpavxS/I5eaOdnSgFUZma2h5gkqTm9BSqufrCkn49Pc/aeU3XIwYkh4zCG
+# 4FRDHPK32E2xiA2c8d+0v/SQ3U2Dkl7INiQvJ/I6Z7QbmyMlxgtU9W3O9BXUTqBi
+# a1jJP7OJA+FONR8Ui1uCIzOlQzad31mJerBu5FK/Gyuf41JCvaaQbTbhju8p30CC
+# 0SQ+sDZhS5nJShybrpBYcpeWyQmVdxPUvcJpxewmWjB3Kk/F9dO3Bvh1vSWcYywZ
+# 8YdDcYeIVNeC280x0nxTYRTPlbafSqtCGodFsAPu7yKsnnwLpQLL8k0vmOfawiOm
+# 39E1Ds5Gfy4UYlpNuZH+wMWtJyaxl9hQFFtmZj2o9Y7/O3zZ0SqH66XxVXGLnQyW
+# MWQEZvyEfosIIZUnH/cetZOD+9dJxagrhQEc1XMjPMUxCVJ7X1VHuH/49u3N28Bo
+# Yu99On0qGZl83Ge13dWJ698TZXmIPJgWf33mlkJoXPbyvbAr/RuJDACeRLLgUAzf
+# oGe1Dwo3gO02WB9aHkgSBSEUaMQoKRwb2TdJgqGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgXYYlO+fvm+JPsyupFynjP0rtAIrW3i2IlIwUn7rEGuoCCAZwrAYf3bbe
-# GA8yMDI2MTIxMTA3MjQxOFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgIXj13llY1Aw2I+0K9srevHhvp0c7LrKPaTKgvr2dkcYCCG0QhV9udf7r
+# GA8yMDI2MTIxMTE5MTcwMlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -354,18 +355,18 @@ function Compare-MbtEml {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDE4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgZEc0lZxsxhxL+Z4xkBqo1hZ7MSzN
-# Fci8xo//0u68g24wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMTkxNzAyWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgU3Hksi0DAi0W7BtQSJ9mzsPh813C
+# 2rG7xSY11YX1euYwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQD9VgUYuzT/
-# ylOsXwVuFHlB1vloDnLxlPpSVE+Z/Lr6YwIgcirdYpXia+OqmY59baxgPgQFIwsy
-# Rnoc915lg3eIf7o=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCICI7sB3Dmi6V
+# ezC6dZKx940DUYWYHJkfRqzXbRs0MkrEAiA21TgZpLMgmL2yULUTzdDbcf5zOlK7
+# 2p+wtqgL4q5gxQ==
 # SIG # End signature block

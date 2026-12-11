@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.0
+    Version : 1.6.1
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -40,7 +40,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ToolVersion = '1.6.0'
+$script:ToolVersion = '1.6.1'
 $script:ToolRoot = $PSScriptRoot
 function Get-PathReparseTag {
     <#
@@ -1000,6 +1000,8 @@ function Connect-MbtExchangeServer {
             $e = $_.Exception; while ($e.InnerException -and -not ($e -is [MailboxTransfer.GraphException])) { $e = $e.InnerException }
             throw "Exchange Server $($o.Url): $($e.Message)"
         }
+        $fallback = $ews.TakeNtlmFallbackWarning()
+        if ($fallback) { Write-MbtItem WARN $fallback }
     }
     return $script:ExchangeServers[$Role]
 }
@@ -2643,7 +2645,7 @@ function Export-MbtMailbox {
     <#
     .SYNOPSIS
         Exports a whole mailbox (primary, or the archive with -Archive) into the store: folder tree, inventory of the items, then the
-        items in batches of 20 items / 200 MiB by up to 4 workers, streamed into the packs. A new run does only what is left (Pending
+        items in batches of 20 items / 200 MiB by up to 4 workers (16 with an Exchange Server), streamed into the packs. A new run does only what is left (Pending
         items, Failed ones tried fewer than -MaxAttempts times, items whose change key moved). Needs Connect-MbtGraph first.
     #>
     [CmdletBinding()]
@@ -2654,7 +2656,7 @@ function Export-MbtMailbox {
         # Primary (default), Archive (main archive: expanded folders are followed into the auxiliary archives) or AuxArchive (one auxiliary archive by itself)
         [ValidateSet('Primary', 'Archive', 'AuxArchive')][string]$Kind,
         [string]$UserPrincipalName,
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [ValidateRange(1, 20)][int]$BatchItems = 20,
         [long]$BatchBytes = 200MB,
         [int]$MaxAttempts = 3,
@@ -2751,7 +2753,7 @@ function Import-MbtMailbox {
     <#
     .SYNOPSIS
         Imports the Exported items of the store into a mailbox (create only): recreates the folder tree below -TargetRoot (or at the
-        same paths, or following -MappingFile), then imports the items by up to 4 workers with one import session reused until it
+        same paths, or following -MappingFile), then imports the items by up to 4 workers (16 into an Exchange Server) with one import session reused until it
         expires. States of the store: Pending -> InFlight -> Done / Failed / Unknown. Running again with the same -JobName resumes.
         With -WhatIf only the plan is shown: nothing is created, nothing is sent.
         Automatic reconciliation (on by default, -NoAutoReconcile turns it off): an item whose answer is missing (timeout, 504, connection
@@ -2770,7 +2772,7 @@ function Import-MbtMailbox {
         [string]$MappingFile,
         [string]$SourceFolder,
         [string]$JobName = 'import',
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
         [switch]$NoAutoReconcile,
         [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,
@@ -2983,7 +2985,7 @@ function Import-MbtPst {
     .SYNOPSIS
         Imports the items of one or more PST files into a mailbox (create only): the folder tree of the PST is recreated below -TargetFolder
         (container classes kept), the items are read with our own PST reader, converted to FastTransfer streams with our encoder and sent with
-        importItem (up to 4 workers, one import session per mailbox, throttling obeyed). Nothing is replaced, moved or deleted in the mailbox.
+        importItem (up to 4 workers, 16 into an Exchange Server, one import session per mailbox, throttling obeyed). Nothing is replaced, moved or deleted in the mailbox.
     .DESCRIPTION
         -Path             a PST file, several files, or a folder of PST files (the parts of a split PST, name.pst, name-0002.pst, ..., are imported in order
                           as one tree).
@@ -3025,7 +3027,7 @@ function Import-MbtPst {
         [string]$JournalPath,
         [string]$WorkPath,
         [string]$JobName = 'pstimport',
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
         [switch]$NoAutoReconcile,
         [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,
@@ -3799,10 +3801,10 @@ Export-ModuleMember -Function @(
 )
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDoy5HeNvEkHuzG
-# 43A9mxQ6HN79TdGm5rkfaHHKoY5ajKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDm6CSxFt+rNsId
+# qwdP9azj+2fmKTC64nKzmMCEgdbM3aCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -3874,28 +3876,28 @@ Export-ModuleMember -Function @(
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDlP8WIbFdH
-# WLXv19CzjjMXQDsiyRiF+SmpURJxtRTetjANBgkqhkiG9w0BAQEFAASCAgA64DQI
-# 1W88kuFSitWhqum8Xf3Q052uP9zLiar910rsof970UxHfW9qOHPnyaAg01+pWYtW
-# n75de1iBaawGACAOdaNcOCD8IuVYMOnHqij7AkByJ8W84i1n/g00leggyqrYYnP6
-# OI96BfI4Ty4KlSO9M0YwBxr9rHGf6TAGOlZmkwplyKV1Zy+CNqHPfObGVUzxJVtE
-# 5Z+RVJqGORDkpp30nvV+M6xUbmfDDN61b3skWNbQQj8NzVulAe23saXuiSV4qZFT
-# vWHMdgZkgx/CTQIIaw5UGGRgBFg+CGgg+5JfSYUkT6/8Rw88RBBKXoUkmMIBhIMe
-# c8jYnxEuOvOIj+gOWLlsuKlJ4ktWeH0UofCmmbApdi9XbpiiKn/wrXyWB1QCLUnd
-# 9MfjxZnFBvD67C1fnQ//DTtlzOSVv+MAtXnYSZhk0+wFvwOBsrB4/IL5NK6/h8d4
-# Yr34MPDedNfETtbFCZ5CQR/FQDGzoO1NSyTmUvQE6cuDw35U2STIJ2hg8r+Ka6uj
-# OfFaumsPd7/1r1yfrgOn975tbrhAkh8BmRgikM+9ULbS9VVZfQYKZCQJ51Iq501Q
-# 4vcf9MJly/6WfyqByGcQ+X0anNowgN/26UhUT2y/0TKAffEmiswAOVeaCPz+x+Iq
-# cOEne/dmRqIdqobOpq97JjAlIym3Ur+ZREvVVaGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAYz/9hJl/T
+# 1HyA6B9LErRZUpaHN7a3b7klNZ2B7SXvYzANBgkqhkiG9w0BAQEFAASCAgAIQ2Zc
+# EIwSITfnHQ3xpYUDtrib6m61adWqolT3T6P0VUJ09ONwuU9tF0e9bmNhwqkAq9DX
+# AC4+35RUOA5MijpAucpzGc9bav6dHC8K4wh+Xz1Dl1fO+mEMaSfmxzW0ge4Qr4eD
+# 4Tmx1YlZRTJw0JwEJX/haXFYPGc8TZVa2WhYJVkKw0ElPoAisfF8UlQB3lqBVkEJ
+# 9Mg4sYXvmTOf0rrHzYdBsyfAvavFOg3TyuDBLjsB0oq4v3bXJvODTI8zOQBkpu7v
+# k+F2y+tAPr6ONuY0j+WkPSRiIAUjYiA2Do0YDySQrTH7wU5PmSlylca2IglogSTD
+# VG0smyK5zcsFQWkxAjPhbuc4TfaU+f/554ebQiZMMLZOIOVj53X4i/XEs2z631iT
+# R79HafEYBCXhmHPpRLFJFUj5IYIMW3vmdv2tUUvJzYDOSm7Oz9SGh11PUG4efzK0
+# CyBxHWzg72JOjY9puT81OHlgLCRgXdmgvEmXb5azCSevlh0iRv2iXFNeookIWn6Z
+# PIFtunsDKNoH18usYlII7C35+8dUDanG33sj8hHGIzOW+VDIu4oSAUOqYuNPfo7u
+# EnldIyJRrRnLs4TGV2WoufmOGBPeYjSBM5nbYYRfQoWQ1+pFkpiT7W+KLunTjH9k
+# NQXoptkuLO6Z8XFx6S1bviggys7zLT0Zno2XcKGCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgZNpKWAsX487VOlrGG7wDWdkzZ/453xJJa8ZpxVbGJR0CCF1BfZRdaWRj
-# GA8yMDI2MTIxMTA3MjQxN1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgazpSyHspLEmhl333D5nznUYkr4tACcRLnaWVyJkkg/ECCD66eAFezj/T
+# GA8yMDI2MTIxMTE5MTcwMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -3989,18 +3991,18 @@ Export-ModuleMember -Function @(
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDE3WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgCuR6xUtu6Vf7ZX1u184BqPyKoNJw
-# qrZzFM6HYszhSPMwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMTkxNzAxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg/8fbIz+YCmH73AlwKjSfZAfcOv35
+# MgpGQl7AwI3HnZcwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIC0g3SOkIH7U
-# cHB30QmW1Tk8LtVCH3J4DSBrhwVVeBE+AiA/GyWwuIqXqhIvzPge5TwipEgqlgbP
-# kBcu6gg4XQU6Rw==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCIQmmh0uVK
+# zc2yPx+wbIZqcbmr3tRbf2hmP0oD0KkcpQIhANx2GUmMD+t5cysz+HcdsZ+zDtBk
+# a5Jow/7Dmn1BA4lL
 # SIG # End signature block

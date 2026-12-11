@@ -923,7 +923,7 @@ Describe 'Export engine: stopping' {
         $api = [MailboxTransfer.MailboxApi]::new((New-FakeClient -Service (New-SourceService)))
         $store = New-TestStoreAt 'limits'
         try {
-            { [MailboxTransfer.ExportJob]::Start($api, $store, $o) } | Should -Throw '*between 1 and 4*'
+            { [MailboxTransfer.ExportJob]::Start($api, $store, $o) } | Should -Throw '*Exchange Online allows 4 concurrent requests*'
             $o.Concurrency = 4; $o.BatchItems = 21
             { [MailboxTransfer.ExportJob]::Start($api, $store, $o) } | Should -Throw '*BatchItems*'
         } finally { $store.Dispose() }

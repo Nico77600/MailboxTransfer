@@ -330,7 +330,7 @@ namespace MailboxTransfer
             _kind = KindOf(options.Kind);
             _learner = new AuxLocationLearner(store, options.Upn, new[] { options.MailboxId }, Log);
             Graph.MailboxRedirected = _learner.OnRedirect;
-            InitLimiter(options.Concurrency);
+            InitLimiter(options.Concurrency, api.IsExchangeServer);
         }
 
         /// <summary>Primary (default), Archive / MainArchive, AuxArchive.</summary>
@@ -382,7 +382,7 @@ namespace MailboxTransfer
         {
             if (string.IsNullOrEmpty(options.MailboxId)) throw new ArgumentException("MailboxId is required.");
             if (string.IsNullOrEmpty(options.TempPath)) throw new ArgumentException("TempPath is required.");
-            TransferLimits.CheckConcurrency(options.Concurrency);
+            TransferLimits.CheckConcurrency(options.Concurrency, api.IsExchangeServer);
             if (options.Plan != null && !string.IsNullOrEmpty(options.FolderPath)) throw new ArgumentException("Plan and FolderPath are exclusive.");
             RecoverableItems.CheckNames(options.RecoverableItemsFolders);
             if (options.RecoverableItemsFolders != null && options.RecoverableItemsFolders.Any(x => !string.IsNullOrWhiteSpace(x)) && !options.IncludeRecoverableItems && options.Plan == null && !RecoverableItems.IsPath(options.FolderPath))

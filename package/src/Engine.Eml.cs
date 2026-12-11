@@ -186,7 +186,7 @@ namespace MailboxTransfer
         public bool WhatIf;
         /// <summary>A message already in the manifest with its file in place is not read again (default).</summary>
         public bool Resume = true;
-        /// <summary>Messages read at the same time (live source only; the service allows 4 concurrent requests per mailbox).</summary>
+        /// <summary>Messages read at the same time (live source only; Exchange Online allows 4 concurrent requests per mailbox, an Exchange Server up to 16).</summary>
         public int Concurrency = 1;
         public int MaxPath = 240;
         /// <summary>Only the folders for which it returns true (full path "Inbox/Projects"); null: all.</summary>
@@ -259,6 +259,8 @@ namespace MailboxTransfer
         public abstract string Label { get; }
         public abstract List<EmlFolderSource> Folders(CancellationToken ct);
         public virtual bool AllowsParallel { get { return false; } }
+        /// <summary>The most messages read at once: the limit of the service the source reads (4 for Exchange Online).</summary>
+        public virtual int MaxConcurrency { get { return TransferLimits.MaxConcurrency; } }
         /// <summary>Messages left out because they arrived outside the period of the source, and messages with no date that were kept (0 for a source that has no period).</summary>
         public virtual long ItemsOutsidePeriod { get { return 0; } }
         public virtual long ItemsWithoutDate { get { return 0; } }
@@ -418,7 +420,7 @@ namespace MailboxTransfer
                         }
                     };
 
-                    int conc = source.AllowsParallel ? Math.Max(1, Math.Min(4, o.Concurrency)) : 1;
+                    int conc = source.AllowsParallel ? Math.Max(1, Math.Min(source.MaxConcurrency, o.Concurrency)) : 1;
                     if (conc > 1)
                         {
                         var slots = new SemaphoreSlim(conc);
@@ -488,6 +490,7 @@ namespace MailboxTransfer
         public override string Description { get { return "mailbox " + _location.Kind + " " + _location.MailboxId + (_browser.Api.IsExchangeServer ? " (Exchange Web Services, MIME content)" : " (Mail API $value)"); } }
         public override string Label { get { return _location.MailboxId; } }
         public override bool AllowsParallel { get { return true; } }
+        public override int MaxConcurrency { get { return TransferLimits.Max(_browser.Api.IsExchangeServer); } }
 
         static bool IsMailFolderClass(string c)
         {

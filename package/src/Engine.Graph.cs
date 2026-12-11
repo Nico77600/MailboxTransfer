@@ -33,6 +33,8 @@ namespace MailboxTransfer
         public int StatusCode { get; }
         public string ErrorCode { get; }
         public string Url { get; }
+        /// <summary>The authentication schemes a 401 offered in WWW-Authenticate (Negotiate, NTLM, Basic...); empty for any other answer.</summary>
+        public string[] AuthenticateSchemes { get; set; } = new string[0];
 
         public GraphException(int statusCode, string errorCode, string message, string url)
             : base(message)
@@ -323,10 +325,22 @@ namespace MailboxTransfer
                 ParseError(body, out code, out message);
                 IEnumerable<string> cas;
                 if (UseCasErrorCode && string.IsNullOrEmpty(code) && resp.Headers.TryGetValues("X-CasErrorCode", out cas)) foreach (string v in cas) { code = v; break; }
+                var schemes = new List<string>();
+                if (status == 401) foreach (AuthenticationHeaderValue offered in resp.Headers.WwwAuthenticate) schemes.Add(offered.Scheme);
                 resp.Dispose();
                 throw new GraphException(status, code,
-                    method + " " + Redact(url) + " -> " + status + " " + (code ?? "") + (message == null ? "" : ": " + message), Redact(url));
+                    method + " " + Redact(url) + " -> " + status + " " + (code ?? "") + (message == null ? "" : ": " + message), Redact(url)) { AuthenticateSchemes = schemes.ToArray() };
             }
+        }
+
+        /// <summary>Waits before a request is sent again for a reason that is not a throttling answer (a sign-in refused now and then): counted as a retry, over as soon as the caller cancels.</summary>
+        public void WaitBeforeRetry(double seconds, CancellationToken ct = default(CancellationToken))
+        {
+            TimeSpan delay = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            TimeSpan scaled = TimeSpan.FromTicks((long)(delay.Ticks * Options.DelayScale));
+            lock (_lock) { RetryCount++; Delays.Add(delay); }
+            if (scaled > TimeSpan.Zero) ct.WaitHandle.WaitOne(scaled);
+            ct.ThrowIfCancellationRequested();
         }
 
         void NoteRedirect(string from, string to)

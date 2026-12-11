@@ -733,7 +733,7 @@ namespace MailboxTransfer
     /// <summary>
     /// The FastTransfer stream of a message as an IFxStreamSource, produced on demand: Length is computed without reading the
     /// values of the properties, OpenRead copies them from their sources in pieces. With an envelope (the records of a Graph
-    /// export, for instance those of the item the message came from) the stream is cut in records of 31,680 bytes inside it.
+    /// export, for instance those of the item the message came from) the stream is cut in records of at most 31,680 bytes inside it, only where the format allows a record to end.
     /// </summary>
     public sealed class FxMessageSource : IFxStreamSource
     {
@@ -749,11 +749,10 @@ namespace MailboxTransfer
         {
             if (message == null) throw new ArgumentNullException("message");
             _message = message; _envelope = envelope;
-            _payload = FxCodec.PayloadLength(message);
-            if (envelope == null) _length = _payload;
+            if (envelope == null) { _payload = FxCodec.PayloadLength(message); _length = _payload; }
             else
             {
-                _layout = FxCodec.BuildLayout(envelope, _payload);
+                _layout = FxCodec.BuildLayout(envelope, message, out _payload);
                 _length = _layout.Sum(e => 8 + (e.IsData ? e.Length : (e.Payload == null ? 0 : e.Payload.Length)));
             }
         }

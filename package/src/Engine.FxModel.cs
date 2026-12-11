@@ -717,14 +717,25 @@ namespace MailboxTransfer
         internal static IEnumerable<FxPart> Parts(FxMessage message)
         {
             if (message == null) throw new ArgumentNullException("message");
-            return new PartWriter().Parts(message);
+            return new PartWriter(null).Parts(message);
         }
 
         /// <summary>Length of the FastTransfer stream of a message (the lazy values are not read).</summary>
         public static long PayloadLength(FxMessage message)
         {
+            return Measure(message, null);
+        }
+
+        /// <summary>
+        /// Length of the stream, and, in <paramref name="locked"/> (when given), the spans that a record boundary must not cut, as
+        /// consecutive (start, end) pairs of offsets in order: the property tags with their headers and fixed-size values, the lengths and
+        /// the counts of the others, the markers. Only the bytes of a variable-size value are left out of these spans.
+        /// </summary>
+        internal static long Measure(FxMessage message, List<long> locked)
+        {
+            if (message == null) throw new ArgumentNullException("message");
             long n = 0;
-            foreach (FxPart p in Parts(message)) n += p.Length;
+            foreach (FxPart p in new PartWriter(locked).Parts(message)) n += p.Length;
             return n;
         }
 
@@ -760,11 +771,14 @@ namespace MailboxTransfer
         }
 
         /// <summary>
-        /// The records of the envelope with the data records laid out for a stream of <paramref name="total"/> bytes: as they were read if
-        /// they add up to that length, else one run of records of 31,680 bytes where the first data record was.
+        /// The records of the envelope with the data records laid out for the stream of the message: as they were read if they add up to
+        /// its length, else one run of records where the first data record was, each of at most 31,680 bytes and cut only where the
+        /// format allows it (inside the bytes of a variable-size value, or between two elements of the stream).
         /// </summary>
-        internal static List<FxEnvelopeEntry> BuildLayout(FxEnvelope envelope, long total)
+        internal static List<FxEnvelopeEntry> BuildLayout(FxEnvelope envelope, FxMessage message, out long total)
         {
+            var locked = new List<long>();
+            total = Measure(message, locked);
             List<FxEnvelopeEntry> entries = envelope.Entries;
             var layout = new List<FxEnvelopeEntry>();
             if (entries.Where(e => e.IsData).Sum(e => e.Length) == total)
@@ -777,11 +791,28 @@ namespace MailboxTransfer
                     if (!e.IsData) { layout.Add(e); continue; }
                     if (dataDone) continue;
                     dataDone = true;
-                    for (long left = total; left > 0; left -= DefaultChunk) layout.Add(new FxEnvelopeEntry { Type = 2, Length = Math.Min(DefaultChunk, left) });
+                    AddDataRecords(layout, total, locked);
                 }
-                if (!dataDone) for (long left = total; left > 0; left -= DefaultChunk) layout.Add(new FxEnvelopeEntry { Type = 2, Length = Math.Min(DefaultChunk, left) });
+                if (!dataDone) AddDataRecords(layout, total, locked);
             }
             return layout;
+        }
+
+        static void AddDataRecords(List<FxEnvelopeEntry> layout, long total, List<long> locked)
+        {
+            int i = 0;
+            long pos = 0;
+            while (pos < total)
+            {
+                long end = Math.Min(pos + DefaultChunk, total);
+                if (end < total)
+                {
+                    while (i < locked.Count && locked[i + 1] <= end) i += 2;
+                    if (i < locked.Count && locked[i] < end && locked[i] > pos) end = locked[i];
+                }
+                layout.Add(new FxEnvelopeEntry { Type = 2, Length = end - pos });
+                pos = end;
+            }
         }
 
         /// <summary>
@@ -792,7 +823,8 @@ namespace MailboxTransfer
         {
             if (doc == null) throw new ArgumentNullException("doc");
             if (doc.Envelope == null) { EncodePayload(doc.Message, dest); return; }
-            List<FxEnvelopeEntry> layout = BuildLayout(doc.Envelope, PayloadLength(doc.Message));
+            long total;
+            List<FxEnvelopeEntry> layout = BuildLayout(doc.Envelope, doc.Message, out total);
             var ew = new EnvelopeWriter(dest, layout);
             EncodePayload(doc.Message, ew);
             ew.Finish();
@@ -861,6 +893,23 @@ namespace MailboxTransfer
             byte[] _buf;
             int _n;
             readonly Queue<FxPart> _q = new Queue<FxPart>();
+            readonly List<long> _locked;
+            long _pos;
+
+            public PartWriter(List<long> locked) { _locked = locked; }
+
+            /// <summary>Closes the span that started at <paramref name="start"/>: a record boundary must not fall inside it.</summary>
+            void Lock(long start)
+            {
+                if (_locked != null && _pos > start) { _locked.Add(start); _locked.Add(_pos); }
+            }
+
+            void Marker(uint tag)
+            {
+                long start = _pos;
+                U32(tag);
+                Lock(start);
+            }
 
             void Flush()
             {
@@ -870,6 +919,7 @@ namespace MailboxTransfer
             void Put(byte[] b, int offset, int count)
             {
                 if (count == 0) return;
+                _pos += count;
                 if (count >= Direct) { Flush(); _q.Enqueue(new FxPart { Bytes = b, Offset = offset, Count = count }); return; }
                 if (_buf == null) _buf = new byte[BufSize];
                 if (_n + count > _buf.Length) { Flush(); _buf = new byte[BufSize]; }
@@ -884,6 +934,7 @@ namespace MailboxTransfer
             void PutBlob(FxBlob blob)
             {
                 Flush();
+                _pos += blob.Length;
                 if (blob.Length > 0) _q.Enqueue(new FxPart { Blob = blob });
             }
 
@@ -894,9 +945,9 @@ namespace MailboxTransfer
 
             public IEnumerable<FxPart> Parts(FxMessage m)
             {
-                if (m.StartMarker != 0) U32(m.StartMarker);
+                if (m.StartMarker != 0) Marker(m.StartMarker);
                 foreach (FxPart x in Content(m)) yield return x;
-                if (m.StartMarker != 0) U32(FxMessage.MarkerEndMessage);
+                if (m.StartMarker != 0) Marker(FxMessage.MarkerEndMessage);
                 Flush();
                 foreach (FxPart x in Drain()) yield return x;
             }
@@ -907,22 +958,22 @@ namespace MailboxTransfer
                 if (m.DelPropRecipients != null) Property(m.DelPropRecipients);
                 foreach (FxRecipient r in m.Recipients)
                 {
-                    U32(MarkerStartRecip);
+                    Marker(MarkerStartRecip);
                     foreach (FxProperty p in r.Properties) { Property(p); foreach (FxPart x in Drain()) yield return x; }
-                    U32(MarkerEndToRecip);
+                    Marker(MarkerEndToRecip);
                 }
                 if (m.DelPropAttachments != null) Property(m.DelPropAttachments);
                 foreach (FxAttachment a in m.Attachments)
                 {
-                    U32(MarkerNewAttach);
+                    Marker(MarkerNewAttach);
                     foreach (FxProperty p in a.Properties) { Property(p); foreach (FxPart x in Drain()) yield return x; }
                     if (a.Embedded != null)
                     {
-                        U32(MarkerStartEmbed);
+                        Marker(MarkerStartEmbed);
                         foreach (FxPart x in Content(a.Embedded)) yield return x;
-                        U32(MarkerEndEmbed);
+                        Marker(MarkerEndEmbed);
                     }
-                    U32(MarkerEndAttach);
+                    Marker(MarkerEndAttach);
                 }
             }
 
@@ -932,6 +983,7 @@ namespace MailboxTransfer
             {
                 FxTypeInfo t = FxTypes.Describe(p.Type);
                 if (!t.Valid) throw Bad(p, "unknown type");
+                long start = _pos;
                 if (p.IsNamed != (p.NamedGuid != null)) throw Bad(p, p.IsNamed ? "named property without a property set" : "a property set on an id below 0x8000");
                 U16((ushort)(p.Extended ? p.Type | 0x4000 : p.Type)); U16(p.Id);
                 if (p.Extended) U16(p.ExtendedFlags);
@@ -956,6 +1008,7 @@ namespace MailboxTransfer
                         long length = p.Lazy.Length;
                         if (length > uint.MaxValue) throw Bad(p, "the value has " + length + " bytes, the length of a value is 32 bits in a FastTransfer stream (less than 4 GiB)");
                         U32((uint)length);
+                        Lock(start);
                         PutBlob(p.Lazy);
                         return;
                     }
@@ -964,22 +1017,26 @@ namespace MailboxTransfer
                     {
                         if (raw.Length != t.FixedSize) throw Bad(p, "the value has " + raw.Length + " bytes, the type needs " + t.FixedSize);
                         Put(raw);
+                        Lock(start);
                     }
-                    else if (t.IsObject && p.BareObject) { if (raw.Length != 0) throw Bad(p, "a bare object has no bytes"); }
-                    else { U32((uint)raw.Length); Put(raw); }
+                    else if (t.IsObject && p.BareObject) { if (raw.Length != 0) throw Bad(p, "a bare object has no bytes"); Lock(start); }
+                    else { U32((uint)raw.Length); Lock(start); Put(raw); }
                     return;
                 }
 
                 List<byte[]> items = p.Items ?? new List<byte[]>();
                 U32((uint)items.Count);
+                Lock(start);
                 foreach (byte[] raw in items)
                 {
                     if (t.FixedSize >= 0)
                     {
                         if (raw.Length != t.FixedSize) throw Bad(p, "a value has " + raw.Length + " bytes, the type needs " + t.FixedSize);
+                        start = _pos;
                         Put(raw);
+                        Lock(start);
                     }
-                    else { U32((uint)raw.Length); Put(raw); }
+                    else { start = _pos; U32((uint)raw.Length); Lock(start); Put(raw); }
                 }
             }
         }

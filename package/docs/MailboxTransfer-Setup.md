@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: Setup guide
-version: 1.6.0
+version: 1.6.1
 author: Nicolas Fabert
-updated: 2026-12-08
+updated: 2026-12-11
 requires: Entra ID admin · 15 minutes · once
 scope: The tool never gets more than you grant
 ---
@@ -490,7 +490,21 @@ Writing, from a store into an Exchange Server:
 
 Each mailbox is named by its **SMTP address**. `-Mailbox Archive` reads or writes its archive (In-Place archive, enabled first with `Enable-Mailbox -Archive`); `-Mailbox All` reads the Primary and the Archive. A mailbox of an Exchange Server has no auxiliary archive.
 
-### 12.5 If it fails
+### 12.5 More than 4 workers (optional)
+
+`-Concurrency` is 4 by default. With an Exchange Server on every side the tool reads or writes (`-SourceServer` for an export, `-TargetServer` for an import, both for a copy), it accepts up to **16**. Exchange Online keeps its limit of 4: a copy between an Exchange Server and Exchange Online stays at 4.
+
+- **The PC that runs the tool needs spare CPU.** Decoding the answers of Exchange is the heavy part; beyond 4 workers more speed comes only if the processor is not already busy.
+- **Each worker is one more concurrent EWS connection of the account.** The throttling policy of the account counts them (`EwsMaxConcurrency`); once it is reached Exchange answers `ErrorServerBusy`, the tool waits and lowers its workers. For a long transfer, give the service account a policy of its own. The values below are an example: adapt them to your own policy, and check them with `Get-ThrottlingPolicy`.
+
+```powershell
+New-ThrottlingPolicy MbtTransfer -EwsMaxConcurrency 50 -EwsMaxBurst Unlimited -EwsRechargeRate Unlimited -EwsCutoffBalance Unlimited
+Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy MbtTransfer
+```
+
+A policy applies after a few minutes (the cache of the mailbox servers). Start with 8 workers and look at the *retries* and the throttling lines of the run before going higher.
+
+### 12.6 If it fails
 
 | You see | Cause | Fix |
 |---|---|---|
@@ -501,3 +515,5 @@ Each mailbox is named by its **SMTP address**. `-Mailbox Archive` reads or write
 | `Exchange cannot reach the server of ...` (`ServerLocatorError`) | The mailbox database is not mounted, or the server is down | `Get-MailboxDatabase -Status`, the DAG |
 | `The archive of ... cannot be found` | No archive, or enabled just now | `Enable-Mailbox -Archive`; recycle `MSExchangeServicesAppPool` |
 | `The certificate of ... must be trusted` | The PC does not trust the EWS certificate | 12.3 |
+| `Kerberos sign-in refused, Windows authentication continues with NTLM` (a warning, the run goes on) | The name of the server is a load balancer and its Kerberos service account (alternate service account) is not in step with the servers | Check the Kerberos setup of the name: the service principal names (`setspn -Q HTTP/<name>`) and the alternate service account (`Get-ClientAccessService -WithAlternateServiceAccountConfiguration`, `RollAlternateServiceAccountPassword.ps1`); until then the tool uses NTLM |
+| `-Concurrency 8: Exchange Online allows 4 concurrent requests per mailbox ...` | More than 4 workers asked, and a side of the run is Exchange Online | Use 4, or an Exchange Server on every side (12.5) |

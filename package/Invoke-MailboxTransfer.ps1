@@ -17,7 +17,7 @@
                   in to in Microsoft 365 unless a copy writes into Exchange Online. The export store records the server it was filled from, so that -ResumeJob and the same command again read the same server.
 
     Mode Export   Folder tree, inventory of the items, then the items in batches of 20 items / 200 MiB by -Concurrency workers (4 at
-                  most), streamed into the packs of the store. Running it again does only what is left: Pending items, Failed items
+                  most; 16 with an Exchange Server), streamed into the packs of the store. Running it again does only what is left: Pending items, Failed items
                   tried fewer than -MaxAttempts times, items whose change key moved. -Mailbox Archive exports the In-Place archive
                   (redirections to an auxiliary archive of an auto-expanding archive are followed). -IncludeRecoverableItems also exports the
                   deleted items kept in Recoverable Items (Deletions, Purges, Versions, DiscoveryHolds; -RecoverableItemsFolders names others), stored
@@ -246,7 +246,8 @@
     Import: how many times an item may be looked up and imported again before it is left Unknown (default 3, 1 to 20).
 
 .PARAMETER Concurrency
-    Workers, 1 to 4 (default 4). The engine lowers it by itself while the service throttles.
+    Workers, 1 to 4 (default 4). The engine lowers it by itself while the service throttles. 1 to 16 when every mailbox the run reads or writes is on an Exchange Server (an export or an EML export with -SourceServer, an import with -TargetServer,
+    a copy with both): each worker is one more concurrent EWS connection, counted by the throttling policy of the account (EwsMaxConcurrency), and it helps only if this computer has spare CPU. Exchange Online keeps the limit of 4.
 
 .PARAMETER NotReadyTrip
     Export: after this many folders in a row whose content is not available yet (an auxiliary archive being filled), the next folders are asked once instead of 3 times with a back-off, and deferred if they still refuse (default 3; 0 = always 3 asks). A folder that lists again puts the full asks back.
@@ -647,7 +648,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.0
+    Version : 1.6.1
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -675,7 +676,7 @@ param(
     [string]$ArchiveMailboxId,
     [string]$StorePath,
     [string]$TempPath,
-    [ValidateRange(1, 4)][int]$Concurrency = 4,
+    [ValidateRange(1, 16)][int]$Concurrency = 4,
     [int]$IntervalSeconds = 5,
 
     [string]$Folder,
@@ -1108,6 +1109,18 @@ else {
         # the mailbox of an Exchange Server is read through its address from here on; what is left of -MailboxId is not an Exchange Online id
         $MailboxId = $null
         if ($Mode -ne 'Copy') { $UserPrincipalName = [string]$onPremSourceAddress }
+    }
+}
+# Exchange Online allows 4 concurrent requests per mailbox: above 4 workers only when every mailbox the run reads or writes is on an Exchange Server
+if ($Concurrency -gt 4) {
+    $exchangeServerOnly = switch ($Mode) {
+        { $_ -in 'Export', 'ExportEml' } { $onPremSource; break }
+        { $_ -in 'Import', 'ImportPst', 'ImportEml' } { $onPremTarget; break }
+        'Copy' { $onPremSource -and $onPremTarget; break }
+        default { $false }
+    }
+    if (-not $exchangeServerOnly -and -not $ResumeBatch) {
+        throw "-Concurrency ${Concurrency}: Exchange Online allows 4 concurrent requests per mailbox; above 4 is accepted only with an Exchange Server (-SourceServer / -TargetServer)." + $(if ($Mode -eq 'Copy' -and ($onPremSource -or $onPremTarget)) { ' A copy may use more than 4 only when both its source and its target are an Exchange Server.' })
     }
 }
 # what the store records as its source, and what the reports say
@@ -1558,6 +1571,8 @@ function Test-OnPremSourceMailbox([string]$Id) {
         while ($inner.InnerException -and -not ($inner -is [MailboxTransfer.GraphException])) { $inner = $inner.InnerException }
         throw "Exchange Server $($x.Url): $($inner.Message)"
     }
+    $fallback = $x.Ews.TakeNtlmFallbackWarning()
+    if ($fallback) { Write-MbtItem WARN $fallback }
     Write-MbtItem OK ("source: {0}{1} on the Exchange Server {2} can be opened (as {3})" -f [MailboxTransfer.EwsMailbox]::Address($Id), $(if ([MailboxTransfer.EwsMailbox]::IsArchive($Id)) { ' (archive)' }), $onPremSourceHost, $x.Account)
 }
 
@@ -1953,6 +1968,11 @@ function Invoke-BatchRun {
         $script:SourceServer = [string]$pass['SourceServer']; $script:onPremSource = $true
         $script:onPremSourceAccess = if ($pass['SourceAccess']) { [string]$pass['SourceAccess'] } else { 'Impersonation' }
         $script:onPremSourceHost = ([uri]$script:SourceServer).Host
+    }
+    # above 4 workers only when every mailbox of the batch is on an Exchange Server (the first run kept the servers, a continued batch is judged with them)
+    $batchServersOnly = switch ($Mode) { 'Export' { $batchOnPremSource } 'ExportEml' { $batchOnPremSource } 'Copy' { $batchOnPremSource -and $batchOnPrem } default { $batchOnPrem } }
+    if ($pass.Contains('Concurrency') -and [int]$pass['Concurrency'] -gt 4 -and -not $batchServersOnly) {
+        & $stop @("-Concurrency $($pass['Concurrency']): Exchange Online allows 4 concurrent requests per mailbox; above 4 is accepted only with an Exchange Server (-SourceServer / -TargetServer)."); return
     }
     # nothing is signed in to in Microsoft 365 when every mailbox the batch reads and writes is on an Exchange Server
     $noGraphSignIn = switch ($Mode) { 'Export' { $batchOnPremSource } 'Copy' { $batchOnPremSource -and $batchOnPrem } default { $batchOnPrem } }
@@ -2715,8 +2735,8 @@ exit $exitCode
 # SIG # Begin signature block
 # MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAPph1xRlVrhyAN
-# 3XFQg1AvI9c2uWMCDpe5KlZH2elPqaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDqgkoTnoFhvbmr
+# YD/kb3tSAcXF2jo1O2w0YKM4TzOUbaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -2793,23 +2813,23 @@ exit $exitCode
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBzxmScEbed
-# zbVD6IIuz+SYUBfCp5y13GGEmp5fnQH42TANBgkqhkiG9w0BAQEFAASCAgAtaOJ8
-# /bMj6lk/DBBcZoKXvHztmXmt2e7xC9XMX1pQfALUp0FXg1bnFQ1bL0ZpCn10Gq7+
-# xMVuZWZceSEm9f3dyllW/4okv4wopYDJ1YUVg2heYw1N6aSaA9wfY577XtMGHV2D
-# GQvTn5e5NDsWc3vWehbGw4U0Sd6AEqzuE7aiZSVPePoSyeSqaR2UEXKJnQVccy3M
-# deg2RqTzElOGmGRqnFzh3bb2egb/TSNuuwI1obAy+ISGHLaKYDp1XEj/QOia0Gb+
-# C2kn87VHJXtx1b8vN7vz3PwB/esoVDTn6FbVDkS6H/TKxKm3vEchVFW/VxCKbuz3
-# ivRHyy//H9K+YXNHUG/MlDwShFCsvAm0qIT9RgvowylhGH2auSBhgoEU9ZeiMs36
-# oRqPwfqy7o4NK04xoNLaz+EvA5zzQ8S8er8WCExVZTkX4cFOdsTaJfyfqdhUBSDU
-# 0QOJABIcluO3CWQA+Xo9DnOJgVsPEW0x+uKuSEjBWeiYPU/GFlRDF+mesPk824wF
-# SsIp5hoFsZLEmOUhnofApdCT4IIPeOBzJfDl5r5OvQLgrv4V85nI6HTItIL/ocJw
-# 1DTPbWJEgFoT3633pHCuMhxRLf8Vtn5i7DwDxzn7fbkYEKyNN4/yywjlse8BM/oe
-# QYwtbJ7Hsfey/V3eW+xOaBWbH1qwylytlhgJFaGCFLswghS3BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCxpWxgLQQ+
+# Vn1DNiLiLjQ7EppfllJEKq37TG0AcuvHkDANBgkqhkiG9w0BAQEFAASCAgB8AJaB
+# xI46g8Xxgz5GY4EPH/xh5x07njm1Uxk/uN1abN0lF+IGQ3YADBnzWVMhIPPpA+uk
+# pPlO1QrY6zku/H2nnawQR2YPO9A/QF6xGiryaYmYgPeJYo3deVVeW46lWYJiRNwP
+# 3aW+nurvpzD77a/KtMYww9XHveNWOfl8EfwxPwLFBoBqaQMjoaj0SjCudAOFc09U
+# uA1zWYPbTt0shgxVPYGzazQM/XlUv6u4JJYMrFOWYKgf/6ODXaVkrCw/jbt7+zcA
+# B9U3FxT6jzHUrtqIIqAt8WaXullNwsSQSslKPajuza8YutWLhDSNpZKyYuje/4z+
+# Mj87R9Cx9DjydnYHhUga4IbXT/+MoH3Yn2s94UgslwXsjlr7TZ72dv2ywLKJHMlH
+# 8iR6wBQstkWD+QP8bXAgoFrH6ThQqgrmtqXwjkOqiaJEXIo/P3Y6yhYKW19z9b/x
+# fKPq3DljVgJEkdXYTwB8jj/76OcOSR9bzIP0D8oMhyhko0ZZaJuKuSyRW9M2OpVJ
+# 0c19TZ47c/AL33+oZRLZvvkNcYGuYm0/gmcIQtaALhanJ0eyfK7RhBPIGrdQji/M
+# R5Y44hGA5Az4SYu3H62ZiFfSc+kbVOj2MSM3nN5PxuFeTXDxEoiRdHXK31P494Vk
+# Uuq1zd3qaa8jT4brHlV3uSjwdQWWoP8r84jwqaGCFLswghS3BgorBgEEAYI3AwMB
 # MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgu4SBj5m65y8lhi4Hd7miWWpOJhLvWZSFWLkPsbeohJACCDqT5FBzujXs
-# GA8yMDI2MTIxMTA3MjQxNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg1vnJ5pBrMSlTjGRtYX0i3KASPOlGXXBW6CQo7F879q4CCB+qU0MFB2E0
+# GA8yMDI2MTIxMTE5MTY1OFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -2908,13 +2928,13 @@ exit $exitCode
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDE2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgQsVH75H1hv3pox+F0Mq6f5tGS8HH
-# 01vy9iUGajczHLcwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMTkxNjU4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg9M/O8/BIg7SnLQitrYxJaZDi71Gn
+# N1kKNflVOeQSCuAwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIBijuLpfk0JS
-# iorTdhs3SG0Jqdc+87XVmpt+R/HkLV5TAiEA+Us78BLCv+IUrYhuFRzFThGH8VJX
-# MrR7Z3dMV5ePrcw=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIAbo8+UNn+H8
+# OhJyiH/AfM/dbyVzSaBZ26kmKVKh6HVCAiEA8jxiUaPT1HveM4W1dAg1rbbQTwwp
+# QlO6DYXTK3DkaFM=
 # SIG # End signature block

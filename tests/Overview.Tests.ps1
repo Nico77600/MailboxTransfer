@@ -237,6 +237,8 @@ Describe 'The overview of all the jobs' {
         $null = New-TestJob $w '20261110-1100-export-bbbb'
         $null = Write-MbtJobOverview -WorkFolder $w
         Join-Path $w 'jobs\overview.cache.json' | Should -Exist
+        # the clock of the file system moves in steps of about 15 ms: a change in the same step as the cache would keep its time
+        Start-Sleep -Milliseconds 100
         # a job ends (status.json is replaced, as Write-MbtJobStatus does): its folder changed
         Write-MbtJobStatus -JobFolder $a -State error -ExitCode 1 -Counts @{ done = 5 }
         $null = New-TestJob $w '20261110-1200-export-cccc'
