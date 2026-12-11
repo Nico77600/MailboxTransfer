@@ -141,7 +141,16 @@ function Get-MbtGuiWindowsAccount {
     $s = $script:Gui.S
     $set = [string](Get-MbtGuiProp $s 'WinAccount' '')
     if ($set) { return $set }
-    return "$env:USERDOMAIN\$env:USERNAME"
+    # as the command line names it: under runas /netonly the account that signs in to Exchange is the network one, not the one of the session
+    if (-not (Get-MbtGuiProp $script:Gui 'RunningAccount' $null)) {
+        $name = "$env:USERDOMAIN\$env:USERNAME"
+        try {
+            if (-not ('MailboxTransfer.WindowsLogon' -as [type]) -and (Get-Command Initialize-MbtEngine -ErrorAction SilentlyContinue)) { Initialize-MbtEngine }
+            if ('MailboxTransfer.WindowsLogon' -as [type]) { $name = [MailboxTransfer.WindowsLogon]::RunningAccount($true) }
+        } catch { Write-Verbose "running account: $_" }
+        $script:Gui.RunningAccount = $name
+    }
+    return [string]$script:Gui.RunningAccount
 }
 
 function Test-MbtGuiExchangeTarget {
@@ -180,7 +189,7 @@ function New-MbtGuiExchangeServerCard {
     $items.Add((New-GuiText 'How the tool may open it' 'Label'))
     $items.Add((New-GuiOption -Type Radio -Group exacc -Title 'Impersonation (recommended)' -Hint 'A service account given the ApplicationImpersonation role by an Exchange administrator, limited to the mailboxes to fill. One right for all of them; set up once (Setup guide, chapter 12).' -Checked ($s.ExAccess -ne 'FullAccess') -OnChange { $s.ExAccess = 'Impersonation' }.GetNewClosure()))
     $items.Add((New-GuiOption -Type Radio -Group exacc -Title 'Full Access on this mailbox' -Hint 'The account was given Full Access on this mailbox (Add-MailboxPermission). Simple for one or two mailboxes. A right just given can take some time to apply.' -Checked ($s.ExAccess -eq 'FullAccess') -OnChange { $s.ExAccess = 'FullAccess' }.GetNewClosure()))
-    $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**Signs in as $account**, the Windows account running this console (Kerberos, else NTLM). To use another account, close the console and start it again as that account (Shift + right-click, Run as different user). No password is typed or kept here."))
+    $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**Signs in as $account** (Kerberos, else NTLM). To use another account, close the console and start it again as that account (Shift + right-click, Run as different user). No password is typed or kept here."))
     if ($s.ExProblem) { $items.Add((New-GuiMessage -Kind warn -Icon warn -Text $s.ExProblem)) }
     $items.Add((New-GuiText 'The connection and the right to open the mailbox are checked on the next page, before anything is written.' 'Hint'))
     return (New-GuiCard -Title 'Exchange Server' -Info 'on-premises' -Content $items.ToArray())
