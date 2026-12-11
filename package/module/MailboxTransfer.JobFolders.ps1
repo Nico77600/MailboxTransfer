@@ -448,7 +448,7 @@ function Get-MbtJobResumeText {
 #region The job folder of a command-line run ------------------------------------------------------------------------
 
 # What a run does not record: the job folder gives these (events, stop, id), and they say nothing about what is asked.
-$script:MbtCliSkipParameter = @('ResumeJob', 'RemoveJob', 'RemoveCopyStore', 'EventsFile', 'StopFile', 'JobId', 'LogFolder', 'Gui', 'DevelopmentMode', 'Verbose', 'Debug', 'WhatIf', 'Confirm', 'ErrorAction', 'WarningAction', 'InformationAction', 'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable', 'ProgressAction', 'WarningVariable')
+$script:MbtCliSkipParameter = @('ResumeJob', 'RemoveJob', 'RemoveCopyStore', 'EventsFile', 'StopFile', 'JobId', 'LogFolder', 'Gui', 'DevelopmentMode', 'CredentialFromInput', 'Verbose', 'Debug', 'WhatIf', 'Confirm', 'ErrorAction', 'WarningAction', 'InformationAction', 'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable', 'ProgressAction', 'WarningVariable')
 # What the key of a command leaves out: how it signs in and how it is shown do not make it another command.
 $script:MbtCliKeySkipParameter = @('NoPrompt', 'DeviceCode', 'KeepAwake', 'ConfigPath')
 

@@ -246,7 +246,7 @@ function Get-MbtGuiServerHost {
 }
 
 function Get-MbtGuiSourceArguments {
-    <# The Exchange Server that is read: the server, how the account reaches the mailbox, and the mailbox by its address. The password of another account never goes here: the console hands it to the child through its environment (Start-MbtGuiProcess). #>
+    <# The Exchange Server that is read: the server, how the account reaches the mailbox, and the mailbox by its address. The password of another account never goes here: the console hands it to the child on its standard input (Start-MbtGuiProcess). #>
     param([hashtable]$S)
     '-SourceServer'; ([string](Get-MbtGuiProp $S 'SrcServer' '')).Trim()
     '-SourceAccess'; $(if ((Get-MbtGuiProp $S 'SrcAccess' 'Impersonation') -eq 'FullAccess') { 'FullAccess' } else { 'Impersonation' })
@@ -254,7 +254,7 @@ function Get-MbtGuiSourceArguments {
 }
 
 function Get-MbtGuiSourceSecret {
-    <# What the child of a job that reads an Exchange Server as another account needs: the user and the password (plain text, for the environment of that one process), or $null when the account is the one running the console or no password was typed. #>
+    <# What the child of a job that reads an Exchange Server as another account needs: the user and the password (plain text, for the standard input of that one process), or $null when the account is the one running the console or no password was typed. #>
     param([hashtable]$S)
     $g = $script:Gui
     if ((Get-MbtGuiProp $S 'SrcKind' 'cloud') -ne 'onprem' -or (Get-MbtGuiProp $S 'SrcAccount' 'windows') -ne 'other') { return $null }
@@ -263,6 +263,15 @@ function Get-MbtGuiSourceSecret {
     if (-not $user -or $secure -isnot [securestring] -or $secure.Length -eq 0) { return $null }
     if ((Get-MbtGuiProp $g 'SrcPasswordFor' '') -ne ("$user|" + (Get-MbtGuiServerHost (Get-MbtGuiProp $S 'SrcServer' '')).ToLowerInvariant())) { return $null }
     return [pscustomobject]@{ User = $user; Password = [Net.NetworkCredential]::new('', $secure).Password }
+}
+
+function ConvertTo-MbtGuiInputLine {
+    <# The one line the child reads on its standard input when it needs another account: a JSON object with the user and the password of the source and/or of the target. #>
+    param($Source, $Target)
+    $line = [ordered]@{}
+    if ($Source) { $line['source'] = [ordered]@{ user = [string]$Source.User; password = [string]$Source.Password } }
+    if ($Target) { $line['target'] = [ordered]@{ user = [string]$Target.User; password = [string]$Target.Password } }
+    return ($line | ConvertTo-Json -Compress -Depth 3)
 }
 
 function Get-MbtGuiCommand {
@@ -427,7 +436,7 @@ function Get-MbtGuiCommand {
 #region The command line an operator can run ------------------------------------------------------------------------------------------------
 
 # What the console passes for its own sake: not an operator's choice, so not in the line that is shown.
-$script:MbtGuiInternalParameter = @('NoPrompt', 'EventsFile', 'StopFile', 'JobId', 'TempPath', 'ConfigPath', 'LogFolder', 'DevelopmentMode')
+$script:MbtGuiInternalParameter = @('NoPrompt', 'EventsFile', 'StopFile', 'JobId', 'TempPath', 'ConfigPath', 'LogFolder', 'DevelopmentMode', 'CredentialFromInput')
 # The value a parameter of Invoke-MailboxTransfer.ps1 has when it is not given (the tests compare this table with the parameter block of the script).
 $script:MbtGuiCliDefault = @{ Mailbox = 'Primary'; TargetMailbox = 'Primary'; Concurrency = '4'; MaxAttempts = '3'; ReconcileDelaySeconds = '300'; ReconcileRounds = '3'; PstMaxSizeGB = '50'; Level = 'Automatic'; RepairLevel = 'Rebuild' }
 
@@ -590,12 +599,15 @@ function Start-MbtGuiProcess {
     $arguments.AddRange([string[]]$cmd.Arguments)
     Close-MbtGuiProcessPipes -Job $Job
     $psi = New-MbtGuiProcessStartInfo -Argument $arguments.ToArray() -WorkingDirectory (Split-Path $Job.EntryScript -Parent) -Redirect
-    # the password of "Another account" for the Exchange Server that is read goes to this child only, in its environment: never in an argument, never in a file
-    if (@($cmd.Arguments) -contains '-SourceServer') {
-        $secret = Get-MbtGuiSourceSecret -S $script:Gui.S
-        if ($secret) { $psi.Environment['MBT_SOURCE_USER'] = $secret.User; $psi.Environment['MBT_SOURCE_PASSWORD'] = $secret.Password }
-    }
+    # the password of "Another account" for the Exchange Server that is read goes to this child only, on its standard input: never an argument, an environment variable or a file
+    $secret = $null
+    if (@($cmd.Arguments) -contains '-SourceServer') { $secret = Get-MbtGuiSourceSecret -S $script:Gui.S }
+    if ($secret) { $psi.ArgumentList.Add('-CredentialFromInput'); $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false) }
     $process = [Diagnostics.Process]::Start($psi)
+    if ($secret) {
+        try { $process.StandardInput.WriteLine((ConvertTo-MbtGuiInputLine -Source $secret)) }
+        catch { Write-Verbose "stdin: $_" }
+    }
     $process.StandardInput.Close()
     $pipes = foreach ($pair in @(@($process.StandardOutput.BaseStream, $Job.StdOut), @($process.StandardError.BaseStream, $Job.StdErr))) {
         $file = [IO.FileStream]::new($pair[1], [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)

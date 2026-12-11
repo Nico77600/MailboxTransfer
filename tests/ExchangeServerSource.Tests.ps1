@@ -446,22 +446,72 @@ Describe 'Exchange Server source: the job and its resume' {
         $recorded | Should -Not -Match 'not-a-real-password'
         { Invoke-Entry @{ ResumeJob = $job } } | Should -Throw '*-CertificatePassword, -TargetCredential or -SourceCredential*never saved*'
     }
-    It 'the console hands another account to the process it starts through its environment: read once, removed at once, never written, and only for a run of the console' {
-        $p = New-Paths 'console'
-        $env:MBT_SOURCE_USER = 'CONTOSO\svc-console'; $env:MBT_SOURCE_PASSWORD = 'not-a-real-password'
-        try { $text = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; EventsFile = (Join-Path $script:Tmp 'console-events.jsonl'); JobId = 'console-job' } + $p) }
-        finally { $left = @($env:MBT_SOURCE_USER, $env:MBT_SOURCE_PASSWORD); Remove-Item Env:MBT_SOURCE_USER, Env:MBT_SOURCE_PASSWORD -ErrorAction SilentlyContinue }
-        $global:MbtEntryExit | Should -Be 0 -Because $text
-        $text | Should -Match 'as CONTOSO\\svc-console'
-        $text | Should -Not -Match 'not-a-real-password'
-        @($left | Where-Object { $_ }).Count | Should -Be 0 -Because 'the entry script removed both variables'
-        $events = Get-Content -LiteralPath (Join-Path $script:Tmp 'console-events.jsonl') -Raw
-        $events | Should -Not -Match 'not-a-real-password'
-        # a command line has -SourceCredential: the variables are no way to sign in there
-        $env:MBT_SOURCE_USER = 'CONTOSO\svc-console'; $env:MBT_SOURCE_PASSWORD = 'not-a-real-password'
-        try { $plain = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + (New-Paths 'console-plain')) }
-        finally { Remove-Item Env:MBT_SOURCE_USER, Env:MBT_SOURCE_PASSWORD -ErrorAction SilentlyContinue }
-        $plain | Should -Not -Match 'CONTOSO\\svc-console'
+    It 'the console hands another account on standard input (-CredentialFromInput): read once, never written, and the old environment variables are no way to sign in' {
+        $driver = Join-Path $script:Tmp 'driver.ps1'
+        Set-Content -LiteralPath $driver -Encoding UTF8 -Value @'
+param([string]$Root, [string]$Tests, [string]$Work, [string]$Events, [string]$Store, [string]$TempFolder, [switch]$FromInput, [switch]$NoPassword)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Tests 'support\Import-StoreEngine.ps1')
+Import-StoreEngine -PackageRoot $Root -WithTestSupport
+. (Join-Path $Tests 'support\Import-TestFixtures.ps1')
+Import-TestFixtures -TestsRoot $Tests
+$P = [MailboxTransfer.FxProperty]
+$m = [MailboxTransfer.FxMessage]::new()
+$m.Properties.Add($P::FromString(0x001A, 'IPM.Note')); $m.Properties.Add($P::FromString(0x0037, 'February')); $m.Properties.Add($P::FromInt32(0x0E07, 1))
+$svc = [MailboxTransfer.Tests.FakeEwsService]::new()
+$svc.Name = 'mail.contoso.com'
+$null = $svc.AddMailbox('alex@contoso.com')
+$null = $svc.AddFolder('alex@contoso.com', 'F-INBOX', 'Inbox', $null, 'IPF.Note', 'inbox')
+$null = $svc.AddItem('alex@contoso.com', 'F-INBOX', 'I1', ([MailboxTransfer.FxCodec]::EncodePayload($m)), 'February', [datetime]::new(2026, 2, 10, 8, 0, 0, [DateTimeKind]::Utc))
+$global:MbtDriverSvc = $svc
+[AppDomain]::CurrentDomain.SetData('MailboxTransfer.EwsHandlerFactory', { param($url, $role) $global:MbtDriverSvc })
+$entry = @{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = 'alex@contoso.com'; NoPrompt = $true; WorkFolder = $Work; IntervalSeconds = 1; ReconcileDelaySeconds = 0; EventsFile = $Events; JobId = 'console-job'; StorePath = $Store; TempPath = $TempFolder }
+if ($FromInput) { $entry['CredentialFromInput'] = $true }
+& (Join-Path $Root 'Invoke-MailboxTransfer.ps1') @entry *>&1 | Out-String -Width 300
+exit $LASTEXITCODE
+'@
+        $run = {
+            param([string]$Name, [string]$Line, [switch]$FromInput, [hashtable]$Environment = @{})
+            $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+            foreach ($a in '-NoProfile', '-NonInteractive', '-File', $driver, '-Root', $script:Root, '-Tests', $PSScriptRoot, '-Work', $script:Work, '-Events', (Join-Path $script:Tmp "$Name-events.jsonl"), '-Store', (Join-Path $script:Tmp "store-$Name"), '-TempFolder', (Join-Path $script:Tmp "tmp-$Name")) { $psi.ArgumentList.Add($a) }
+            if ($FromInput) { $psi.ArgumentList.Add('-FromInput') }
+            foreach ($kv in $Environment.GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
+            $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+            $process = [Diagnostics.Process]::Start($psi)
+            $errTask = $process.StandardError.ReadToEndAsync()
+            if ($null -ne $Line) { $process.StandardInput.WriteLine($Line) }
+            $process.StandardInput.Close()
+            $out = $process.StandardOutput.ReadToEnd()
+            $null = $process.WaitForExit(240000)
+            [pscustomobject]@{ Text = ($out -replace '\x1b\[[0-9;]*m', ''); Error = $errTask.Result; Exit = $process.ExitCode }
+        }
+        $line = (@{ source = @{ user = 'CONTOSO\svc-console'; password = 'not-a-real-password' } } | ConvertTo-Json -Compress)
+        $ok = & $run 'handoff' $line -FromInput
+        $ok.Exit | Should -Be 0 -Because ($ok.Text + $ok.Error)
+        $ok.Text | Should -Match 'as CONTOSO\\svc-console'
+        foreach ($file in Get-ChildItem -LiteralPath $script:Tmp -Recurse -File -ErrorAction SilentlyContinue) {
+            if ($file.Name -eq 'driver.ps1' -or $file.Extension -in '.sqlite', '.db', '.fxs') { continue }
+            (Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue) | Should -Not -Match 'not-a-real-password' -Because $file.FullName
+        }
+        $ok.Text + $ok.Error | Should -Not -Match 'not-a-real-password'
+        (Get-ChildItem -LiteralPath $script:Work -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw -ErrorAction SilentlyContinue }) -join '' | Should -Not -Match 'not-a-real-password'
+        # without the switch the same environment variables of the old hand-over sign in to nothing
+        $env = @{ MBT_SOURCE_USER = 'CONTOSO\svc-env'; MBT_SOURCE_PASSWORD = 'not-a-real-password' }
+        $plain = & $run 'env' $null -Environment $env
+        $plain.Exit | Should -Be 0 -Because ($plain.Text + $plain.Error)
+        $plain.Text | Should -Not -Match 'svc-env'
+        # an input that is no account refuses before anything is read from the server, and says nothing of what was typed
+        $bad = & $run 'bad' 'not-a-real-password {' -FromInput
+        $bad.Exit | Should -Not -Be 0
+        $bad.Text + $bad.Error | Should -Match '-CredentialFromInput: standard input does not hold the account'
+        $bad.Text + $bad.Error | Should -Not -Match 'not-a-real-password'
+        $empty = & $run 'empty' $null -FromInput
+        $empty.Exit | Should -Not -Be 0
+        $nouser = & $run 'nouser' (@{ source = @{ user = ''; password = 'not-a-real-password' } } | ConvertTo-Json -Compress) -FromInput
+        $nouser.Exit | Should -Not -Be 0
+        $nouser.Text + $nouser.Error | Should -Match 'needs a user and a password'
+        $nouser.Text + $nouser.Error | Should -Not -Match 'not-a-real-password'
     }
     It 'the status of the store says which Exchange Server it was filled from, and how to continue it' {
         $p = New-Paths 'status'

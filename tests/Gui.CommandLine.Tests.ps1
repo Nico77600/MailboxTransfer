@@ -212,7 +212,7 @@ Describe 'The command line of a task' {
             }
         }
         It 'the parameters the console keeps to itself are the ones that only make sense inside the console' {
-            $script:MbtGuiInternalParameter | Should -Be @('NoPrompt', 'EventsFile', 'StopFile', 'JobId', 'TempPath', 'ConfigPath', 'LogFolder', 'DevelopmentMode')
+            $script:MbtGuiInternalParameter | Should -Be @('NoPrompt', 'EventsFile', 'StopFile', 'JobId', 'TempPath', 'ConfigPath', 'LogFolder', 'DevelopmentMode', 'CredentialFromInput')
         }
     }
 }
@@ -291,5 +291,61 @@ Describe 'An Exchange Server (on-premises) as the source of an export or a copy'
             $s.SrcAccount = 'other'; $s.SrcKind = 'cloud'
             Get-MbtGuiSourceSecret -S $s | Should -BeNullOrEmpty -Because 'Exchange Online needs none'
         } finally { $script:Gui = $saved }
+    }
+    It 'the child gets the account on its standard input: one JSON line, no password in its arguments, its environment, the request or its files' {
+        $saved = $script:Gui
+        $work = Join-Path $TestDrive 'handoff'; $null = New-Item -ItemType Directory -Path $work
+        $stub = Join-Path $work 'stub-entry.ps1'
+        Set-Content -LiteralPath $stub -Value @'
+param([Parameter(ValueFromRemainingArguments)]$a)
+$line = [Console]::In.ReadLine()
+[ordered]@{ Args = @($a); Input = $line; Env = @(Get-ChildItem Env: | ForEach-Object { "$($_.Name)=$($_.Value)" }) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'seen.json') -Encoding utf8
+'@
+        try {
+            $script:Gui = @{ SrcPassword = (ConvertTo-SecureString 'not-a-real-password' -AsPlainText -Force); SrcPasswordFor = 'CONTOSO\svc-mailboxtransfer|mail.contoso.com' }
+            $s = New-ExchangeState; $s.SrcAccount = 'other'; $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'
+            $script:Gui.S = $s
+            $job = New-MbtGuiJob -WorkFolder $work -Task export -EntryScript $stub
+            foreach ($c in (Get-MbtGuiCommand -Task export -S $s -Job $job)) { $job.Queue.Enqueue($c) }
+            $null = Start-MbtGuiProcess -Job $job
+            $job.Process.WaitForExit(60000) | Should -BeTrue
+            Close-MbtGuiProcessPipes -Job $job
+            $seen = Get-Content -LiteralPath (Join-Path $work 'seen.json') -Raw | ConvertFrom-Json
+            $seen.Args | Should -Contain '-CredentialFromInput'
+            $seen.Args | Should -Contain '-SourceServer'
+            ($seen.Args -join ' ') | Should -Not -Match 'not-a-real-password'
+            $typed = $seen.Input | ConvertFrom-Json
+            $typed.source.user | Should -Be 'CONTOSO\svc-mailboxtransfer'
+            $typed.source.password | Should -Be 'not-a-real-password'
+            $typed.PSObject.Properties.Name | Should -Not -Contain 'target'
+            ($seen.Env -join "`n") | Should -Not -Match 'not-a-real-password|MBT_SOURCE'
+            . (Join-Path $script:Package 'module\MailboxTransfer.Gui.Pages.Run.ps1')
+            Write-MbtGuiRequestFile -Job $job
+            foreach ($file in Get-ChildItem -LiteralPath $job.Folder -File -Recurse) { (Get-Content -LiteralPath $file.FullName -Raw) | Should -Not -Match 'not-a-real-password' -Because $file.Name }
+            # a task that reads nothing from another account is started with a closed input and without the switch
+            Remove-Item -LiteralPath (Join-Path $work 'seen.json')
+            $s.SrcAccount = 'windows'
+            $job2 = New-MbtGuiJob -WorkFolder $work -Task export -EntryScript $stub
+            foreach ($c in (Get-MbtGuiCommand -Task export -S $s -Job $job2)) { $job2.Queue.Enqueue($c) }
+            $null = Start-MbtGuiProcess -Job $job2
+            $job2.Process.WaitForExit(60000) | Should -BeTrue
+            Close-MbtGuiProcessPipes -Job $job2
+            $seen2 = Get-Content -LiteralPath (Join-Path $work 'seen.json') -Raw | ConvertFrom-Json
+            $seen2.Args | Should -Not -Contain '-CredentialFromInput'
+            [string]$seen2.Input | Should -BeNullOrEmpty
+        } finally { $script:Gui = $saved }
+    }
+    It 'the command line shown to the operator never has the switch or the password' {
+        $saved = $script:Gui
+        try {
+            $script:Gui = @{ Engine = $saved.Engine; SrcPassword = (ConvertTo-SecureString 'not-a-real-password' -AsPlainText -Force); SrcPasswordFor = 'CONTOSO\svc-mailboxtransfer|mail.contoso.com' }
+            $s = New-ExchangeState; $s.SrcAccount = 'other'; $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'
+            $line = ConvertTo-MbtGuiCommandLine -Command @(Get-MbtGuiCommand -Task export -S $s -Job (New-TestJob)) -S $s
+            $line | Should -Not -Match 'CredentialFromInput|not-a-real-password'
+            $line | Should -Match ([regex]::Escape("-SourceCredential (Get-Credential 'CONTOSO\svc-mailboxtransfer')"))
+        } finally { $script:Gui = $saved }
+    }
+    It 'nothing of the console or of the entry script reads or writes the password through the environment' {
+        foreach ($file in (Get-ChildItem -LiteralPath $script:Package -Recurse -File -Include *.ps1, *.psm1, *.cs, *.md)) { (Get-Content -LiteralPath $file.FullName -Raw) | Should -Not -Match 'MBT_SOURCE_(USER|PASSWORD)|MBT_TARGET_(USER|PASSWORD)' -Because $file.Name }
     }
 }

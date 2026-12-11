@@ -370,6 +370,9 @@
     The wait before a failed request is tried again, in seconds (default: Graph.BaseBackoffSeconds of the configuration, 2; it doubles each time up to Graph.MaxBackoffSeconds).
     For this run only: nothing is written to the configuration. Retry-After of the service is always obeyed first.
 
+.PARAMETER CredentialFromInput
+    Used by the console: the account and the password of "Another account" for an Exchange Server arrive as one JSON line on standard input (never an argument, an environment variable or a file), read once.
+
 .PARAMETER EventsFile
     Writes the events of the job (plan, step, object, item, wait, rate, warn, decision, error, result, slept, info) to this file, one JSON object per line, and
     status.json (state of the job for the Continue list) in the same folder. Format: docs\MailboxTransfer-Events.md. The text on the console is unchanged.
@@ -752,6 +755,7 @@ param(
 
     # console contract: events, stop request, keep awake, silent sign-in; PST check and repair
     [string]$EventsFile,
+    [switch]$CredentialFromInput,
     [string]$StopFile,
     [string]$JobId,
     [switch]$Gui,
@@ -991,6 +995,31 @@ if (-not $StorePath) { $StorePath = Join-Path $outRoot 'transfer\store' }
 if (-not $TempPath) { $TempPath = Join-Path $outRoot 'transfer' }
 if (-not [IO.Path]::IsPathRooted($StorePath)) { $StorePath = Join-Path (Get-Location).Path $StorePath }
 
+# The console hands the account and the password of "Another account" to the process it starts on its standard input (-CredentialFromInput): one JSON line, read once, never an argument, an environment variable or a file.
+if ($CredentialFromInput) {
+    if (-not [Console]::IsInputRedirected) { throw '-CredentialFromInput reads the account from standard input, which is the console of this window here: it is used by the console of the tool, which starts this script with its input redirected.' }
+    $handedOver = $null
+    try {
+        $inputReader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false))
+        $inputLine = $inputReader.ReadLine()
+        $handedOver = $inputLine | ConvertFrom-Json -ErrorAction Stop
+    }
+    catch { throw '-CredentialFromInput: standard input does not hold the account and the password as one JSON line.' }
+    finally { $inputLine = $null }
+    foreach ($role in 'Source', 'Target') {
+        $handed = $handedOver.PSObject.Properties[$role.ToLowerInvariant()]
+        if (-not $handed -or -not $handed.Value) { continue }
+        $handedUser = [string]$handed.Value.user; $handedPassword = [string]$handed.Value.password
+        if (-not $handedUser -or -not $handedPassword) { throw "-CredentialFromInput: the $($role.ToLowerInvariant()) account needs a user and a password." }
+        if ($PSBoundParameters.ContainsKey("${role}Credential")) { throw "-CredentialFromInput and -${role}Credential both give the $($role.ToLowerInvariant()) account: give one of them." }
+        $secureHanded = [Security.SecureString]::new()
+        foreach ($ch in $handedPassword.ToCharArray()) { $secureHanded.AppendChar($ch) }
+        $secureHanded.MakeReadOnly()
+        Set-Variable -Name "${role}Credential" -Value ([pscredential]::new($handedUser, $secureHanded))
+    }
+    $handedOver = $null; $handedPassword = $null
+}
+
 # An Exchange Server (on-premises) as the target of an import or a copy (-TargetServer): reached through Exchange Web Services by a Windows account (the account running the tool,
 # or -TargetCredential), by impersonation or FullAccess (-TargetAccess). Microsoft Graph is not used for the target; a copy still reads its source in Exchange Online.
 $onPremTarget = [bool]$TargetServer
@@ -1025,13 +1054,6 @@ else {
 # An Exchange Server (on-premises) as the SOURCE of an export, a browse or a copy (-SourceServer): reached through Exchange Web Services by a Windows account (the account running the tool,
 # or -SourceCredential), by impersonation or FullAccess (-SourceAccess). Microsoft Graph is not used for the source: the Microsoft 365 sign-in is made only when a copy writes into Exchange Online.
 $onPremSource = [bool]$SourceServer
-# The console hands the account and the password of "Another account" to the process it starts through the environment of that process only (never an argument, never a file): read once, removed at once.
-$consoleSourceUser = $env:MBT_SOURCE_USER; $consoleSourcePassword = $env:MBT_SOURCE_PASSWORD
-Remove-Item -LiteralPath Env:MBT_SOURCE_USER, Env:MBT_SOURCE_PASSWORD -ErrorAction SilentlyContinue
-if ($onPremSource -and -not $SourceCredential -and $EventsFile -and $consoleSourceUser -and $consoleSourcePassword) {
-    $SourceCredential = [pscredential]::new($consoleSourceUser, (ConvertTo-SecureString -String $consoleSourcePassword -AsPlainText -Force))
-}
-$consoleSourcePassword = $null
 $onPremSourceAccess = if ($SourceAccess) { $SourceAccess } else { 'Impersonation' }
 $onPremSourceAddress = $null
 $onPremSourceHost = ''
