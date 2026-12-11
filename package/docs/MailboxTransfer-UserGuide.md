@@ -844,11 +844,11 @@ mail | Target mailbox | only gets new items
 
 - The store in the middle is what lets you stop and continue.
 - Copying Primary **and** Archive uses one store, added once per part, the Primary part first.
-- With **Me**, the card is grey and says why: Microsoft refuses a delegated write into another mailbox. To copy into your own mailbox as Me, export, then import.
+- With **Me**, copying a mailbox of Microsoft 365 needs the application sign-in: the card says so, and the **From** page stops there (Microsoft refuses a delegated write into another mailbox). Copying **from an Exchange Server** does not need it: into another Exchange Server nothing is signed in to in Microsoft 365, and into Microsoft 365 the console asks for the sign-in on the **To** page and writes into your own mailbox. To copy a mailbox of Microsoft 365 into your own mailbox as Me, export, then import.
 
 ![With the application, the Task page offers Copy to another mailbox](images/console-task-application-light.png)
 
-![As Me, the card Copy to another mailbox is grey and says it needs the application sign-in; a copy started with the application says so in Continue a job](images/console-jobs-me-light.png)
+![As Me, the card Copy to another mailbox says that a mailbox of Microsoft 365 needs the application sign-in and an Exchange Server does not; a copy started with the application says so in Continue a job](images/console-jobs-me-light.png)
 
 ### 8.1 Pick what to copy
 
@@ -1149,7 +1149,7 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 | *This sign-in is not allowed to do this…* | A permission is missing (403) | Send the permission name to your admin |
 | *Your sign-in has expired* | Your company asks for a new sign-in | Sign in again, then **Continue** |
 | **Continue to destination** grey, *Sign in first.* | You are not signed in | Sign in on **From** (4.2) |
-| **Copy to another mailbox** is grey, *Not available now* | You chose **Me** | Choose **The application (certificate)** on Setup |
+| **From** of a copy says *Needs the application sign-in* | You chose **Me** and a mailbox of Microsoft 365 | Choose **The application (certificate)** on Setup, or read the mailbox from an Exchange Server |
 | **Exchange Server** red on Verify, or a red message after **Connect to the Exchange Server** | The Windows account, its right, the server or the address of the mailbox | The message names it; see [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) |
 | *This job was started with a password … which is never saved* (from the command line) | A job started with `-SourceCredential`, `-TargetCredential` or a certificate password | Run its command again with it. In the console, **Another account** asks for the password again |
 | The certificate sign-in fails | The certificate may have expired | Check its end date (chapter 2), then ask your admin |
