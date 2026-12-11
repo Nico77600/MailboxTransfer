@@ -353,7 +353,8 @@ try {
     $lines = @(& $engine.Jobs $work)
     $needle = "Exchange Server $hostName"
     $named = @($lines | Where-Object { $_.Kind -eq 'job' -and (([string]$_.Title + ' ' + [string]$_.Sub) -match [regex]::Escape($needle)) })
-    Add-Check "jobs: the list names the Exchange Server ($needle)" ($named.Count -ge 1) "$($named.Count) of $($lines.Count) line(s): $((@($named | Select-Object -First 3) | ForEach-Object { $_.Title }) -join ' | ')"
+    $shown = @(if ($named.Count) { $named } else { $lines })
+    Add-Check "jobs: the list names the Exchange Server ($needle)" ($named.Count -ge 1) "$($named.Count) of $($lines.Count) line(s): $((@($shown | Select-Object -First 4) | ForEach-Object { [string]$_.Title }) -join ' | ')"
     $resumeInfo = $null
     if ($named.Count) { $resumeInfo = & $engine.JobResume $work $named[0].Name }
     Add-Check 'Continue: the view of a job names the Exchange Server' ($resumeInfo -and (([string]$resumeInfo.Title + ' ' + [string]$resumeInfo.Why) -match [regex]::Escape($needle))) $(if ($resumeInfo) { [string]$resumeInfo.Title } else { 'no job found' })

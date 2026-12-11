@@ -543,6 +543,24 @@ Check 'jobs: every job that is not finished is listed, before the finished ones,
     Assert-That (@($open | Where-Object { -not $_.CanContinue }).Count -eq 0 -and @($done | Where-Object CanContinue).Count -eq 0) 'only a job that is not finished can be continued'
     Assert-That ($open[0].Title -eq 'Import open 12') "newest first: $($open[0].Title)"
 }
+Check 'jobs: the jobs of an Exchange Server (the shape the console and the engine write) are listed with the server in the title, and Continue finds them' {
+    $w = Join-Path $Work ('jobs-' + [guid]::NewGuid().ToString('N'))
+    New-TestJobFolder $w '20261211-0332-export1-ebd1' '{"v":1,"jobId":"export1-ebd1","task":"export","title":"Export - alex@contoso.com (Exchange Server mail.contoso.com)","mode":"Export","store":"D:\\Work\\stores\\export1","source":"alex@contoso.com on the Exchange Server mail.contoso.com","destination":"D:\\Work\\stores\\export1","batch":null,"state":"stopped","exitCode":2,"counts":{"done":3},"next":"continue","reason":"stopped","updated":"2026-12-11T02:33:07.594Z"}'
+    New-TestJobFolder $w '20261211-0333-copy1-0ec6' '{"v":1,"jobId":"copy1-0ec6","task":"mailcopy","title":"Copy - alex@contoso.com (Exchange Server mail.contoso.com) to alex@contoso.com (Exchange Server mail2.contoso.com)","mode":"Copy","state":"stopped","exitCode":2,"counts":{"done":3},"next":"continue","reason":"stopped","updated":"2026-12-11T02:34:07.594Z"}'
+    foreach ($pair in @(@('20261211-0332-export1-ebd1', 'export', 'export1-ebd1'), @('20261211-0333-copy1-0ec6', 'mailcopy', 'copy1-0ec6'))) {
+        $request = [ordered]@{ Title = 'Export'; JobId = $pair[2]; Task = $pair[1]; SrcKind = 'onprem'; SrcServer = 'mail.contoso.com'; SrcAddress = 'alex@contoso.com'; SrcAccess = 'Impersonation'; SrcAccount = 'windows'; SrcUser = ''; McDest = $(if ($pair[1] -eq 'mailcopy') { 'onprem' } else { 'cloud' }); AuthMode = 'user' }
+        $request | ConvertTo-Json | Set-Content -LiteralPath (Join-Path (Join-Path (Join-Path $w 'jobs') $pair[0]) 'request.json') -Encoding utf8
+    }
+    $jobs = @(& $engine.Jobs $w)
+    Assert-That ($jobs.Count -eq 2) "two jobs, got $($jobs.Count)"
+    $copy = $jobs | Where-Object Task -EQ 'mailcopy'
+    $export = $jobs | Where-Object Task -EQ 'export'
+    Assert-That ($export.Title -like '*(Exchange Server mail.contoso.com)') "the title of the export names the server: $($export.Title)"
+    Assert-That ($copy.Title -like '*(Exchange Server mail.contoso.com) to *(Exchange Server mail2.contoso.com)') "the title of the copy names both servers: $($copy.Title)"
+    Assert-That ($copy.NeedsApplication -eq $false) 'a copy made as the user between Exchange Servers does not need the application'
+    $info = & $engine.JobResume $w $export.Name
+    Assert-That ($null -ne $info -and $info.Title -like '*(Exchange Server mail.contoso.com)' -and $info.Kind -and $info.Why) "Continue finds the job: $($info.Title)"
+}
 Check 'jobs: a job that stopped with an empty count says when it stopped' {
     $w = Join-Path $Work ('jobs-' + [guid]::NewGuid().ToString('N'))
     New-TestJobFolder $w '20261110-1000-job' '{"v":1,"jobId":"a1","task":"import","title":"t","state":"stopped","updated":"2026-11-10T10:00:00.000Z","counts":{}}'

@@ -672,6 +672,20 @@ Describe 'Exchange Server source: the copy' {
         Use-ExchangeServers @{ 'mail.contoso.com' = $script:Svc; 'mail2.contoso.com' = $script:Target }
         Mock Connect-MbtGraph { throw 'Microsoft Graph must not be reached' }
     }
+    It 'the title of a job names the Exchange Server of each side that is on one, in the status of the job and in the list of jobs that Continue reads' {
+        $findJob = { param($text) $name = [regex]::Match($text, '(?m)^\s*\S\s+Job\s+(\S+)').Groups[1].Value; @(Get-MbtJobListing -WorkFolder $script:Work -FinishedLimit 400 | ForEach-Object { @($_.Unfinished) + @($_.Finished) } | Where-Object { $_.Name -eq $name -or $_.JobId -eq $name })[0] }
+        $export = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + (New-Paths 'title-export'))
+        $global:MbtEntryExit | Should -Be 0 -Because $export
+        $job = & $findJob $export
+        $job | Should -Not -BeNullOrEmpty -Because $export
+        $job.Title | Should -Be 'Export - alex@contoso.com (Exchange Server mail.contoso.com)'
+        $job.Source | Should -Match 'Exchange Server mail\.contoso\.com'
+        $copy = Invoke-Entry (@{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; TargetServer = 'mail2.contoso.com'; TargetMailboxId = $script:Alex; TargetRoot = 'Title check' } + (New-Paths 'title-copy'))
+        $global:MbtEntryExit | Should -Be 0 -Because $copy
+        $job = & $findJob $copy
+        $job | Should -Not -BeNullOrEmpty -Because $copy
+        $job.Title | Should -Be 'Copy - alex@contoso.com (Exchange Server mail.contoso.com) to alex@contoso.com (Exchange Server mail2.contoso.com)'
+    }
     It 'copies an Exchange Server mailbox into a mailbox of another Exchange Server, and never creates an item twice' {
         $args2 = @{ Mode = 'Copy'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex; TargetServer = 'mail2.contoso.com'; TargetMailboxId = $script:Alex; TargetRoot = 'From the old server' } + (New-Paths 'copy-ews')
         $text = Invoke-Entry $args2

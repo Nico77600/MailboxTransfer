@@ -1437,9 +1437,12 @@ if ($KeepAwake) { [void](Start-MbtKeepAwake) }
 $copyText = if ($copy) { @{ Source = $(if ($copy.SourceAddress) { $copy.SourceAddress } elseif (@($copy.Parts)[0].SourceId) { @($copy.Parts)[0].SourceId } else { 'the selection' }); Target = $(if ($copy.TargetAddress) { $copy.TargetAddress } else { @($copy.Parts)[0].TargetId }) } }
 if ($EventsFile) {
     $taskName = switch ($Mode) { 'Copy' { 'mailcopy' } 'Export' { 'export' } 'ExportEml' { 'export' } 'ExportPst' { 'exportpst' } 'Import' { 'import' } 'ImportPst' { 'import' } 'ImportEml' { 'import' } 'CheckPst' { 'check' } 'RepairPst' { 'repair' } 'Browse' { 'browse' } default { 'status' } }
+    # the same address in Exchange Online and on an Exchange Server are two mailboxes: the title of a job names the server of the side that is on one
+    $sourceServerTag = if ($onPremSource) { " (Exchange Server $onPremSourceHost)" } else { '' }
+    $targetServerTag = if ($onPremTarget) { " (Exchange Server $(([uri]$TargetServer).Host))" } else { '' }
     $title = switch ($Mode) {
-        'Export' { "Export - $UserPrincipalName" } 'ExportPst' { "Write PST files - $OutputPst" } 'Import' { "Import - $UserPrincipalName" }
-        'ImportPst' { "Import from PST - $UserPrincipalName" } 'Copy' { "Copy - $($copyText.Source) to $($copyText.Target)" } 'ExportEml' { "Export EML files - $EmlPath" } 'ImportEml' { "Import EML files - $UserPrincipalName" }
+        'Export' { "Export - $UserPrincipalName$sourceServerTag" } 'ExportPst' { "Write PST files - $OutputPst" } 'Import' { "Import - $UserPrincipalName$targetServerTag" }
+        'ImportPst' { "Import from PST - $UserPrincipalName$targetServerTag" } 'Copy' { "Copy - $($copyText.Source)$sourceServerTag to $($copyText.Target)$targetServerTag" } 'ExportEml' { "Export EML files - $EmlPath" } 'ImportEml' { "Import EML files - $UserPrincipalName$targetServerTag" }
         'CheckPst' { "Check - $Path" } 'RepairPst' { "Repair - $Path" } default { $Mode }
     }
     $mailboxText = if ($MailboxId) { $MailboxId } else { $UserPrincipalName }
