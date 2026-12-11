@@ -522,6 +522,22 @@ exit $LASTEXITCODE
     }
 }
 
+Describe 'The live check of the console against an Exchange Server (lab tool)' {
+    BeforeAll { $script:Live = Join-Path $script:RepoRoot 'tools\Test-ConsoleExchangeServerLive.ps1' }
+    It 'parses, asks for the server and the mailbox (no default with a real name), supports -WhatIf and lists what it would do offline' {
+        $errors = $null; $null = [Management.Automation.Language.Parser]::ParseFile($script:Live, [ref]$null, [ref]$errors)
+        $errors | Should -BeNullOrEmpty
+        $cmd = Get-Command $script:Live
+        foreach ($name in 'Server', 'Mailbox', 'TargetMailbox', 'Access', 'WorkFolder', 'Credential') { $cmd.Parameters.ContainsKey($name) | Should -BeTrue -Because $name }
+        $cmd.Parameters['WhatIf'] | Should -Not -BeNullOrEmpty
+        $cmd.Parameters['Server'].Attributes.Where({ $_ -is [Parameter] }).Mandatory | Should -BeTrue
+        $cmd.Parameters['Mailbox'].Attributes.Where({ $_ -is [Parameter] }).Mandatory | Should -BeTrue
+        $text = & $script:Live -Server mail.contoso.com -Mailbox alex@contoso.com -TargetMailbox copy@contoso.com -WhatIf *>&1 | Out-String
+        $text | Should -Match 'nothing is connected, read or written'
+        $text | Should -Match 'MBT-ConsoleLive-'
+    }
+}
+
 Describe 'Exchange Server source: the browse' {
     BeforeEach {
         $script:Svc = New-ExchangeService

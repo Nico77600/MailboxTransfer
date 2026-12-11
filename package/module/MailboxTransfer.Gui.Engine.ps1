@@ -113,7 +113,10 @@ function New-MbtGuiRealEngine {
             $sub = [string]$j.Why
             if ($j.Batch) { $sub = "batch $($j.Batch) - $sub" }
             $canContinue = (-not $isDone) -and (-not [bool]$j.Alive)
-            $lines.Add([pscustomobject]@{ Task = $j.Task; Kind = 'job'; Title = $(if ($j.Title) { $j.Title } else { $j.JobId }); Sub = $sub; Sub2 = [string]$j.Progress; State = $state; Button = $(if ($canContinue) { 'Continue' } else { 'Open' }); Folder = $j.Folder; Name = $j.Name; Batch = $j.Batch; Finished = $isDone; CanContinue = $canContinue; Alive = [bool]$j.Alive })
+            # a copy started with the application sign-in is continued with it; a copy made as the signed-in user, or between Exchange Servers, is not
+            $needsApplication = $true
+            if ([string]$j.Task -eq 'mailcopy') { $asked = Read-MbtJobRequest -Folder $j.Folder; if ($asked) { $needsApplication = ([string](Get-MbtJobField $asked 'AuthMode' 'app') -eq 'app') } }
+            $lines.Add([pscustomobject]@{ Task = $j.Task; NeedsApplication = $needsApplication; Kind = 'job'; Title = $(if ($j.Title) { $j.Title } else { $j.JobId }); Sub = $sub; Sub2 = [string]$j.Progress; State = $state; Button = $(if ($canContinue) { 'Continue' } else { 'Open' }); Folder = $j.Folder; Name = $j.Name; Batch = $j.Batch; Finished = $isDone; CanContinue = $canContinue; Alive = [bool]$j.Alive })
         }
         # not finished first, every one of them; the batches and the jobs each newest first
         @(@($lines | Where-Object { -not $_.Finished }) + @($lines | Where-Object { $_.Finished }))

@@ -701,11 +701,11 @@ foreach ($theme in 'Light', 'Dark') {
     Check 'copy to another mailbox (Next steps): not finished says that a part that is finished is not done again, and offers Continue' {
         Reset-State; Set-MbtGuiScenario 'DoneCopyMailboxPartial'; Measure-Window $window
         (Find-Text $g.C.Page.Content 'not done again') -and (Find-Text $g.C.Page.Content 'Continue') }
-    Check 'what: as Me the page names your mailbox and shows Copy to another mailbox greyed, with the reason; as the application Copy to another mailbox can be chosen' {
+    Check 'what: as Me the page names your mailbox and offers Copy to another mailbox with the note that reading Microsoft 365 needs the application; as the application the note is gone' {
         Reset-State; $g.S.Step = 1; $g.S.Mailbox = 'adele.vance@contoso.com'; $g.S.Account = 'adele.vance@contoso.com'; $g.S.Sel = 'import'; Show-MbtGuiPage; Measure-Window $window
-        $me = (Find-Text $g.C.Page.Content 'your mailbox (adele.vance@contoso.com)') -and (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and (Find-Text $g.C.Page.Content 'Not available now.') -and (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and @(Get-MbtGuiTaskKeys).Count -eq 5 -and (Find-Text $g.C.Page.Content 'Copy part')  -eq $false
+        $me = (Find-Text $g.C.Page.Content 'your mailbox (adele.vance@contoso.com)') -and (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and (Find-Text $g.C.Page.Content 'a copy that reads Microsoft 365 needs the application sign-in') -and (Find-Text $g.C.Page.Content 'does not') -and @(Get-MbtGuiTaskKeys).Count -eq 5 -and (Find-Text $g.C.Page.Content 'Copy part')  -eq $false
         $g.S.AuthMode = 'app'; Show-MbtGuiPage; Measure-Window $window
-        $app = (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and @(Get-MbtGuiTaskKeys).Count -eq 5
+        $app = (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and -not (Find-Text $g.C.Page.Content 'a copy that reads Microsoft 365 needs the application sign-in') -and @(Get-MbtGuiTaskKeys).Count -eq 5
         $me -and $app }
     Check 'what: a copy of the application stays in the list of jobs as Me, with the line that says it needs the application sign-in' {
         Reset-State; Set-MbtGuiScenario 'StartJobsMe'; Measure-Window $window
@@ -713,9 +713,33 @@ foreach ($theme in 'Light', 'Dark') {
         $g.S.AuthMode = 'app'; Show-MbtGuiPage; Measure-Window $window
         $b = -not (Find-Text $g.C.Page.Content 'This job needs the application sign-in')
         $a -and $b }
-    Check 'what: a task chosen as the application and no longer offered as Me is left behind' {
+    Check 'what: Copy to another mailbox stays chosen as Me: the From and To pages decide what it needs' {
         Reset-State; $g.S.Step = 1; $g.S.AuthMode = 'app'; $g.S.Sel = 'mailcopy'; Show-MbtGuiPage; $a = $g.C.Primary.IsEnabled
-        $g.S.AuthMode = 'user'; Show-MbtGuiPage; $a -and -not $g.C.Primary.IsEnabled -and -not $g.S.Sel }
+        $g.S.AuthMode = 'user'; Show-MbtGuiPage; $a -and $g.C.Primary.IsEnabled -and $g.S.Sel -eq 'mailcopy' }
+    Check 'copy (From): as Me a mailbox of Microsoft 365 needs the application sign-in and says so; an Exchange Server does not (cloud copy as before)' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxFromMicrosoft365Me'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and -not (Find-Text $g.C.Page.Content 'Sign in...') -and -not $g.C.Primary.IsEnabled -and (Find-Text $g.C.Footer 'Choose the application in Setup')
+        $g.S.AuthMode = 'app'; Show-MbtGuiPage; Measure-Window $window
+        $b = -not (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and (Find-Text $g.C.Page.Content 'Sign in...')
+        $g.S.AuthMode = 'user'; $g.S.Task = 'export'; Show-MbtGuiPage; Measure-Window $window
+        $c = -not (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and (Find-Text $g.C.Page.Content 'Sign in...')
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxFromExchangeServer'; $g.S.AuthMode = 'user'; Show-MbtGuiPage; Measure-Window $window
+        $d = -not (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and $g.C.Primary.IsEnabled
+        $a -and $b -and $c -and $d }
+    Check 'copy (To and Verify): as Me from an Exchange Server into an Exchange Server nothing is signed in to in Microsoft 365, and the command line has no sign-in option' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxToExchangeServerMe'; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Into a mailbox of the Exchange Server') -and -not (Find-Text $g.C.Page.Content 'Needs the application sign-in') -and -not (Find-Text $g.C.Page.Content 'Sign in...') -and $g.C.Primary.IsEnabled
+        $line = Get-MbtGuiCommandLine -Task mailcopy
+        $b = $line -match '-SourceServer mail\.contoso\.com' -and $line -match '-TargetServer mail2\.contoso\.com' -and $line -notmatch '-AppOnly|-CertificateThumbprint|-DeviceCode|-UserPrincipalName'
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxPlanExchangeServerMe'; Measure-Window $window
+        $c = (Find-Text $g.C.Page.Content 'Exchange Server mail.contoso.com') -and -not (Find-Text $g.C.Page.Content 'Not signed in') -and -not (Find-Text $g.C.Page.Content 'Sign-in is valid') -and (Find-Text $g.C.Page.Content 'I checked: copy')
+        $a -and $b -and $c }
+    Check 'copy (To): as Me from an Exchange Server into Microsoft 365 the sign-in to Microsoft 365 is asked on the To page, for your own mailbox' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxToFromExchangeServerSignedOut'; $g.S.AuthMode = 'user'; $g.S.McTarget = ''; Show-MbtGuiPage; Measure-Window $window
+        $a = (Find-Text $g.C.Page.Content 'Sign in to Microsoft 365 first') -and -not $g.C.Primary.IsEnabled
+        $g.S.Signed = $true; $g.S.Account = 'adele.vance@contoso.com'; $g.S.Mailbox = 'adele.vance@contoso.com'; Show-MbtGuiPage; Measure-Window $window
+        $b = (Find-Text $g.C.Page.Content 'The copy goes into your own mailbox') -and $g.C.Primary.IsEnabled
+        $a -and $b }
     Check 'from: Everything is chosen by default: Continue is ready with nothing ticked, the footer says Everything and the places; Only what I tick waits for a tick' {
         Reset-State; Set-MbtGuiScenario 'ExportFromEverything'; Measure-Window $window
         $a = $g.S.SelMode -eq 'all' -and $g.C.Primary.IsEnabled -and (Get-TextBlockText $g.C.Footer) -like '*Everything:*Primary + Archive*' -and (Find-Text $g.C.Page.Content 'Everything (recommended)') -and (Find-Text $g.C.Page.Content 'Only what I tick')

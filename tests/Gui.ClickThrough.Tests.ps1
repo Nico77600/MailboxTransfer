@@ -54,7 +54,7 @@ Describe 'Console click-through (headless WPF, fake engine)' {
     }
     It 'walked the pages of an Exchange Server (on-premises) as the source: From (before Connect, connecting, another account, failed, no archive, connected), Verify, the copy From and To (Microsoft 365, an Exchange Server), and the resume of a job that needs a password' {
         $walked = @($script:Runs | ForEach-Object { @($_.Result.Walked) } | Where-Object { $_ })
-        foreach ($name in 'ExportFromExchangeServerConnect', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServer', 'ExportFromExchangeServerEverything', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer') {
+        foreach ($name in 'ExportFromExchangeServerConnect', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServer', 'ExportFromExchangeServerEverything', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer', 'CopyMailboxFromMicrosoft365Me', 'CopyMailboxToExchangeServerMe', 'CopyMailboxPlanExchangeServerMe') {
             $walked | Should -Contain $name
         }
     }

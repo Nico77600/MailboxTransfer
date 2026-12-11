@@ -122,16 +122,23 @@ function New-MbtGuiSelectionCard {
 #region Start ----------------------------------------------------------------------------------------
 
 function Get-MbtGuiTaskKeys {
-    <# The tasks the What page shows. "Copy to another mailbox" is shown with a delegated sign-in (Me) too, but cannot be chosen: Test-MbtGuiTaskOpen says why. #>
+    <# The tasks the What page shows. "Copy to another mailbox" is shown with a delegated sign-in (Me) too: the From and To pages decide what it needs (Get-MbtGuiCopyCloudRequirement). #>
     return @($script:Tasks.Keys | Where-Object { -not (Get-MbtGuiProp $script:Tasks[$_] 'Hidden') })
 }
 
-function Get-MbtGuiTaskBlocker {
-    <# Why a task cannot be chosen with the setup as it is, in plain words, with what to change; empty when it can. A delegated sign-in (Me) writes only into its own mailbox. #>
+function Get-MbtGuiTaskNote {
+    <# What to know about a task with the sign-in chosen in Setup, in plain words; empty when there is nothing. A delegated sign-in (Me) writes only into its own mailbox: a copy that reads Microsoft 365 needs the application, a copy that reads an Exchange Server does not. #>
     param([Parameter(Mandatory)][string]$Key)
     $s = $script:Gui.S
-    if ($Key -eq 'mailcopy' -and $s.AuthMode -ne 'app') { return 'Needs the application sign-in: signed in as you, the tool may write only into your own mailbox. An administrator sets up the application once; then choose it on the Setup page.' }
+    if ($Key -eq 'mailcopy' -and $s.AuthMode -ne 'app') { return 'Signed in as you, a copy that reads Microsoft 365 needs the application sign-in (Setup). A copy that reads an Exchange Server does not.' }
     return ''
+}
+
+function Get-MbtGuiCopyCloudRequirement {
+    <# Why a copy cannot read a mailbox of Microsoft 365 with the sign-in chosen in Setup, in plain words; empty when it can, or when the mailbox is read on an Exchange Server (nothing is signed in to in Microsoft 365 for it). #>
+    $s = $script:Gui.S
+    if ($s.Task -ne 'mailcopy' -or $s.AuthMode -eq 'app' -or (Get-MbtGuiProp $s 'SrcKind' 'cloud') -eq 'onprem') { return '' }
+    return '**Needs the application sign-in.** Signed in as you, the tool may write only into your own mailbox, so it cannot copy a mailbox of Microsoft 365 to another one. An administrator sets up the application once; then choose it on the Setup page. To copy from an Exchange Server, choose it above.'
 }
 
 function Get-MbtGuiTaskView {
@@ -176,13 +183,10 @@ function New-MbtGuiTaskCard {
     $titles.Children.Add($eb) | Out-Null; $titles.Children.Add($ti) | Out-Null
     $head.Children.Add($tile) | Out-Null; $head.Children.Add($titles) | Out-Null
     $desc = New-GuiText $t.Text 'Muted'; $desc.FontSize = 13; $desc.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-    $blocker = Get-MbtGuiTaskBlocker -Key $Key
-    $col = if ($blocker) {
-        # shown, so that the reader knows the task exists, but greyed: the line under it says what is missing
-        $btn.IsEnabled = $false; $btn.Opacity = 0.75
-        $why = New-GuiText ("**Not available now.** " + $blocker) 'Small'; $why.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-        [Windows.Automation.AutomationProperties]::SetHelpText($btn, $blocker)
-        New-GuiStack @($head, $desc, $why)
+    $note = Get-MbtGuiTaskNote -Key $Key
+    $col = if ($note) {
+        $about = New-GuiText $note 'Small'; $about.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+        New-GuiStack @($head, $desc, $about)
     } else { New-GuiStack @($head, $desc) }
     $g.Children.Add($col) | Out-Null
     $tick = [Windows.Controls.Border]::new(); $tick.Width = 22; $tick.Height = 22; $tick.CornerRadius = [Windows.CornerRadius]::new(11); $tick.HorizontalAlignment = 'Right'; $tick.VerticalAlignment = 'Top'
@@ -212,7 +216,7 @@ function New-MbtGuiJobRow {
     if ($why) { $txt.Children.Add((New-GuiText $why 'Small')) | Out-Null }
     $progress = [string](Get-MbtGuiProp $Job 'Sub2' '')
     if ($progress) { $txt.Children.Add((New-GuiText $progress 'Small')) | Out-Null }
-    if ((Get-MbtGuiProp $Job 'Task' '') -eq 'mailcopy' -and $script:Gui.S.AuthMode -ne 'app') {
+    if ((Get-MbtGuiProp $Job 'Task' '') -eq 'mailcopy' -and $script:Gui.S.AuthMode -ne 'app' -and [bool](Get-MbtGuiProp $Job 'NeedsApplication' $true)) {
         $needs = New-GuiText 'This job needs the application sign-in: copying to another mailbox is not offered to a delegated sign-in. Choose the application in Setup, then continue it.' 'Small'
         Set-MbtGuiResource $needs ([Windows.Controls.TextBlock]::ForegroundProperty) 'MbtCautionInk'
         $txt.Children.Add($needs) | Out-Null
@@ -435,7 +439,6 @@ function Build-MbtGuiSetupPage {
 function Build-MbtGuiStartPage {
     $g = $script:Gui; $s = $g.S; $engine = $g.Engine
     $sel = $s.Sel
-    if ($sel -eq 'mailcopy' -and $s.AuthMode -ne 'app') { $s.Sel = $null; $sel = $null }
     $keys = @(Get-MbtGuiTaskKeys)
     $grid = [Windows.Controls.Primitives.UniformGrid]::new(); $grid.Columns = $keys.Count
     foreach ($k in $keys) {
@@ -455,7 +458,7 @@ function Build-MbtGuiStartPage {
     $cols = New-GuiGrid -Children @($left, $right) -Widths @('1.4*', '1*')
     $stack = New-GuiStack @((New-GuiText 'What do you want to do?' 'H2'), $grid, (New-GuiStack @($cols) -Margin '0,12,0,0'))
     $footer = if ($sel) { "You chose **$($script:Tasks[$sel].Title)**." } else { 'Pick what you want to do. The console guides you from there.' }
-    if ($s.AuthMode -ne 'app') { $footer += ' Signed in as you (Me): copying to another mailbox needs the application sign-in (Setup).' }
+    if ($s.AuthMode -ne 'app') { $footer += ' Signed in as you (Me): copying a mailbox of Microsoft 365 to another mailbox needs the application sign-in (Setup); copying from an Exchange Server does not.' }
     Set-MbtGuiActions -Footer $footer -Label 'Continue' -Enabled ([bool]$sel) -OnClick {
         $s = $script:Gui.S
         $s.Task = $s.Sel

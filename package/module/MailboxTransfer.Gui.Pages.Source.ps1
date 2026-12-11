@@ -355,6 +355,7 @@ function Get-MbtGuiSourceReady {
     <# The mailbox that is read can be looked into: the sign-in to Microsoft 365 is made, or the Exchange Server is connected. #>
     $s = $script:Gui.S
     if (Get-MbtGuiSourceOnPrem) { return [bool]$s.SrcConnected }
+    if (Get-MbtGuiCopyCloudRequirement) { return $false }
     return [bool]$s.Signed
 }
 

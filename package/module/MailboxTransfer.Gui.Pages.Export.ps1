@@ -544,7 +544,7 @@ function Update-MbtGuiExportFromFooter {
     $problem = $period.Problem
     $empty = Test-MbtGuiSelectionEmpty $sel
     $ready = Get-MbtGuiSourceReady
-    Update-MbtGuiPrimary -Enabled ($ready -and -not $empty -and -not $problem) -Footer $(if ($problem -and -not $empty) { $problem } elseif (-not $ready -and (Get-MbtGuiSourceOnPrem)) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period $period })
+    Update-MbtGuiPrimary -Enabled ($ready -and -not $empty -and -not $problem) -Footer $(if ($problem -and -not $empty) { $problem } elseif (Get-MbtGuiCopyCloudRequirement) { 'Choose the application in Setup, or an Exchange Server above.' } elseif (-not $ready -and (Get-MbtGuiSourceOnPrem)) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period $period })
     $g.ExportSelection = $sel
 }
 
@@ -556,7 +556,9 @@ function Build-MbtGuiExportFromPage {
     $g.ExportSelection = $sel
     $ready = Get-MbtGuiSourceReady
     $onprem = Get-MbtGuiSourceOnPrem
-    $left = New-GuiStack @((New-MbtGuiSourceKindCard), $(if ($onprem) { New-MbtGuiExchangeSourceCard } else { New-MbtGuiSignInCard 'export' }))
+    $requirement = Get-MbtGuiCopyCloudRequirement
+    $second = if ($onprem) { New-MbtGuiExchangeSourceCard } elseif ($requirement) { New-GuiCard -Title 'Sign in' -Content @((New-GuiMessage -Kind warn -Icon shield -Text $requirement)) } else { New-MbtGuiSignInCard 'export' }
+    $left = New-GuiStack @((New-MbtGuiSourceKindCard), $second)
     if ($s.Task -eq 'mailcopy') { $left.Children.Add((New-GuiMessage -Kind info -Icon send -Text '**Copy to another mailbox.** Choose Everything, or tick what to copy: in the Primary mailbox, in the Archive, or in both. This mailbox is only read. The next page asks which mailbox receives the copy and where each part goes.')) | Out-Null }
     if ($ready) { $left.Children.Add((New-MbtGuiLocationsCard)) | Out-Null; $left.Children.Add((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s))) | Out-Null }
     else { $left.Children.Add((New-MbtGuiSelectionCard $sel)) | Out-Null }
@@ -567,7 +569,7 @@ function Build-MbtGuiExportFromPage {
         Update-MbtGuiPeriodDetail
     } else {
         $ico = New-GuiIcon mail 22 'MbtBrandText'; $ico.HorizontalAlignment = 'Center'
-        $t1 = New-GuiText $(if ($onprem) { 'Connect to the Exchange Server to look inside the mailbox.' } else { 'Sign in to look inside the mailbox.' }) 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+        $t1 = New-GuiText $(if ($onprem) { 'Connect to the Exchange Server to look inside the mailbox.' } elseif ($requirement) { 'Choose the application in Setup, or read from an Exchange Server.' } else { 'Sign in to look inside the mailbox.' }) 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
         $t2 = New-GuiText $(if ($onprem) { 'Nothing is read before you connect.' } else { 'Nothing is read before you sign in.' }) 'Hint'; $t2.TextAlignment = 'Center'
         $body = New-GuiStack @($ico, $t1, $t2); $body.Margin = [Windows.Thickness]::new(10, 60, 10, 60)
         $right = New-GuiCard -Title 'Browse' -Content @($body)
@@ -577,7 +579,7 @@ function Build-MbtGuiExportFromPage {
     $copy = ($s.Task -eq 'mailcopy')
     $problem = $periodProblem
     $empty = Test-MbtGuiSelectionEmpty $sel
-    Set-MbtGuiActions -Footer $(if ($problem -and -not $empty) { $problem } elseif (-not $ready -and $onprem) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period (Get-MbtGuiPeriod $s) }) -Label $(if ($copy) { 'Continue to the mailbox that receives' } else { 'Continue to destination' }) -Enabled ($ready -and -not $empty -and -not $problem) -OnClick { Move-MbtGuiStep 1 }
+    Set-MbtGuiActions -Footer $(if ($problem -and -not $empty) { $problem } elseif ($requirement) { 'Choose the application in Setup, or an Exchange Server above.' } elseif (-not $ready -and $onprem) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period (Get-MbtGuiPeriod $s) }) -Label $(if ($copy) { 'Continue to the mailbox that receives' } else { 'Continue to destination' }) -Enabled ($ready -and -not $empty -and -not $problem) -OnClick { Move-MbtGuiStep 1 }
     return (New-GuiFillPage -Columns (New-GuiTwoColumns -Left $left -Right $right -Fill))
 }
 
