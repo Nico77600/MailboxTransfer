@@ -26,15 +26,27 @@ using System.Threading.Tasks;
 
 namespace MailboxTransfer
 {
-    /// <summary>The API allows 4 concurrent requests per application and mailbox (Outlook service limits).</summary>
+    /// <summary>Exchange Online allows 4 concurrent requests per application and mailbox (Outlook service limits); an Exchange Server has the limit its throttling policy sets.</summary>
     public static class TransferLimits
     {
         public const int MaxConcurrency = 4;
+        public const int MaxConcurrencyExchangeServer = 16;
 
-        public static int CheckConcurrency(int concurrency)
+        /// <summary>The most workers a transfer may use: 16 when every mailbox it touches is on an Exchange Server, else 4.</summary>
+        public static int Max(bool exchangeServerOnly) { return exchangeServerOnly ? MaxConcurrencyExchangeServer : MaxConcurrency; }
+
+        public static string Refusal(int concurrency)
         {
-            if (concurrency < 1 || concurrency > MaxConcurrency)
-                throw new ArgumentOutOfRangeException("concurrency", "Concurrency must be between 1 and " + MaxConcurrency + " (the service allows 4 concurrent requests per application and mailbox).");
+            return "-Concurrency " + concurrency + ": Exchange Online allows " + MaxConcurrency + " concurrent requests per mailbox; above " + MaxConcurrency
+                + " is accepted only with an Exchange Server (-SourceServer / -TargetServer).";
+        }
+
+        public static int CheckConcurrency(int concurrency, bool exchangeServerOnly = false)
+        {
+            if (concurrency < 1 || concurrency > MaxConcurrencyExchangeServer)
+                throw new ArgumentOutOfRangeException("concurrency", "Concurrency must be between 1 and " + Max(exchangeServerOnly) + ".");
+            if (concurrency > Max(exchangeServerOnly))
+                throw new ArgumentOutOfRangeException("concurrency", Refusal(concurrency));
             return concurrency;
         }
     }
@@ -256,9 +268,14 @@ namespace MailboxTransfer
         /// <summary>The error that stopped the job (authorisation refused, too many consecutive failures, disk...), or null.</summary>
         public Exception Error { get { return _error; } }
 
-        /// <summary>Creates the limiter of the workers and lets it follow the 429 / 503 answers of the client.</summary>
-        protected void InitLimiter(int max)
+        /// <summary>Workers beyond the fourth of an Exchange Server start this long after the previous one, so that their sign-ins (one handshake per connection) do not all happen together.</summary>
+        const int StaggerMilliseconds = 150;
+        int _staggerAfter = int.MaxValue;
+
+        /// <summary>Creates the limiter of the workers and lets it follow the 429 / 503 answers of the client. <paramref name="exchangeServer"/>: the workers beyond the fourth start one after the other.</summary>
+        protected void InitLimiter(int max, bool exchangeServer = false)
         {
+            if (exchangeServer) _staggerAfter = TransferLimits.MaxConcurrency;
             Limiter = new AdaptiveLimiter(max);
             Graph.Notice = Log;
             Graph.ThrottleHandler = ev =>
@@ -357,6 +374,7 @@ namespace MailboxTransfer
                 int n = i;
                 tasks[i] = Task.Factory.StartNew(() =>
                 {
+                    if (n >= _staggerAfter) Cts.Token.WaitHandle.WaitOne((n - _staggerAfter + 1) * StaggerMilliseconds);
                     Metrics.Active(1);
                     try { work(n); }
                     catch (OperationCanceledException) { }

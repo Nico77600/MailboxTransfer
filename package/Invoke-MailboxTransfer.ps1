@@ -17,7 +17,7 @@
                   in to in Microsoft 365 unless a copy writes into Exchange Online. The export store records the server it was filled from, so that -ResumeJob and the same command again read the same server.
 
     Mode Export   Folder tree, inventory of the items, then the items in batches of 20 items / 200 MiB by -Concurrency workers (4 at
-                  most), streamed into the packs of the store. Running it again does only what is left: Pending items, Failed items
+                  most; 16 with an Exchange Server), streamed into the packs of the store. Running it again does only what is left: Pending items, Failed items
                   tried fewer than -MaxAttempts times, items whose change key moved. -Mailbox Archive exports the In-Place archive
                   (redirections to an auxiliary archive of an auto-expanding archive are followed). -IncludeRecoverableItems also exports the
                   deleted items kept in Recoverable Items (Deletions, Purges, Versions, DiscoveryHolds; -RecoverableItemsFolders names others), stored
@@ -246,7 +246,8 @@
     Import: how many times an item may be looked up and imported again before it is left Unknown (default 3, 1 to 20).
 
 .PARAMETER Concurrency
-    Workers, 1 to 4 (default 4). The engine lowers it by itself while the service throttles.
+    Workers, 1 to 4 (default 4). The engine lowers it by itself while the service throttles. 1 to 16 when every mailbox the run reads or writes is on an Exchange Server (an export or an EML export with -SourceServer, an import with -TargetServer,
+    a copy with both): each worker is one more concurrent EWS connection, counted by the throttling policy of the account (EwsMaxConcurrency), and it helps only if this computer has spare CPU. Exchange Online keeps the limit of 4.
 
 .PARAMETER NotReadyTrip
     Export: after this many folders in a row whose content is not available yet (an auxiliary archive being filled), the next folders are asked once instead of 3 times with a back-off, and deferred if they still refuse (default 3; 0 = always 3 asks). A folder that lists again puts the full asks back.
@@ -647,7 +648,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.0
+    Version : 1.6.1
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -675,7 +676,7 @@ param(
     [string]$ArchiveMailboxId,
     [string]$StorePath,
     [string]$TempPath,
-    [ValidateRange(1, 4)][int]$Concurrency = 4,
+    [ValidateRange(1, 16)][int]$Concurrency = 4,
     [int]$IntervalSeconds = 5,
 
     [string]$Folder,
@@ -1108,6 +1109,18 @@ else {
         # the mailbox of an Exchange Server is read through its address from here on; what is left of -MailboxId is not an Exchange Online id
         $MailboxId = $null
         if ($Mode -ne 'Copy') { $UserPrincipalName = [string]$onPremSourceAddress }
+    }
+}
+# Exchange Online allows 4 concurrent requests per mailbox: above 4 workers only when every mailbox the run reads or writes is on an Exchange Server
+if ($Concurrency -gt 4) {
+    $exchangeServerOnly = switch ($Mode) {
+        { $_ -in 'Export', 'ExportEml' } { $onPremSource; break }
+        { $_ -in 'Import', 'ImportPst', 'ImportEml' } { $onPremTarget; break }
+        'Copy' { $onPremSource -and $onPremTarget; break }
+        default { $false }
+    }
+    if (-not $exchangeServerOnly -and -not $ResumeBatch) {
+        throw "-Concurrency ${Concurrency}: Exchange Online allows 4 concurrent requests per mailbox; above 4 is accepted only with an Exchange Server (-SourceServer / -TargetServer)." + $(if ($Mode -eq 'Copy' -and ($onPremSource -or $onPremTarget)) { ' A copy may use more than 4 only when both its source and its target are an Exchange Server.' })
     }
 }
 # what the store records as its source, and what the reports say
@@ -1558,6 +1571,8 @@ function Test-OnPremSourceMailbox([string]$Id) {
         while ($inner.InnerException -and -not ($inner -is [MailboxTransfer.GraphException])) { $inner = $inner.InnerException }
         throw "Exchange Server $($x.Url): $($inner.Message)"
     }
+    $fallback = $x.Ews.TakeNtlmFallbackWarning()
+    if ($fallback) { Write-MbtItem WARN $fallback }
     Write-MbtItem OK ("source: {0}{1} on the Exchange Server {2} can be opened (as {3})" -f [MailboxTransfer.EwsMailbox]::Address($Id), $(if ([MailboxTransfer.EwsMailbox]::IsArchive($Id)) { ' (archive)' }), $onPremSourceHost, $x.Account)
 }
 
@@ -1953,6 +1968,11 @@ function Invoke-BatchRun {
         $script:SourceServer = [string]$pass['SourceServer']; $script:onPremSource = $true
         $script:onPremSourceAccess = if ($pass['SourceAccess']) { [string]$pass['SourceAccess'] } else { 'Impersonation' }
         $script:onPremSourceHost = ([uri]$script:SourceServer).Host
+    }
+    # above 4 workers only when every mailbox of the batch is on an Exchange Server (the first run kept the servers, a continued batch is judged with them)
+    $batchServersOnly = switch ($Mode) { 'Export' { $batchOnPremSource } 'ExportEml' { $batchOnPremSource } 'Copy' { $batchOnPremSource -and $batchOnPrem } default { $batchOnPrem } }
+    if ($pass.Contains('Concurrency') -and [int]$pass['Concurrency'] -gt 4 -and -not $batchServersOnly) {
+        & $stop @("-Concurrency $($pass['Concurrency']): Exchange Online allows 4 concurrent requests per mailbox; above 4 is accepted only with an Exchange Server (-SourceServer / -TargetServer)."); return
     }
     # nothing is signed in to in Microsoft 365 when every mailbox the batch reads and writes is on an Exchange Server
     $noGraphSignIn = switch ($Mode) { 'Export' { $batchOnPremSource } 'Copy' { $batchOnPremSource -and $batchOnPrem } default { $batchOnPrem } }

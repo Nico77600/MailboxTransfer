@@ -29,6 +29,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -160,6 +161,158 @@ namespace MailboxTransfer
         }
     }
 
+    /// <summary>
+    /// Decodes the base64 text of an XML element given in pieces of any size and writes the bytes to a stream (and a hash). Spaces and line breaks are ignored; the 0 to 3 characters
+    /// that do not complete a group of 4 wait for the next piece; the padding ends the data. Text that is not base64, or that stops inside a group, is a FormatException.
+    /// </summary>
+    public sealed class Base64TextWriter
+    {
+        /// <summary>Characters read from the XML reader at a time.</summary>
+        public const int ChunkChars = 32 * 1024;
+        static readonly char[] Blanks = { ' ', '\t', '\r', '\n' };
+        readonly Stream _dest;
+        readonly IncrementalHash _hash;
+        readonly char[] _pending = new char[4];
+        int _pendingLength;
+        bool _ended;
+        char[] _clean = new char[0];
+        byte[] _bytes = new byte[ChunkChars / 4 * 3 + 3];
+        public long Bytes { get; private set; }
+
+        public Base64TextWriter(Stream dest, IncrementalHash hash = null) { _dest = dest; _hash = hash; }
+
+        public void Write(char[] chars, int offset, int count) { Write(new ReadOnlySpan<char>(chars, offset, count)); }
+
+        public void Write(ReadOnlySpan<char> text)
+        {
+            if (text.Length == 0) return;
+            if (text.IndexOfAny(Blanks) < 0) { Group(text); return; }
+            if (_clean.Length < text.Length) _clean = new char[text.Length];
+            int n = 0;
+            while (!text.IsEmpty)
+            {
+                int blank = text.IndexOfAny(Blanks);
+                ReadOnlySpan<char> run = blank < 0 ? text : text.Slice(0, blank);
+                run.CopyTo(new Span<char>(_clean, n, run.Length));
+                n += run.Length;
+                text = blank < 0 ? ReadOnlySpan<char>.Empty : text.Slice(blank + 1);
+            }
+            Group(new ReadOnlySpan<char>(_clean, 0, n));
+        }
+
+        /// <summary>Text without blanks: completes the pending group, decodes the whole groups, keeps the rest.</summary>
+        void Group(ReadOnlySpan<char> text)
+        {
+            if (text.Length == 0) return;
+            if (_ended) throw new FormatException("there is data after the padding");
+            if (_pendingLength > 0)
+            {
+                int take = Math.Min(4 - _pendingLength, text.Length);
+                text.Slice(0, take).CopyTo(new Span<char>(_pending, _pendingLength, take));
+                _pendingLength += take;
+                text = text.Slice(take);
+                if (_pendingLength < 4) return;
+                Decode(new ReadOnlySpan<char>(_pending, 0, 4));
+                _pendingLength = 0;
+                if (text.Length > 0 && _ended) throw new FormatException("there is data after the padding");
+            }
+            int whole = text.Length / 4 * 4;
+            if (whole > 0) Decode(text.Slice(0, whole));
+            if (whole < text.Length)
+            {
+                if (_ended) throw new FormatException("there is data after the padding");
+                text.Slice(whole).CopyTo(new Span<char>(_pending, 0, text.Length - whole));
+                _pendingLength = text.Length - whole;
+            }
+        }
+
+        void Decode(ReadOnlySpan<char> groups)
+        {
+            int need = groups.Length / 4 * 3;
+            if (_bytes.Length < need) _bytes = new byte[need];
+            int padding = groups.IndexOf('=');
+            if (padding >= 0 && padding < groups.Length - 2) throw new FormatException("there is data after the padding");
+            int written;
+            if (!Convert.TryFromBase64Chars(groups, _bytes, out written)) throw new FormatException("it is not base64");
+            if (groups[groups.Length - 1] == '=') _ended = true;
+            _dest.Write(_bytes, 0, written);
+            if (_hash != null) _hash.AppendData(_bytes, 0, written);
+            Bytes += written;
+        }
+
+        /// <summary>The data is complete: no group is left half read.</summary>
+        public void Finish()
+        {
+            if (_pendingLength != 0) throw new FormatException("it stops in the middle of a group of 4 characters");
+        }
+
+        /// <summary>
+        /// Reads the content of the element the reader is on (not empty) into <paramref name="writer"/>, in pieces of <paramref name="chunk"/>, and leaves the reader after its end tag.
+        /// An element inside it, or anything that is not base64, is a FormatException.
+        /// </summary>
+        public static void ReadElement(XmlReader r, Base64TextWriter writer, char[] chunk)
+        {
+            int depth = r.Depth;
+            r.Read();
+            while (!(r.NodeType == XmlNodeType.EndElement && r.Depth == depth))
+            {
+                switch (r.NodeType)
+                {
+                    case XmlNodeType.Text: case XmlNodeType.CDATA: case XmlNodeType.Whitespace: case XmlNodeType.SignificantWhitespace:
+                        int n;
+                        while ((n = r.ReadValueChunk(chunk, 0, chunk.Length)) > 0) writer.Write(chunk, 0, n);
+                        break;
+                    case XmlNodeType.Element:
+                        throw new FormatException("it holds the element " + r.LocalName);
+                    default:
+                        if (r.EOF) throw new XmlException("The answer ends in the middle of the data.");
+                        break;
+                }
+                r.Read();
+            }
+            writer.Finish();
+            r.Read();
+        }
+
+        /// <summary>Leaves the reader after the end tag of the element of depth <paramref name="depth"/> it is in.</summary>
+        public static void SkipElement(XmlReader r, int depth)
+        {
+            while (!r.EOF && !(r.NodeType == XmlNodeType.EndElement && r.Depth == depth)) r.Read();
+            r.Read();
+        }
+    }
+
+    /// <summary>
+    /// The HTTP transport of an EwsClient: the requests go through the handler that signs in with Negotiate (Kerberos, else NTLM) or, once the client has fallen back, through the one
+    /// that offers NTLM only. A handler given by the caller (a test) is used for both; each request then says which one was meant in its options (<see cref="NtlmOption"/>).
+    /// </summary>
+    sealed class EwsHandler : HttpMessageHandler
+    {
+        public static readonly HttpRequestOptionsKey<bool> NtlmOption = new HttpRequestOptionsKey<bool>("MailboxTransfer.EwsNtlm");
+        readonly HttpMessageInvoker _negotiate, _ntlm;
+        /// <summary>True: the requests sign in with NTLM only.</summary>
+        public volatile bool Ntlm;
+
+        public EwsHandler(HttpMessageHandler given, EwsOptions options)
+        {
+            if (given != null) _negotiate = _ntlm = new HttpMessageInvoker(given);
+            else { _negotiate = new HttpMessageInvoker(EwsClient.CreateHandler(options, false)); _ntlm = new HttpMessageInvoker(EwsClient.CreateHandler(options, true)); }
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            bool ntlm = Ntlm;
+            request.Options.Set(NtlmOption, ntlm);
+            return (ntlm ? _ntlm : _negotiate).SendAsync(request, ct);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _negotiate.Dispose(); _ntlm.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
     /// <summary>The calls of EWS the tool makes. Every error comes out as a GraphException, with a status that says what the jobs must do.</summary>
     public sealed class EwsClient : IDisposable
     {
@@ -177,6 +330,27 @@ namespace MailboxTransfer
         /// <summary>Who signs in, for the messages ("CONTOSO\svc-mbt", "the Windows account running the tool" or, under runas /netonly, "the network account of this process").</summary>
         public string AccountText { get; }
 
+        readonly EwsHandler _route;
+        /// <summary>A request of this client got a 2xx answer: the account and the way to the server are right.</summary>
+        volatile bool _signedIn;
+        int _ntlmWarned;
+        string _ntlmWarning;
+        readonly object _authLock = new object();
+        static readonly Random Jitter = new Random();
+
+        /// <summary>
+        /// Set once the server refused the Negotiate sign-in (Kerberos) of the first request and NTLM was accepted: what to tell the operator. Null while Negotiate works.
+        /// </summary>
+        public string NtlmFallbackWarning { get { return _ntlmWarning; } }
+
+        int _warningTaken;
+        /// <summary>The warning of <see cref="NtlmFallbackWarning"/> the first time it is asked for after the fallback, then null: the caller that prints it prints it once.</summary>
+        public string TakeNtlmFallbackWarning()
+        {
+            string warning = _ntlmWarning;
+            return warning != null && Interlocked.Exchange(ref _warningTaken, 1) == 0 ? warning : null;
+        }
+
         public EwsClient(EwsOptions options, GraphOptions graphOptions = null, HttpMessageHandler handler = null)
         {
             if (options == null) throw new ArgumentNullException("options");
@@ -184,15 +358,32 @@ namespace MailboxTransfer
             Options.Url = EwsOptions.NormalizeUrl(options.Url);
             AccountText = options.Credential == null ? WindowsLogon.RunningAccount(true)
                 : (string.IsNullOrEmpty(options.Credential.Domain) ? options.Credential.UserName : options.Credential.Domain + "\\" + options.Credential.UserName);
-            Transport = new GraphClient(() => null, graphOptions, handler ?? new SocketsHttpHandler
+            _route = new EwsHandler(handler, options);
+            Transport = new GraphClient(() => null, graphOptions, _route);
+            Transport.UseCasErrorCode = true;
+        }
+
+        /// <summary>
+        /// The HTTP handler that signs in to an Exchange Server. The answers are not compressed: the link to an Exchange Server is a LAN, and decompressing would only cost CPU.
+        /// <paramref name="ntlmOnly"/>: only NTLM is offered to the server, with the given account or the one the process runs as.
+        /// </summary>
+        public static SocketsHttpHandler CreateHandler(EwsOptions options, bool ntlmOnly)
+        {
+            ICredentials credentials = options.Credential ?? CredentialCache.DefaultCredentials;
+            if (ntlmOnly)
+            {
+                var cache = new CredentialCache();
+                cache.Add(new Uri(new Uri(options.Url).GetLeftPart(UriPartial.Authority)), "NTLM", options.Credential ?? CredentialCache.DefaultNetworkCredentials);
+                credentials = cache;
+            }
+            return new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                AutomaticDecompression = DecompressionMethods.All,
+                AutomaticDecompression = DecompressionMethods.None,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-                Credentials = options.Credential ?? CredentialCache.DefaultCredentials,
+                Credentials = credentials,
                 PreAuthenticate = true
-            });
-            Transport.UseCasErrorCode = true;
+            };
         }
 
         public void Dispose() { Transport.Dispose(); }
@@ -241,14 +432,20 @@ namespace MailboxTransfer
         /// <summary>Sends one request (a body built again for every attempt) and gives the answer. ErrorServerBusy is waited for and sent again.</summary>
         HttpResponseMessage Send(string mailboxId, Func<HttpContent> body, bool idempotent, CancellationToken ct, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
         {
-            int signIns = 0;
+            int signIns = 0, refusals = 0;
             for (int busy = 1; ; busy++)
             {
-                try { return Transport.Send("POST", Options.Url, body, authorize: false, idempotent: idempotent, completion: completion, ct: ct, headers: Headers(mailboxId)); }
-                catch (GraphException ex) when (ex.StatusCode == 401 && ++signIns < 2)
+                bool ntlmSent = _route.Ntlm;
+                try
                 {
-                    // Windows authentication (NTLM) is bound to a connection: a load balancer or a reverse proxy that does not keep the client on one server makes a handshake fail now
-                    // and then. A 401 is answered before the request is processed: nothing was done, so it is sent again on a new handshake; a wrong account fails every time.
+                    HttpResponseMessage resp = Transport.Send("POST", Options.Url, body, authorize: false, idempotent: idempotent, completion: completion, ct: ct, headers: Headers(mailboxId));
+                    SignedIn(ntlmSent);
+                    return resp;
+                }
+                catch (GraphException ex) when (ex.StatusCode == 401)
+                {
+                    // A 401 is answered before the request is processed: nothing was done, so it is sent again.
+                    if (!RetrySignIn(ex, ntlmSent, ref signIns, ref refusals, ct)) throw Translate(ex, mailboxId);
                     busy--;
                 }
                 catch (GraphException ex) when (ex.ErrorCode == "ErrorServerBusy" && busy < Options.BusyAttempts)
@@ -259,6 +456,52 @@ namespace MailboxTransfer
                 }
                 catch (GraphException ex) { throw Translate(ex, mailboxId); }
             }
+        }
+
+        /// <summary>How many times a request refused with 401 after a success is sent again (waits of about 0.5, 1, 2 then 4 seconds).</summary>
+        const int SignInRetries = 4;
+
+        /// <summary>
+        /// Whether a request refused with 401 is sent again. Before any success a wrong account must fail fast: one more try, and when the server offers both Negotiate and NTLM and
+        /// Negotiate was refused (Kerberos that the server cannot validate), the retry signs in with NTLM only. After a success the account is right: a refusal comes from a handshake that
+        /// went wrong now and then (a load balancer, a domain controller that limits the NTLM pass-through of many new connections), so it is asked again a few times, a little later each time.
+        /// </summary>
+        bool RetrySignIn(GraphException ex, bool ntlmSent, ref int signIns, ref int refusals, CancellationToken ct)
+        {
+            if (_signedIn)
+            {
+                if (refusals >= SignInRetries) return false;
+                double seconds = 0.5 * Math.Pow(2, refusals++);
+                lock (Jitter) { seconds *= 0.75 + Jitter.NextDouble() * 0.5; }
+                Transport.WaitBeforeRetry(seconds, ct);
+                return true;
+            }
+            lock (_authLock)
+            {
+                if (!ntlmSent && _route.Ntlm) return true;
+                if (!ntlmSent && OffersNegotiateAndNtlm(ex)) { _route.Ntlm = true; signIns = 1; return true; }
+            }
+            return ++signIns < 2;
+        }
+
+        static bool OffersNegotiateAndNtlm(GraphException ex)
+        {
+            bool negotiate = false, ntlm = false;
+            foreach (string scheme in ex.AuthenticateSchemes)
+            {
+                if (string.Equals(scheme, "Negotiate", StringComparison.OrdinalIgnoreCase)) negotiate = true;
+                else if (string.Equals(scheme, "NTLM", StringComparison.OrdinalIgnoreCase)) ntlm = true;
+            }
+            return negotiate && ntlm;
+        }
+
+        void SignedIn(bool ntlmSent)
+        {
+            _signedIn = true;
+            if (!ntlmSent || Interlocked.Exchange(ref _ntlmWarned, 1) != 0) return;
+            _ntlmWarning = "Exchange Server " + new Uri(Options.Url).Host + ": Kerberos sign-in refused, Windows authentication continues with NTLM. Check the Kerberos setup of the name (alternate service account of the load-balanced name).";
+            Action<string> notice = Transport.Notice;
+            if (notice != null) { try { notice(_ntlmWarning); } catch (Exception) { } }
         }
 
         XDocument Call(string mailboxId, string operation, bool idempotent, CancellationToken ct)
@@ -565,6 +808,7 @@ namespace MailboxTransfer
             using (XmlReader r = XmlReader.Create(s, new XmlReaderSettings { IgnoreWhitespace = true, DtdProcessing = DtdProcessing.Prohibit }))
             {
                 int index = indexBase;
+                var chunk = new char[Base64TextWriter.ChunkChars];
                 while (r.Read())
                 {
                     if (r.NodeType != XmlNodeType.Element || r.LocalName != "ExportItemsResponseMessage") continue;
@@ -583,17 +827,32 @@ namespace MailboxTransfer
                         if (r.LocalName != "Data" || r.IsEmptyElement) { r.Read(); continue; }
                         {
                             string path = Path.Combine(directory, ExportResponseReader.SafeName(entry.Index, entry.ItemId ?? "item"));
+                            string invalid = null;
+                            int dataDepth = r.Depth;
                             using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 81920))
                             using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
                             {
-                                var buffer = new byte[48 * 1024];
-                                int n;
-                                long total = 0;
-                                while ((n = r.ReadElementContentAsBase64(buffer, 0, buffer.Length)) > 0) { file.Write(buffer, 0, n); hash.AppendData(buffer, 0, n); total += n; }
-                                entry.Bytes = total;
-                                entry.Sha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                                var decoder = new Base64TextWriter(file, hash);
+                                try
+                                {
+                                    Base64TextWriter.ReadElement(r, decoder, chunk);
+                                    entry.Bytes = decoder.Bytes;
+                                    entry.Sha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                                }
+                                catch (FormatException ex)
+                                {
+                                    // the data of this item cannot be trusted: the item fails, the other items of the answer are read on
+                                    invalid = ex.Message;
+                                    Base64TextWriter.SkipElement(r, dataDepth);
+                                }
                             }
-                            entry.FilePath = path;
+                            if (invalid == null) entry.FilePath = path;
+                            else
+                            {
+                                try { File.Delete(path); } catch (IOException) { }
+                                entry.ErrorCode = "EwsDataInvalid";
+                                entry.ErrorMessage = "Exchange answered data that is not valid base64 (" + invalid + "): the item was not written.";
+                            }
                         }
                     }
                     if (error && entry.ErrorCode == null) entry.ErrorCode = "Error";

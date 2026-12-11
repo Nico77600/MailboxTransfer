@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: Reference guide
-version: 1.6.0
+version: 1.6.1
 author: Nicolas Fabert
 updated: 2026-12-11
 requires: PowerShell 7.6+
@@ -218,7 +218,7 @@ Unknown rows are never replayed by themselves. `-NoAutoReconcile` turns the look
 The import-export API is an **Outlook service** resource. Limits per application and mailbox: 10,000 requests per 10 minutes, 4 concurrent requests, 150 MB upload per 5 minutes.
 
 - `Retry-After` is obeyed exactly; otherwise 2 s, 4 s, 8 s… up to 60 s.
-- Concurrency halves on 429 or 503, grows back slowly, never exceeds 4.
+- Concurrency halves on 429 or 503, grows back slowly, never exceeds 4 for Exchange Online. An Exchange Server takes up to 16 (`-Concurrency`).
 - Every 429 or 503 is listed with the time waited. Throttling is never worked around.
 
 # Part B · Run
@@ -387,7 +387,7 @@ The import-export API is an **Outlook service** resource. Limits per application
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-Concurrency` | 4 | Workers, 1 to 4. Lowered while throttled. |
+| `-Concurrency` | 4 | Workers, 1 to 4; 1 to 16 when every mailbox the run reads or writes is on an Exchange Server (`-SourceServer` for an export, `-TargetServer` for an import, both for a copy). Lowered while throttled. |
 | `-MaxAttempts` | 3 | Tries per item. Not `Graph.MaxAttempts`. |
 | `-RetryWaitSeconds` | 2 | First retry wait (`Graph.BaseBackoffSeconds`); doubles up to `Graph.MaxBackoffSeconds`. |
 | `-BatchItems`, `-BatchMiB` | 20, 200 | Export: items per request (1 to 20), MB per batch. |
@@ -1357,7 +1357,7 @@ In a batch, 1 comes before 2 because a failure needs a look. An import line that
 | Export speed | **30 to about 150 GiB/h**, with Microsoft's load | measured |
 | PST write, check, repair | local disk speed | |
 | Outlook service limits (per app and mailbox) | 10,000 requests / 10 min, 4 concurrent, 150 MB upload / 5 min | Microsoft documentation |
-| Workers | 1 to 4, lowered by throttling | |
+| Workers | 1 to 4, lowered by throttling; up to 16 with an Exchange Server (Setup guide, chapter 12) | |
 | PST part size | 50 GB default, 1 GB or more | |
 | A single value in a PST or stream | 4 GiB less one byte | |
 | Message size accepted | the organisation's limit; a larger item is refused and listed | the service |
@@ -1433,7 +1433,7 @@ Parameters win over the file. `Graph.MaxAttempts` is not `-MaxAttempts` (tries p
 | 404 `ErrorItemNotFound` listing a shared mailbox | No right on that mailbox. | Grant FullAccess; allow 60 minutes. |
 | 403 `ErrorAccessDenied` with an application token, naming `Test-ServicePrincipalAuthorization` | Mailbox outside the management scope, or RBAC not applied yet. | Check the scope; allow up to two hours. |
 | *The mailbox MBX:… cannot be reached by the mailbox import-export API* | Soft-deleted or inactive mailbox (bare 500, or 404 `ErrorInvalidUser`). | See below. |
-| Exchange Server source or target: sign-in, impersonation, Full Access, mailbox, database, archive, certificate | The message names it in Exchange words, with `-SourceAccess` / `-SourceCredential` for a source and `-TargetAccess` / `-TargetCredential` for a target. | [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails). |
+| Exchange Server source or target: sign-in, impersonation, Full Access, mailbox, database, archive, certificate | The message names it in Exchange words, with `-SourceAccess` / `-SourceCredential` for a source and `-TargetAccess` / `-TargetCredential` for a target. | [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails). |
 
 ### Engine, files, options
 

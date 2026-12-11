@@ -591,14 +591,14 @@ namespace MailboxTransfer
             _router = new ImportRouter(api, store);
             _router.Learner = new AuxLocationLearner(store, null, new[] { options.TargetMailboxId, options.SourceMailboxId }, Log);
             Graph.MailboxRedirected = _router.Learner.OnRedirect;   // a 308 answered to a folder request names an auxiliary archive too
-            InitLimiter(options.Concurrency);
+            InitLimiter(options.Concurrency, api.IsExchangeServer);
         }
 
         public static ImportJob Start(MailboxApi api, ExportStore store, ImportOptions options)
         {
             if (string.IsNullOrEmpty(options.SourceMailboxId)) throw new ArgumentException("SourceMailboxId is required.");
             if (string.IsNullOrEmpty(options.TargetMailboxId)) throw new ArgumentException("TargetMailboxId is required.");
-            TransferLimits.CheckConcurrency(options.Concurrency);
+            TransferLimits.CheckConcurrency(options.Concurrency, api.IsExchangeServer);
             var job = new ImportJob(api, store, options);
             job.Begin(job.Run);
             return job;

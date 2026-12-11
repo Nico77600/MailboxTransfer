@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: User guide
-version: 1.6.0
+version: 1.6.1
 author: Nicolas Fabert
 updated: 2026-12-11
 requires: PowerShell 7.6+
@@ -192,7 +192,7 @@ With **The application (certificate)**, the same names end in `.All`. The exact 
 **Do:**
 
 1. Open **https://github.com/Nico77600/MailboxTransfer/releases/latest**.
-2. Under **Assets**, click **`MailboxTransfer-1.6.0.zip`** (the number may be newer). Not *Source code*.
+2. Under **Assets**, click **`MailboxTransfer-1.6.1.zip`** (the number may be newer). Not *Source code*.
 3. Right-click the ZIP › **Extract All** into a folder such as `C:\Tools\MailboxTransfer`.
 
 **You should see:** `Start-MailboxTransferConsole.cmd` directly in that folder, not one level deeper.
@@ -389,7 +389,7 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 
 ![Connected to the Exchange Server. 1: Where is the mailbox? 2: the card Exchange Server, connected. 3: Where to look. 4: the folders. 5: the messages and the reading pane, as for a mailbox in Microsoft 365](images/console-from-exchange-server-light.png)
 
-**If not:** a red message, in plain words, says what is missing: the account, its right, the address of the mailbox or the server. Send it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) lists every case.
+**If not:** a red message, in plain words, says what is missing: the account, its right, the address of the mailbox or the server. Send it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails) lists every case.
 
 <details>
 <summary>What is different with an Exchange Server</summary>
@@ -659,7 +659,7 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 
 **You should see:** on Verify, the line **Exchange Server** turns green once the tool has signed in and opened the mailbox.
 
-**If not:** the message says what is missing, in Exchange words: the account, the right, the address. Give it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) lists every case.
+**If not:** the message says what is missing, in Exchange words: the account, the right, the address. Give it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails) lists every case.
 
 <details>
 <summary>Deleted items in the source</summary>
@@ -1150,7 +1150,7 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 | *Your sign-in has expired* | Your company asks for a new sign-in | Sign in again, then **Continue** |
 | **Continue to destination** grey, *Sign in first.* | You are not signed in | Sign in on **From** (4.2) |
 | **From** of a copy says *Needs the application sign-in* | You chose **Me** and a mailbox of Microsoft 365 | Choose **The application (certificate)** on Setup, or read the mailbox from an Exchange Server |
-| **Exchange Server** red on Verify, or a red message after **Connect to the Exchange Server** | The Windows account, its right, the server or the address of the mailbox | The message names it; see [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails) |
+| **Exchange Server** red on Verify, or a red message after **Connect to the Exchange Server** | The Windows account, its right, the server or the address of the mailbox | The message names it; see [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails) |
 | *This job was started with a password … which is never saved* (from the command line) | A job started with `-SourceCredential`, `-TargetCredential` or a certificate password | Run its command again with it. In the console, **Another account** asks for the password again |
 | The certificate sign-in fails | The certificate may have expired | Check its end date (chapter 2), then ask your admin |
 

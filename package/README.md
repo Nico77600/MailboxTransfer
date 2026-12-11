@@ -1,6 +1,6 @@
 # Mailbox Transfer
 
-Exports mailboxes of Exchange Online and of an Exchange Server (on-premises: 2016, 2019 or Subscription Edition), primary mailbox and archive, to a verified local store, to PST files or to `.eml` files, imports PST files, stores and `.eml` files into a mailbox of Exchange Online or of an Exchange Server, copies a mailbox into another (Exchange Server to Microsoft 365 included, the migration case) and checks and repairs PST files. A guided Windows console and a PowerShell 7 command line. Author: Nicolas Fabert. Version 1.6.0.
+Exports mailboxes of Exchange Online and of an Exchange Server (on-premises: 2016, 2019 or Subscription Edition), primary mailbox and archive, to a verified local store, to PST files or to `.eml` files, imports PST files, stores and `.eml` files into a mailbox of Exchange Online or of an Exchange Server, copies a mailbox into another (Exchange Server to Microsoft 365 included, the migration case) and checks and repairs PST files. A guided Windows console and a PowerShell 7 command line. Author: Nicolas Fabert. Version 1.6.1.
 
 This folder contains everything needed to run the tool: the command line (`Invoke-MailboxTransfer.ps1`), the console (`Start-MailboxTransferConsole.ps1` and `.cmd`, `module\`), the C# engine (`src\`), SQLite (`lib\sqlite\`), the configuration, the app registration script (`setup\`) and the three guides (setup guide, user guide and reference guide, HTML with their pictures). Tests and build tools stay outside it, in the repository.
 

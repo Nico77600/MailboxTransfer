@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.0
+    Version : 1.6.1
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -40,7 +40,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ToolVersion = '1.6.0'
+$script:ToolVersion = '1.6.1'
 $script:ToolRoot = $PSScriptRoot
 function Get-PathReparseTag {
     <#
@@ -1000,6 +1000,8 @@ function Connect-MbtExchangeServer {
             $e = $_.Exception; while ($e.InnerException -and -not ($e -is [MailboxTransfer.GraphException])) { $e = $e.InnerException }
             throw "Exchange Server $($o.Url): $($e.Message)"
         }
+        $fallback = $ews.TakeNtlmFallbackWarning()
+        if ($fallback) { Write-MbtItem WARN $fallback }
     }
     return $script:ExchangeServers[$Role]
 }
@@ -2643,7 +2645,7 @@ function Export-MbtMailbox {
     <#
     .SYNOPSIS
         Exports a whole mailbox (primary, or the archive with -Archive) into the store: folder tree, inventory of the items, then the
-        items in batches of 20 items / 200 MiB by up to 4 workers, streamed into the packs. A new run does only what is left (Pending
+        items in batches of 20 items / 200 MiB by up to 4 workers (16 with an Exchange Server), streamed into the packs. A new run does only what is left (Pending
         items, Failed ones tried fewer than -MaxAttempts times, items whose change key moved). Needs Connect-MbtGraph first.
     #>
     [CmdletBinding()]
@@ -2654,7 +2656,7 @@ function Export-MbtMailbox {
         # Primary (default), Archive (main archive: expanded folders are followed into the auxiliary archives) or AuxArchive (one auxiliary archive by itself)
         [ValidateSet('Primary', 'Archive', 'AuxArchive')][string]$Kind,
         [string]$UserPrincipalName,
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [ValidateRange(1, 20)][int]$BatchItems = 20,
         [long]$BatchBytes = 200MB,
         [int]$MaxAttempts = 3,
@@ -2751,7 +2753,7 @@ function Import-MbtMailbox {
     <#
     .SYNOPSIS
         Imports the Exported items of the store into a mailbox (create only): recreates the folder tree below -TargetRoot (or at the
-        same paths, or following -MappingFile), then imports the items by up to 4 workers with one import session reused until it
+        same paths, or following -MappingFile), then imports the items by up to 4 workers (16 into an Exchange Server) with one import session reused until it
         expires. States of the store: Pending -> InFlight -> Done / Failed / Unknown. Running again with the same -JobName resumes.
         With -WhatIf only the plan is shown: nothing is created, nothing is sent.
         Automatic reconciliation (on by default, -NoAutoReconcile turns it off): an item whose answer is missing (timeout, 504, connection
@@ -2770,7 +2772,7 @@ function Import-MbtMailbox {
         [string]$MappingFile,
         [string]$SourceFolder,
         [string]$JobName = 'import',
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
         [switch]$NoAutoReconcile,
         [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,
@@ -2983,7 +2985,7 @@ function Import-MbtPst {
     .SYNOPSIS
         Imports the items of one or more PST files into a mailbox (create only): the folder tree of the PST is recreated below -TargetFolder
         (container classes kept), the items are read with our own PST reader, converted to FastTransfer streams with our encoder and sent with
-        importItem (up to 4 workers, one import session per mailbox, throttling obeyed). Nothing is replaced, moved or deleted in the mailbox.
+        importItem (up to 4 workers, 16 into an Exchange Server, one import session per mailbox, throttling obeyed). Nothing is replaced, moved or deleted in the mailbox.
     .DESCRIPTION
         -Path             a PST file, several files, or a folder of PST files (the parts of a split PST, name.pst, name-0002.pst, ..., are imported in order
                           as one tree).
@@ -3025,7 +3027,7 @@ function Import-MbtPst {
         [string]$JournalPath,
         [string]$WorkPath,
         [string]$JobName = 'pstimport',
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
         [switch]$NoAutoReconcile,
         [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,

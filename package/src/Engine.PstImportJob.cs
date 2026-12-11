@@ -523,7 +523,7 @@ VALUES(@j,@p,@n,@f,@pp,@tp,@tm,@tf,@s,@c,@z,@st,@e,@u);";
             _api = api; _journal = journal; _o = options; _workDir = workDir; _progress = progress;
             Graph = api.Graph;
             _sessions = new ImportSessionPool(api);
-            InitLimiter(options.Concurrency);
+            InitLimiter(options.Concurrency, api.IsExchangeServer);
         }
 
         public static PstImportJob Start(MailboxApi api, PstImportJournal journal, PstImportOptions options, string workDir = null, IProgress<PstProgress> progress = null)
@@ -531,7 +531,7 @@ VALUES(@j,@p,@n,@f,@pp,@tp,@tm,@tf,@s,@c,@z,@st,@e,@u);";
             if (string.IsNullOrEmpty(options.TargetMailboxId)) throw new ArgumentException("TargetMailboxId is required.");
             if (options.PstPaths == null || options.PstPaths.Count == 0) throw new ArgumentException("PstPaths is required.");
             if (string.IsNullOrWhiteSpace(options.TargetFolder) && !options.MergeWellKnown) throw new ArgumentException("TargetFolder is required (the folder below which the folders of the PST are created).");
-            TransferLimits.CheckConcurrency(options.Concurrency);
+            TransferLimits.CheckConcurrency(options.Concurrency, api.IsExchangeServer);
             var job = new PstImportJob(api, journal, options, workDir, progress);
             job.Begin(job.Run);
             return job;

@@ -31,7 +31,7 @@ function Export-MbtEml {
         [Parameter(ParameterSetName = 'Store')][string]$MailboxId,
         [Parameter(Mandatory, ParameterSetName = 'Pst')][string]$PstPath,
         [string]$Folder,
-        [ValidateRange(1, 4)][int]$Concurrency = 4,
+        [ValidateRange(1, 16)][int]$Concurrency = 4,
         [switch]$NoResume,
         [switch]$NoTransportHeaders,
         # Live only: the messages that arrived in the mailbox inside this period (a [MailboxTransfer.ArrivalPeriod]); the others are left out and counted
@@ -47,6 +47,7 @@ function Export-MbtEml {
             'Store' { [MailboxTransfer.StoreEmlSource]::new($Store, $(if ($MailboxId) { $MailboxId } else { $null })) }
             'Pst' { $reader = [MailboxTransfer.PstReader]::Open($PstPath); [MailboxTransfer.PstEmlSource]::new($reader, [IO.Path]::GetFileNameWithoutExtension($PstPath)) }
         }
+        if ($Concurrency -gt $source.MaxConcurrency) { throw [MailboxTransfer.TransferLimits]::Refusal($Concurrency) }
         if ($source -is [MailboxTransfer.MapiEmlSource]) { $source.Mime.UseTransportHeaders = -not $NoTransportHeaders }
         if ($Period -and $source -is [MailboxTransfer.LiveEmlSource]) { $source.Period = $Period }
         $o = [MailboxTransfer.EmlExportOptions]::new()
