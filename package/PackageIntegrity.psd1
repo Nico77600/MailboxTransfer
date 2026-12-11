@@ -2,143 +2,151 @@
     SchemaVersion = 1
     Algorithm = 'SHA256'
     SignerThumbprint = '0F28E442889F17B5F4D251E8F96E7CC6E2C9C6D6'
-    Version = '1.5.2'
+    Version = '1.6.0'
     Files = @(
-        @{ Path = 'CHANGELOG.md'; Sha256 = 'A93401A791B6F6F5958E46DE68205BF2D66F7AE19D421470EBC11F93B12EDF8B' }
-        @{ Path = 'docs\images\console-copy-from-both-dark.png'; Sha256 = 'B408C34192A1B42426AA88F5A3B3708738C971516B0EE2DFF788EA8D9E72992E' }
-        @{ Path = 'docs\images\console-copy-from-both-light.png'; Sha256 = 'C3710F3A3E919964E539F2AAE479FC69841681887D82C623E32FF78AEC8A15E7' }
-        @{ Path = 'docs\images\console-copy-from-dark.png'; Sha256 = 'DFB93AB0E828055E3095A488E008BD602F19ED5034DE540C14E5183F71ED3C1B' }
-        @{ Path = 'docs\images\console-copy-from-light.png'; Sha256 = '58ABD68D0F4B7F6DE23C4013A0ADA39065C58C931BE0ACFE03B66992E6ABC3A5' }
-        @{ Path = 'docs\images\console-copy-to-both-archive-unknown-dark.png'; Sha256 = '782968561EA30DB1020C7F4EBD7CF55C7C5BD8112349414B0A8CD35DDE39BC02' }
-        @{ Path = 'docs\images\console-copy-to-both-archive-unknown-light.png'; Sha256 = 'EE7F86CB85B1AD6A02B5163E5B9C3082ADF64C368D044B1A5C1C731B3FF03773' }
-        @{ Path = 'docs\images\console-copy-to-both-dark.png'; Sha256 = '17594E6EB095625E3C1F13080D6222BFF3958CBA40B4BAE0C1295EBC0FA6192C' }
-        @{ Path = 'docs\images\console-copy-to-both-light.png'; Sha256 = '923AC4FCAA820F3470406AD961F07D5542803F2DC77961E3E671900CEB94390C' }
-        @{ Path = 'docs\images\console-copy-to-both-noarchive-dark.png'; Sha256 = '96A8020D7A94C01F2DFD6907AEFD1E3639C4C8B0E801DA7600FEE8B67D7F4EEE' }
-        @{ Path = 'docs\images\console-copy-to-both-noarchive-light.png'; Sha256 = '14B7193BDF7A2067459C72ECC43058AA20AF3FA1CC3C8D45D335100BBDC6B260' }
-        @{ Path = 'docs\images\console-copy-to-dark.png'; Sha256 = '0FBFF57FBABAB45114823C98291F465513067773DDAFE2EF04B265830CD52100' }
-        @{ Path = 'docs\images\console-copy-to-light.png'; Sha256 = '9AA5C7403C18CB2BBB380590472F12DC3DCF63A2E17405E764151CA50AEFAA6A' }
-        @{ Path = 'docs\images\console-delete-job-dark.png'; Sha256 = 'B55CC9E6093B58CF83DCAA8EE9990C7C3065D224A5EA1AACAA820F8AF98BE275' }
-        @{ Path = 'docs\images\console-delete-job-light.png'; Sha256 = 'E4BB86D076C8C9C19E6F0CC35F9FA6E75D52FC7AC3731A6D6C3B33C1EF5CC4CA' }
-        @{ Path = 'docs\images\console-delete-job-unfinished-dark.png'; Sha256 = '370FB664260457A111531B4A9E50C89E9D79F56CC280900C0AEFDB57858DC5D5' }
-        @{ Path = 'docs\images\console-delete-job-unfinished-light.png'; Sha256 = 'E13B64165BF27D3808A3D733A43B52D78F14A625A52060F0E80AA66D9B42FE21' }
-        @{ Path = 'docs\images\console-done-copy-both-complete-dark.png'; Sha256 = 'CA0C8497A2E804596801EFAFC65A88983D87F5DC26526C4A9BE536E6C8A317AD' }
-        @{ Path = 'docs\images\console-done-copy-both-complete-light.png'; Sha256 = '1C68FE17DBF15FD47F322BA91B01FF66695B2BDACB535AD89477F9B24F488932' }
-        @{ Path = 'docs\images\console-done-copy-complete-dark.png'; Sha256 = '7480FD620E9494A230F319668037E6B0D5668493E14C2501DF2FB0BD661A4891' }
-        @{ Path = 'docs\images\console-done-copy-complete-light.png'; Sha256 = 'E0911B705940447DAB66AD15D9211A2C67089222E566C806375619025DBEC6F3' }
-        @{ Path = 'docs\images\console-done-copy-partial-dark.png'; Sha256 = '4C81B81C4C471B37ECE00D261D7DBA142ECF6960EC5BE59C3EA78C0EFDA52887' }
-        @{ Path = 'docs\images\console-done-copy-partial-light.png'; Sha256 = 'AC161DDD03E320848438BDF87C68255F2F3EFE6086EC9D1FC17F66CCEB531AAD' }
-        @{ Path = 'docs\images\console-done-export-complete-dark.png'; Sha256 = 'F86DACB00291C58C884BC9AB6C1DC5DB56BAF62F0B3CC2CFFB09364860A36C3A' }
-        @{ Path = 'docs\images\console-done-export-complete-light.png'; Sha256 = 'DC6B9DF196DB79DFE25B231C68873B62C2D2E313CC14B1D9B5753DCDA9FB0D82' }
-        @{ Path = 'docs\images\console-done-export-error-dark.png'; Sha256 = '31FE27B6B6B4936094521F81A297B48D725253F0EBB3C4886F7F48B173868AD8' }
-        @{ Path = 'docs\images\console-done-export-error-light.png'; Sha256 = '50170646EF952D171B0C3E724F8C43B4A34E865632EA005B0841BC7F09BBA18E' }
-        @{ Path = 'docs\images\console-done-export-partial-dark.png'; Sha256 = 'F0CD9F637C61C005CCBE81B006492EDF67EF1D9FF135072BD4103DC1D0131497' }
-        @{ Path = 'docs\images\console-done-export-partial-light.png'; Sha256 = 'F06235E7492AC5973B45B4B73DB4D577AFE926DE7D72B32CD832F17062D66E33' }
-        @{ Path = 'docs\images\console-done-import-complete-dark.png'; Sha256 = '2D95AD62F880056D5F471EFF1D18F41DF917CCE00D13957036F3CE83DE0061D5' }
-        @{ Path = 'docs\images\console-done-import-complete-light.png'; Sha256 = 'EFCD2B24E0C9CCC6DE06DB28BED60B0B4622703E48987C58900C388F6B059C1E' }
-        @{ Path = 'docs\images\console-done-import-decision-dark.png'; Sha256 = '5B23E83ACDA7CA71121FF63E9C917574009F7A87F7213C77A83211F11531F63D' }
-        @{ Path = 'docs\images\console-done-import-decision-light.png'; Sha256 = 'A95D4AD81BF9D38D90A9C0007A77DAA286D9943509430F8C851008E77837912F' }
-        @{ Path = 'docs\images\console-done-import-error-dark.png'; Sha256 = '54FAF11B14736D8FE69D24B45593797A5A1D770BEDA2E3575A38D262C43DD4DD' }
-        @{ Path = 'docs\images\console-done-import-error-light.png'; Sha256 = 'D630ADE63A91FA87CA65FEBC994AE7C9B39ADBB0F295F6DD18708E5C564CBBF3' }
-        @{ Path = 'docs\images\console-done-import-partial-dark.png'; Sha256 = '7CED6560025FEF8C0DE92F438D8E70EA9C1C75FAA9443E602799C6E58FFC3366' }
-        @{ Path = 'docs\images\console-done-import-partial-light.png'; Sha256 = 'F4E02F8704CF70FE567CC5F6E0CFB1F9CC2DE90957263A3B8F0F01EF62E8B1AE' }
-        @{ Path = 'docs\images\console-from-browse-dark.png'; Sha256 = '23A44C707FE02E4C49A4C92593B3F0C571E41A4DAA440AABA8E47D739E17B873' }
-        @{ Path = 'docs\images\console-from-browse-light.png'; Sha256 = '18E9008E62D47CBEADB78D43E829D25F9977A4E5E93EF4B02BC3B220847611A5' }
-        @{ Path = 'docs\images\console-from-everything-dark.png'; Sha256 = '2FCE6D7289C5436A88FBF12152AC9BE13620697A8AD80FB7CB3CB7F964C44CC1' }
-        @{ Path = 'docs\images\console-from-everything-light.png'; Sha256 = '0983F70E7ECE6E4B8761CD813A4371B1909A84A8099E57BE5DBF3CB0E1D404CE' }
-        @{ Path = 'docs\images\console-from-other-mailbox-app-dark.png'; Sha256 = '1C39FACB66B4C9E851DE3BD6D5E36DACE03597D1D133551E261BF58C87FD5E92' }
-        @{ Path = 'docs\images\console-from-other-mailbox-app-light.png'; Sha256 = '78FBBE5B4999B4EDA173D525CA5EFC3CA4F6997475BBA2810D8B995F430504D3' }
-        @{ Path = 'docs\images\console-from-other-mailbox-archive-unknown-dark.png'; Sha256 = 'A805140CB33C1F085449E9D695A6BE6C9B0D59A5B3C2E2BC48F84CE0F64E996F' }
-        @{ Path = 'docs\images\console-from-other-mailbox-archive-unknown-light.png'; Sha256 = 'CAEBB5E343FD1F2B48294555B24B867C7F63DB2049B4E4333F6492FFE6AF3DA0' }
-        @{ Path = 'docs\images\console-from-other-mailbox-me-dark.png'; Sha256 = 'FA8C439EAD57E5C74F3DEDBEA2301E7834B807F3DD17F45882331AA4EA8B82E7' }
-        @{ Path = 'docs\images\console-from-other-mailbox-me-light.png'; Sha256 = '4F34A615B3F0E7CA28623F8A4567AA6FD5258EFEDB8200604F250CA294ADAE7C' }
-        @{ Path = 'docs\images\console-from-period-dark.png'; Sha256 = 'F984B303121A0F7B39DCCADA8B4FF349EF21FD12E50BB3AE16CC4A71099F0FA5' }
-        @{ Path = 'docs\images\console-from-period-light.png'; Sha256 = 'E3E9B0D2FD75D9CED332ECA4C8FD2E0B72E0500969079E8D07C33954AFCA9B0D' }
-        @{ Path = 'docs\images\console-import-from-dark.png'; Sha256 = '074EEF86445C02E3775DE951C15215F0C48FAFED09879D970D45417EC3E92034' }
-        @{ Path = 'docs\images\console-import-from-light.png'; Sha256 = 'A98BDCC450E8F9D62EFF6EBA67AC947010422307ADE5C44A60AF07E62A4999C3' }
-        @{ Path = 'docs\images\console-import-to-dark.png'; Sha256 = '95590A16FBD3167D8DB1BD67EB7B602A1490E405D174D70E7336E17EB11A2F9A' }
-        @{ Path = 'docs\images\console-import-to-exchange-server-dark.png'; Sha256 = '03ED361BBE2D71E773AF8BEA466E1FBE21D75E584B28F634FB745E2EB0E8C550' }
-        @{ Path = 'docs\images\console-import-to-exchange-server-light.png'; Sha256 = '3AB6D4458A639517EBD838A0C4CB7F78DBA4CD1C7CCDC14CE0AFE848BA459BAC' }
-        @{ Path = 'docs\images\console-import-to-light.png'; Sha256 = '2E873D31023966BC2A10322E066B983869BF9129138BE9D7769290614AD03B24' }
-        @{ Path = 'docs\images\console-import-to-me-dark.png'; Sha256 = 'B61863F2BBF0CCBE0717F04EA3A396CFAE9EDB207CA29EA635E7F1019B86F7D5' }
-        @{ Path = 'docs\images\console-import-to-me-light.png'; Sha256 = 'CFB69667CD3B6B307CB3B8A12341872DD463576A4F81FD290DC2049914AA5712' }
-        @{ Path = 'docs\images\console-jobs-dark.png'; Sha256 = 'FBAAB7634868690BE0FB88687EE7EFF6B61AD2BEE9ECD282F393C403FBFBF29E' }
-        @{ Path = 'docs\images\console-jobs-light.png'; Sha256 = 'F9FBF41B1979EAFFB21461D37882AC52124CDD169AB18FDBC84CEDDE47007765' }
-        @{ Path = 'docs\images\console-jobs-me-dark.png'; Sha256 = '3870D0304332BA27EE1E961C26B5B34E9D20750297202E6AD4D91369B5480F17' }
-        @{ Path = 'docs\images\console-jobs-me-light.png'; Sha256 = 'C6051EE5E7066B38741582D5ECFCAE7D3CD6A8454A55B8C8C421B73892658B3C' }
-        @{ Path = 'docs\images\console-open-dark.png'; Sha256 = 'D068803F7A89E26B7C7944F56A6934CBDAFD587F5170488C0C425F6DF8AE8032' }
-        @{ Path = 'docs\images\console-open-light.png'; Sha256 = '3A987663E6680FE2E08A821C0DA978249A0042B71DF4E57802519C3160040FE8' }
-        @{ Path = 'docs\images\console-repair-done-dark.png'; Sha256 = '7D055539023B08A4B2D9C1285B0B1D0F155D9CB1EC8D194F43EC417484AAF343' }
-        @{ Path = 'docs\images\console-repair-done-light.png'; Sha256 = '4BBFAAD7504E26ABB13F3C9ABA76085C0F03390BD620FA81BE6F8C05EF790B6C' }
-        @{ Path = 'docs\images\console-repair-from-clean-dark.png'; Sha256 = '06D1674B899BE723C1487CA27992596C9A4656381D543AAB854703E0E81901A7' }
-        @{ Path = 'docs\images\console-repair-from-clean-light.png'; Sha256 = '74EF89F51EA4C047D5C6C745EC41E5E115EF7C51EA7DFCBCF877E86F2673514E' }
-        @{ Path = 'docs\images\console-repair-from-damaged-dark.png'; Sha256 = '1A1955AC65C1514CA0502CC6169B1DAE794FADE1ABF23E22FD89CF41877C71ED' }
-        @{ Path = 'docs\images\console-repair-from-damaged-light.png'; Sha256 = '45D6AD5C95E35EFDC5F8A2F3E56F4F915C3E550FBB98D379C480636BEB44417D' }
-        @{ Path = 'docs\images\console-repair-to-dark.png'; Sha256 = 'C31567EDE8DD6EB835F82750A52598C42959722BE36526727EC01E23F0BEF7F7' }
-        @{ Path = 'docs\images\console-repair-to-light.png'; Sha256 = '0CE0A241099E751FADAED6D68C58C8E13F921D0CEDA5EC2199CC97F44F044AFD' }
-        @{ Path = 'docs\images\console-resume-copy-dark.png'; Sha256 = '6E104D04652F86340CCDE48751A6FC8AE87AB9C57493D70451910842C444CBB7' }
-        @{ Path = 'docs\images\console-resume-copy-light.png'; Sha256 = 'DAF4C7ACF1102A625FFF294826207C64C0536FB891F9BDF7A8F006A3D6C195EC' }
-        @{ Path = 'docs\images\console-resume-export-dark.png'; Sha256 = '9ACBB5F2ABE59BA35F8EE413DA475379A2E35D3FE30089CD1B823705301BD513' }
-        @{ Path = 'docs\images\console-resume-export-light.png'; Sha256 = 'C37BAC3F1A453FF45FE300C5BB9E2AB14224D8F2D0DCD46C0E518BB822D242D2' }
-        @{ Path = 'docs\images\console-resume-import-dark.png'; Sha256 = 'C418C11DBC469A802971553BE7AB2965F9E2EDE99A8DC9396DADE7C79D245919' }
-        @{ Path = 'docs\images\console-resume-import-light.png'; Sha256 = '114BA75AC625072D8F75D9BC597871F3BEC0D48B1BF7624FFE6A06948A19C931' }
-        @{ Path = 'docs\images\console-run-copy-both-dark.png'; Sha256 = 'D34F5D7ED9072232F7D508EE709C6527C497E5FCA05A3D7B2B4BA1FF1C506DEA' }
-        @{ Path = 'docs\images\console-run-copy-both-light.png'; Sha256 = '22BBEB134B3A68DCB3780450AD92DCEFE7B26E8AECAD760616FFEC61A3B67A98' }
-        @{ Path = 'docs\images\console-run-copy-dark.png'; Sha256 = '3A566A407AD5DF3AFDC8CF7D326C6927A290AA4D3594744E3FBC4860891B149C' }
-        @{ Path = 'docs\images\console-run-copy-light.png'; Sha256 = 'D24AC107D5D8DA56FAB2228612C28BD07D46354D45BAEEC9B93EDC3123D6E483' }
-        @{ Path = 'docs\images\console-run-copy-reading-dark.png'; Sha256 = '76A91769833E54CD5300055C3D1FDC6439313BA2C2E9F1A040CC43882A5D5EE2' }
-        @{ Path = 'docs\images\console-run-copy-reading-light.png'; Sha256 = '7791E478DD9F289117DDB6D5BE44112D871CBBE562A6D70F7C661DF61C2E2096' }
-        @{ Path = 'docs\images\console-run-export-dark.png'; Sha256 = '3BB73D00C296D9E98DCC0DACA4F73F25542F9062CADBF20798C21572A2C4BA76' }
-        @{ Path = 'docs\images\console-run-export-light.png'; Sha256 = 'D30E13E38C486257B83BD32A82DFFA7EADED9A3BA509ADFB0285BB1780AAD6A7' }
-        @{ Path = 'docs\images\console-run-export-preparing-dark.png'; Sha256 = 'A7C2BFD0753D2249CDF9E7638965794F03D682BD6DF168EE7AED896E22F16B05' }
-        @{ Path = 'docs\images\console-run-export-preparing-light.png'; Sha256 = '0823E550B571CF6C33F3F1175DB375D13390554813996B0D225A683E9F22AD15' }
-        @{ Path = 'docs\images\console-run-export-resumed-dark.png'; Sha256 = '0549411EE1655AFB86777E86B106B498C4993DA85913F3288E25B3B02909A173' }
-        @{ Path = 'docs\images\console-run-export-resumed-light.png'; Sha256 = '327BEDCFE87369818ED07BFE7B378A8141187283F13837F05548D52F70C9D1A5' }
-        @{ Path = 'docs\images\console-run-import-dark.png'; Sha256 = 'D348DFDF47A74AF1B59C5414F842D2B87CF48CD87895E6AD9DEFADF1F26D307C' }
-        @{ Path = 'docs\images\console-run-import-decision-dark.png'; Sha256 = 'F1482D04A92F02E82EC399E7C064515F8A69F519099E25B046BE7AEE497D74D4' }
-        @{ Path = 'docs\images\console-run-import-decision-light.png'; Sha256 = 'A02286C39A8CD6EC01C7BB280356ADBDE0667FF350A50525046C02A0AC6F6B75' }
-        @{ Path = 'docs\images\console-run-import-light.png'; Sha256 = '06692197037CE31CD971F3AA9A0635441AEF749013870048B4A7BC6FEAD46954' }
-        @{ Path = 'docs\images\console-run-import-sleep-dark.png'; Sha256 = '781E3C47204C64B73367C10F9A7E7E1E992FF54ED4A17B23B1CB9DE0F0563036' }
-        @{ Path = 'docs\images\console-run-import-sleep-light.png'; Sha256 = '04E6F152A57F31222304FADB2582A12C5AAF569FA029A200C99056040F3D3924' }
-        @{ Path = 'docs\images\console-run-import-stopped-dark.png'; Sha256 = '58F104DF3007ADC920FD6B02BDD219F983E8F439FF9AF4D5A963FB7F10517CA3' }
-        @{ Path = 'docs\images\console-run-import-stopped-light.png'; Sha256 = 'ACB84EF638F3967588167882ED3B50E6AAEFB7B2E557A35028505EDEABF07449' }
-        @{ Path = 'docs\images\console-run-repair-dark.png'; Sha256 = '06166F03E1432D702B577AB2EC087B65B530E1FFBFE71F153DE2B85D60149129' }
-        @{ Path = 'docs\images\console-run-repair-light.png'; Sha256 = '73C68294309F3BD3063BE4DF13F92565870532B61272F90AEFF2CCFA64FD49F0' }
-        @{ Path = 'docs\images\console-setup-application-dark.png'; Sha256 = '14701C20B76F4828D0851EB399EF1A4435FA642BB6FB121E989B7968AA7C1D4E' }
-        @{ Path = 'docs\images\console-setup-application-light.png'; Sha256 = 'A500FC1FA7F7AF88195333DF0C29C24C85CD4EF8864FBFDBE140CE95AEC88523' }
-        @{ Path = 'docs\images\console-setup-dark.png'; Sha256 = 'AB20616B81A05076FB7DE66F9D57860CE8391B3BABB13B37FAB2F72AA94345AD' }
-        @{ Path = 'docs\images\console-setup-expert-dark.png'; Sha256 = '55C1FACE8F5A670D19E0905A7ECC8C4C6447B6807AB7726417820E77FD6A1D8B' }
-        @{ Path = 'docs\images\console-setup-expert-light.png'; Sha256 = 'F193CBC96D1CAD2F4722C8A5027598EA93474DD3D1EBBE19613A69DFC1A51065' }
-        @{ Path = 'docs\images\console-setup-light.png'; Sha256 = '396B1A42074B69A1BE949A587D4E140FAE62DE91C4749A0395071AC6F2639101' }
-        @{ Path = 'docs\images\console-signin-code-dark.png'; Sha256 = 'B0118D32E91028EDA94AAFDE905BD72FEAF4D994B7DC5ECB0B3C415CA14ABCB0' }
-        @{ Path = 'docs\images\console-signin-code-light.png'; Sha256 = '44D77C68EAC462BA059FD16F8D6666C0AC075A3F5286FDD23C81B90941350C11' }
-        @{ Path = 'docs\images\console-signin-dark.png'; Sha256 = '0FCEBBEECE2536BB627B0E8C998F8D29F0B117F1936EBFA0FB1FF1E8834C08E2' }
-        @{ Path = 'docs\images\console-signin-light.png'; Sha256 = 'DBD7A25C93584F22BEF56A40AECFBFCEDD66229A0318C6F3F13616104684A737' }
-        @{ Path = 'docs\images\console-task-application-dark.png'; Sha256 = '32F021D239984A04B0F8C5B95C1247CE44ECFF89A841C2EEE0A9739F9507A3EC' }
-        @{ Path = 'docs\images\console-task-application-light.png'; Sha256 = '500B63D679633353A5FF030FF8709260CAFB90BFFF321B785A385AC558F85683' }
-        @{ Path = 'docs\images\console-task-dark.png'; Sha256 = 'A1DCBB2011534ADBD5FCA64DBCF749F085DAB3E7A0F1A6BC1D9D6A3F6D66B914' }
-        @{ Path = 'docs\images\console-task-light.png'; Sha256 = '48BEB29DE23D15857D3B14C9C437A0671D14B207514AAB516E97F04545B7221E' }
-        @{ Path = 'docs\images\console-to-pst-dark.png'; Sha256 = '8A21A0B4BB18543C4D58DC9F0C30782865BE4D43FEAAFB6DE3E75EDC9B1B0E55' }
-        @{ Path = 'docs\images\console-to-pst-light.png'; Sha256 = '65F152C89BBCC8B4076216A6F13F7288E98363AC46DBF287CAD990C5D696586D' }
-        @{ Path = 'docs\images\console-verify-copy-both-dark.png'; Sha256 = '57AA9DB6A24A910629E85F671B4CE530CD335612961BFA974CE6E38BAFAB458B' }
-        @{ Path = 'docs\images\console-verify-copy-both-light.png'; Sha256 = '8D0D7F9F0D1545579108A046C87A8259CFB91CC0432D9B0588D0FD31922D2C22' }
-        @{ Path = 'docs\images\console-verify-copy-dark.png'; Sha256 = 'E726BB45D057EDD16679321050BB7D74E7E1E1D35AB6A5781594D49FBA96922D' }
-        @{ Path = 'docs\images\console-verify-copy-light.png'; Sha256 = '1219962AD120E8CC00A53CD46F01ED92E9F5B856DEA05DD688906F3C837DB2E5' }
-        @{ Path = 'docs\images\console-verify-copy-ticked-dark.png'; Sha256 = '8BE9135F0EE27084B43C0AA5246A1F34E04ED3016A931B59B87162B2FF2B77E3' }
-        @{ Path = 'docs\images\console-verify-copy-ticked-light.png'; Sha256 = '02E8D06753D9AA6383E133875AB7F3421AF9BEB365AD1759DC52AE7997931162' }
-        @{ Path = 'docs\images\console-verify-export-checking-dark.png'; Sha256 = '4EF2FADBFD0B31E56665B142C9A8A51BAAFA7BDED6A68C66EF6DBD28233CC3A6' }
-        @{ Path = 'docs\images\console-verify-export-checking-light.png'; Sha256 = '6BC64AE6055BCFF01FF3B65468364B37440B108A2A3C5B4D3A2ADFF8D3ECCCFF' }
-        @{ Path = 'docs\images\console-verify-export-dark.png'; Sha256 = '4B953CE26971FA368B2D69FAC76B6399CC699CC6CDC5C38FA1742497AE31F546' }
-        @{ Path = 'docs\images\console-verify-export-everything-dark.png'; Sha256 = '4FE3466FC65C2D18BF998A5C7637271E8E8AF57E6FBB8F1C6CBC1CBABBFBF6B8' }
-        @{ Path = 'docs\images\console-verify-export-everything-light.png'; Sha256 = 'D104193E8BCEF7D627D8F235CEA2C4969D31381F21BF1A606ED93EC086E60F50' }
-        @{ Path = 'docs\images\console-verify-export-light.png'; Sha256 = 'D84EDD7273524EC45139415E00C66735DEBE75354A9FC31F0F6AC4E121960A5A' }
-        @{ Path = 'docs\images\console-verify-export-period-dark.png'; Sha256 = '80E0D87FB5A8BA0064778AAB8EF7D005084F30862272DE977EDAD268AFF3CCDC' }
-        @{ Path = 'docs\images\console-verify-export-period-light.png'; Sha256 = '0ED4D794C0B50B45D43AEA7ECA1E4A701E51257E245A59E9F909291B10927E54' }
-        @{ Path = 'docs\images\console-verify-import-dark.png'; Sha256 = '79ABB8DD88CE2105C643C87DEE1E122DEA82305CFD30A91A6D0362A37032A89B' }
-        @{ Path = 'docs\images\console-verify-import-light.png'; Sha256 = '1D16C141D823260BD776A37366A402D2F5B64FA683FA00B53C3310E6772AD02E' }
-        @{ Path = 'docs\images\console-verify-import-ticked-dark.png'; Sha256 = '93E640E54F21C1A3DC45F241776EBB19E686268563315928BF08705E8B788372' }
-        @{ Path = 'docs\images\console-verify-import-ticked-light.png'; Sha256 = '0F94D731B929AFA955F416A7253292F05C610EA3A2899C38B7F81DA1016F94CE' }
-        @{ Path = 'docs\images\console-verify-repair-dark.png'; Sha256 = '9F60C988FD5EF3BDAB0D8DFE3F3FCB563815D3F97F3F4C8DD4ACAF8A26961495' }
-        @{ Path = 'docs\images\console-verify-repair-light.png'; Sha256 = 'B406FC7E755C3EA268E11EA9F8A0F19E0CD7DAE7659A8335BC1A35BFBE86C023' }
+        @{ Path = 'CHANGELOG.md'; Sha256 = 'EF15AA7034D2C68588555B3D8150B35EA1FC6963B2E2C4F7B6BAFBAE162DA00E' }
+        @{ Path = 'docs\images\console-copy-from-both-dark.png'; Sha256 = '9EA83DB53699D14BD1917270D3CE300C2FF1E0F05FD3DD106228C271758C1A36' }
+        @{ Path = 'docs\images\console-copy-from-both-light.png'; Sha256 = '383A45A04D916241A7275D32E7D26E91A7E78AC39A1340BB593645E0EA2E4998' }
+        @{ Path = 'docs\images\console-copy-from-dark.png'; Sha256 = 'D97D97B4A72F0EE80A3EE7076E8E84D1C66834F7E3D86311CD980D173C645062' }
+        @{ Path = 'docs\images\console-copy-from-light.png'; Sha256 = 'A2F82DD6CA9D4DA074AA1219FB718CDD87973709151C8E46BFB422DE3B3FD93D' }
+        @{ Path = 'docs\images\console-copy-to-both-archive-unknown-dark.png'; Sha256 = '3F696EA723B1A33B6BF0C2918A35411744CF2708315BC2BB61BE21AD73D76804' }
+        @{ Path = 'docs\images\console-copy-to-both-archive-unknown-light.png'; Sha256 = '3CD9295739E9AD1C8D0D979CC33964AD617F13C31D807C0C52BB88C3D97B5BE5' }
+        @{ Path = 'docs\images\console-copy-to-both-dark.png'; Sha256 = '50CF1198617F161BD36AFCA7F289AFFE59611C787AFF7BAC073097DCB6C1D0EE' }
+        @{ Path = 'docs\images\console-copy-to-both-light.png'; Sha256 = '30437645C0949CE7DE3CE84F47EE33105A160A470F15979A065F34B8F0DC9840' }
+        @{ Path = 'docs\images\console-copy-to-both-noarchive-dark.png'; Sha256 = '1D0E4D5E11DAFDA9FF6554EC3776C81A2C4B18F1ABFCCDA3CB39D63091A69847' }
+        @{ Path = 'docs\images\console-copy-to-both-noarchive-light.png'; Sha256 = 'CED6B7BE29973204DDA0BD0C24D10FA853B448B4A92DB04ACAE8E368210C7922' }
+        @{ Path = 'docs\images\console-copy-to-dark.png'; Sha256 = 'A4FE0955C2F4E055CA600ABA66202E61E30E234000BDA1816105AF0CA522CDA1' }
+        @{ Path = 'docs\images\console-copy-to-exchange-server-source-dark.png'; Sha256 = 'B66383055A841DDDF1DAC3C2F85BE60C67ED3C523C525A0C369C5097398A92F8' }
+        @{ Path = 'docs\images\console-copy-to-exchange-server-source-light.png'; Sha256 = 'C0B5A27010FAD2FD4975CFB7151D5BBFCB67E29F6B680778CD45AE09E3C0DDD1' }
+        @{ Path = 'docs\images\console-copy-to-light.png'; Sha256 = '4092D39AAA3DF4C075FEC79088FCCCE92A354BC69A5250AC8BDC88FEAE809B10' }
+        @{ Path = 'docs\images\console-delete-job-dark.png'; Sha256 = 'C94F7B7DC1D3A8774BD155D0BBA4D6300241DCC133F1C936BA1E0D3F9443699D' }
+        @{ Path = 'docs\images\console-delete-job-light.png'; Sha256 = '52A7241AD9D4BAC8F037173F1C8778CB5DA33A4E9BD4BDA4811CD5F7034CEBE0' }
+        @{ Path = 'docs\images\console-delete-job-unfinished-dark.png'; Sha256 = 'ADFD5E745E4F0A736C81C2EEF68935465DC52C95708587847B6DE15269239E70' }
+        @{ Path = 'docs\images\console-delete-job-unfinished-light.png'; Sha256 = '594239528B6C82980033AD8DCE29BBFDE3B8F788B5E3C1472A60EE1BE91CD637' }
+        @{ Path = 'docs\images\console-done-copy-both-complete-dark.png'; Sha256 = '1421971DAFBC99E799EA530DEAE4CD9AEBEAA821C29266534A63250279CE8FA9' }
+        @{ Path = 'docs\images\console-done-copy-both-complete-light.png'; Sha256 = 'EEC963E4D736AFC81342553EC7C2B1D8B5E638AC65A7D7783156D752938D4026' }
+        @{ Path = 'docs\images\console-done-copy-complete-dark.png'; Sha256 = 'B2A8D9EF7C4215A43D2F2023F5A31D55743FD992064101E4E369F7D29A2C37A9' }
+        @{ Path = 'docs\images\console-done-copy-complete-light.png'; Sha256 = 'FFE6076407D3524C7F9814A9AB1FAAB75FD02B0DC8E11EDBD46FC618A88E5BD6' }
+        @{ Path = 'docs\images\console-done-copy-partial-dark.png'; Sha256 = 'C7094B4A125C868AFF2E4A1A7479D4304A9BC8B9E522C99392C5894B9BF8D5D6' }
+        @{ Path = 'docs\images\console-done-copy-partial-light.png'; Sha256 = '77C335BB0881A241C7870A49105B8B6C75E1A13B524839B72E9FB52EE015477D' }
+        @{ Path = 'docs\images\console-done-export-complete-dark.png'; Sha256 = 'A2B43B98922CE5EA03DB68F707C33936D8ED1437AE59A526A3BD023458725AA9' }
+        @{ Path = 'docs\images\console-done-export-complete-light.png'; Sha256 = '27F39FB98DFBFF621881A91608CAFFE6E0F26A7EDA7884DE5E5CA547AAD4CA71' }
+        @{ Path = 'docs\images\console-done-export-error-dark.png'; Sha256 = '5036214C11CC239292273672C8F03C7AE4EDAAEB79B6571E896C18690B2BE520' }
+        @{ Path = 'docs\images\console-done-export-error-light.png'; Sha256 = '731E8F40F41C5114080882AF5C6FF66841240E62996DE5C67E15CD21CF47E7D8' }
+        @{ Path = 'docs\images\console-done-export-partial-dark.png'; Sha256 = 'CFFAE29256CB373567E639ED7E85CAE31D80B0E684E7991105C009A1DE061003' }
+        @{ Path = 'docs\images\console-done-export-partial-light.png'; Sha256 = 'C8E231FC662C170349375D00E9F79AB2F2AB3D5D54AFF9C79C8B3D327C75DBFA' }
+        @{ Path = 'docs\images\console-done-import-complete-dark.png'; Sha256 = '570A06C0D671E63AF9BB5050C776379620DC9E8A7A60A71D7B71ECDB1662247C' }
+        @{ Path = 'docs\images\console-done-import-complete-light.png'; Sha256 = '2E2F7DB78DCA87F3DC0B8E4D3CCC57A22B82D99163F5860F0509D432B8F2F05F' }
+        @{ Path = 'docs\images\console-done-import-decision-dark.png'; Sha256 = 'B70D445C26059B76048106D22D0CF8377752DA631367B05215C04C8E6B57FEF8' }
+        @{ Path = 'docs\images\console-done-import-decision-light.png'; Sha256 = 'C54FB71FBE28189B1DBA25333D826866BBBCB91A9F6BD87BF5E159A4629D0609' }
+        @{ Path = 'docs\images\console-done-import-error-dark.png'; Sha256 = '535E41F6B90FDFB6C51E9B013BBB23378482653B40444AEC65B4BACE2EA36358' }
+        @{ Path = 'docs\images\console-done-import-error-light.png'; Sha256 = '6BB9BE7388FC87670C30DFC42778FA1CCCAE406F007081F4D3D8D78B22614DFA' }
+        @{ Path = 'docs\images\console-done-import-partial-dark.png'; Sha256 = '01A22D08D0546B60916001E6A88473DE852C774C631EF4260B43699135B72A39' }
+        @{ Path = 'docs\images\console-done-import-partial-light.png'; Sha256 = '495DE40A62159E59A6B9F74E41A28193F3DA7C61C8A0EB99AD868BE7F16D8F02' }
+        @{ Path = 'docs\images\console-from-browse-dark.png'; Sha256 = 'DE2D8E47AFE2616DB95295170CB19C20AFFB0DD9F199DDC980E0198CA79E98D0' }
+        @{ Path = 'docs\images\console-from-browse-light.png'; Sha256 = '23E558D3C95956B3E537F86044214554BA7C70B39309D9B27EEC00E6692CA18F' }
+        @{ Path = 'docs\images\console-from-everything-dark.png'; Sha256 = '9F75E6205504B92CF5CB9C072342B3C452DF824C7B0C7653A25ED2E29011A76F' }
+        @{ Path = 'docs\images\console-from-everything-light.png'; Sha256 = '980E3C9198A90015D7621A242D431B6AF7190A2D5921A78A618C40973BB93D94' }
+        @{ Path = 'docs\images\console-from-exchange-server-connect-dark.png'; Sha256 = '93B1F2B5F42EDE2869ACC98550372294A670B1867C617ABB55E4604A53D39761' }
+        @{ Path = 'docs\images\console-from-exchange-server-connect-light.png'; Sha256 = '374C0064593780D86A1289480ECC690C4846FBC2851870066830A1F42F1DE33A' }
+        @{ Path = 'docs\images\console-from-exchange-server-dark.png'; Sha256 = 'ED90F1578C544F5C4127F50227BC3860974CD6094428E589C36EE7E69CA420CD' }
+        @{ Path = 'docs\images\console-from-exchange-server-light.png'; Sha256 = '904B7D425B44FCF5E846773781F20EECCD0A5FB86AD41D6CEF4BD37497232717' }
+        @{ Path = 'docs\images\console-from-other-mailbox-app-dark.png'; Sha256 = 'CCA3E5B0AA43BE76646B65C1D77065962CAC64B183C745AF37838E8FCC8C79D8' }
+        @{ Path = 'docs\images\console-from-other-mailbox-app-light.png'; Sha256 = '0ACC574B437A1C80900BFD5D2AC70DDC58693D6B9CD90D2E333A96CA3C169BDD' }
+        @{ Path = 'docs\images\console-from-other-mailbox-archive-unknown-dark.png'; Sha256 = '350C3E4207F5910564EC04B54574608836AC4A7FCC02AA2F14FEBA87D1F13898' }
+        @{ Path = 'docs\images\console-from-other-mailbox-archive-unknown-light.png'; Sha256 = '8A289530A2A107E1DBF414932604E4E53420A8942E708CF0D427024D1BE36ABA' }
+        @{ Path = 'docs\images\console-from-other-mailbox-me-dark.png'; Sha256 = '7F5641600AC13BEE73526B6CB28E73316999B4ED6671E722D018AFE73E47CBF9' }
+        @{ Path = 'docs\images\console-from-other-mailbox-me-light.png'; Sha256 = 'D8F74D872389FB2E46FD8B59B0D2FCDCA825BF698013E17C64D8CBAC03E710EE' }
+        @{ Path = 'docs\images\console-from-period-dark.png'; Sha256 = 'BEAB7CF491E48EAC45B56180827715F6D746AF678DE752AA1E7FBFD00E1930A1' }
+        @{ Path = 'docs\images\console-from-period-light.png'; Sha256 = '145FEEC9EFE64AD66B45A4B427CA16FE64A7656D34DE548B7964D5E0E94C3D3D' }
+        @{ Path = 'docs\images\console-import-from-dark.png'; Sha256 = '4D9EA4667AE5CCA48BFE3BEE63E09214F895CD14553B92D67228055B88CBEE8A' }
+        @{ Path = 'docs\images\console-import-from-light.png'; Sha256 = 'EC403B0EBC1FE15223DBAB28627A2D661F072399A89115BD03B37F3F835E50B0' }
+        @{ Path = 'docs\images\console-import-to-dark.png'; Sha256 = '76CB694348F58849219721A709BE2B8FEB47A189D4893BCDD5FD95CE5A55E4F3' }
+        @{ Path = 'docs\images\console-import-to-exchange-server-dark.png'; Sha256 = '7BA06AEF1CD404669326574402FBF5D4525B6EE1B968F0D92C8B60DD61A13446' }
+        @{ Path = 'docs\images\console-import-to-exchange-server-light.png'; Sha256 = '3B5DF262A684B9347E5FF607DE3134FBB9D3F25840D19111760F6766381E849D' }
+        @{ Path = 'docs\images\console-import-to-light.png'; Sha256 = '6A5EA238A7FB3F248660102A81ADB87725FC6D1272B35153B5D87C4EEDACFAC5' }
+        @{ Path = 'docs\images\console-import-to-me-dark.png'; Sha256 = '0D2416E37156CD8BD7A6AE215A73946F57CC61301594047D5399CC72836B62E7' }
+        @{ Path = 'docs\images\console-import-to-me-light.png'; Sha256 = '53F0B3449885D9343B45096EF062B42777F1C00DCA8FF42C7E5F672B9431A196' }
+        @{ Path = 'docs\images\console-jobs-dark.png'; Sha256 = '97ECED7DAF55F1ADAFF1B1DE9996A89D23B85BD9B9D9B168E0AE9BDE94C32544' }
+        @{ Path = 'docs\images\console-jobs-light.png'; Sha256 = '1503E71723E55E0CB30DF16EC3E58B6EA5F04AADD49CFF783B385ED949F594C2' }
+        @{ Path = 'docs\images\console-jobs-me-dark.png'; Sha256 = 'F1BA0FA83DD6CA8F98BEE0E2A7E6300D11ABA686B052D5B45392D7974263F8EA' }
+        @{ Path = 'docs\images\console-jobs-me-light.png'; Sha256 = 'B68508FBDB0A462D5558352183454E5901A8337258ABAD03CD2475D672300DAC' }
+        @{ Path = 'docs\images\console-open-dark.png'; Sha256 = 'CCC6FB27BA097250A40B58D680ACE5ED3113114D9CB0BA6E91B98EDD1621A297' }
+        @{ Path = 'docs\images\console-open-light.png'; Sha256 = 'CE974AB477D833E5CF27AADDBEF0A11C39B52C2A77372B80BBDC3C34C8548966' }
+        @{ Path = 'docs\images\console-repair-done-dark.png'; Sha256 = 'F93605A120D892EBF69EC211FC0EA87436DE28BEF7DFCBB7AA4BDD6D1D941DA6' }
+        @{ Path = 'docs\images\console-repair-done-light.png'; Sha256 = '94D32D45F916E84C3260FA06B8ACBC378328320F3BEF879672C1BF8DF49B899E' }
+        @{ Path = 'docs\images\console-repair-from-clean-dark.png'; Sha256 = 'FBD4287797DE486DD4CA73B00B64851EB4CE1FE3BF07CDB5A62F1FD6421916B1' }
+        @{ Path = 'docs\images\console-repair-from-clean-light.png'; Sha256 = 'DE60549A4955AEF4BA6B4E924E4CD15A2113005B467DBC6C7226BF2DD8EEFA75' }
+        @{ Path = 'docs\images\console-repair-from-damaged-dark.png'; Sha256 = '6687597C750BC154101F1DCFC40C58462D754F0168083DF8107185F86BC085A5' }
+        @{ Path = 'docs\images\console-repair-from-damaged-light.png'; Sha256 = 'F1ECBFAD81E17878CF1EE01AF8A530E2DD33DA2D906D8D8EC8E2FCC6D70AB6AC' }
+        @{ Path = 'docs\images\console-repair-to-dark.png'; Sha256 = '5EDA6B7EDE184563F5BDDDB96254491F2A70F29FF0E94A46A0993A900FC2053B' }
+        @{ Path = 'docs\images\console-repair-to-light.png'; Sha256 = '222EFB54F689A70731B810F619137CA59DDAB2FE9861FEA0E17381DA6F194CCC' }
+        @{ Path = 'docs\images\console-resume-copy-dark.png'; Sha256 = '0267532D6C3C18AD9CBC14E1842F0CD130EF4DDF86C3487FABDB85DD8637E6A2' }
+        @{ Path = 'docs\images\console-resume-copy-light.png'; Sha256 = '0729D55C011E6EFD61585CDECE42054DB806319712B8BBA3B6AE377A252D5A86' }
+        @{ Path = 'docs\images\console-resume-export-dark.png'; Sha256 = '706CBC40A550726715BD22F01183F9713AF07B0C22DBF83F98129E79D441A42A' }
+        @{ Path = 'docs\images\console-resume-export-light.png'; Sha256 = '882DF49CBBC54A13179A62FCD217CE60A9B213864DDF7F3DE103EC0509DAB241' }
+        @{ Path = 'docs\images\console-resume-import-dark.png'; Sha256 = '4F42A2EE1C25BECD871ED60494F979D45A01332EC836CEBA2581A32CC78309CF' }
+        @{ Path = 'docs\images\console-resume-import-light.png'; Sha256 = '16A6859D0B6E2653287A37835D2DDC889F3C07DFA661E5F47D960381C04DB9D5' }
+        @{ Path = 'docs\images\console-run-copy-both-dark.png'; Sha256 = 'EA7CFA3C1262F5469A2B652AF3A687146972F5D2C22D002942CCAA9237D7CBA1' }
+        @{ Path = 'docs\images\console-run-copy-both-light.png'; Sha256 = '9597C89288141B75C1ED0EFDD1A07350C93D1739245444F78CD3355811339CC2' }
+        @{ Path = 'docs\images\console-run-copy-dark.png'; Sha256 = '0DA1EF973F541BDBB503B6EF4D7978B7490A0ADA4EE16B794DCC8F063FC896D2' }
+        @{ Path = 'docs\images\console-run-copy-light.png'; Sha256 = '0827C7BACD4206E4C802961E46713283ECEF4BF565CE03F8A9362C973F6B6B93' }
+        @{ Path = 'docs\images\console-run-copy-reading-dark.png'; Sha256 = 'F512165382CEE67D5E508E6D53B811CDABA3869ED38B4819325E25EBEAB2F2F5' }
+        @{ Path = 'docs\images\console-run-copy-reading-light.png'; Sha256 = 'F321682F591CB3CFEADAB13661076ADD7F49E1BE2BA2359423A700FC583F8806' }
+        @{ Path = 'docs\images\console-run-export-dark.png'; Sha256 = '22934951D393741F505917E15ABF1151A942EE820CCB693D2E0B77F997E6DD92' }
+        @{ Path = 'docs\images\console-run-export-light.png'; Sha256 = '031B66E0B3AF94970579E1167A89AF61BE1BEA6E3F05A30773201429532A8734' }
+        @{ Path = 'docs\images\console-run-export-preparing-dark.png'; Sha256 = '9E93AB077ED930A6C53B5B9497480C0078E559BA3F43F62445F8F6FDB1DD555F' }
+        @{ Path = 'docs\images\console-run-export-preparing-light.png'; Sha256 = '3500DFC83D361AB65096DE0271905CD266095312B75DF30380C9C93FA8F1D4F2' }
+        @{ Path = 'docs\images\console-run-export-resumed-dark.png'; Sha256 = 'CBB963334E323E786CFAFFC775ECC927FA22FE9D72C13C8C3BA616563F23981E' }
+        @{ Path = 'docs\images\console-run-export-resumed-light.png'; Sha256 = '2D80795DE0B4CA6D76CD875B2065216ACF2000D4EDCCCA13DAEE0EDB7532A037' }
+        @{ Path = 'docs\images\console-run-import-dark.png'; Sha256 = '370EDB49FE1A4D5423B331FC4FAC0EFB7751DF8AB0A0092E00CA38D29B26E5E4' }
+        @{ Path = 'docs\images\console-run-import-decision-dark.png'; Sha256 = '796722070E45C1CC30DFA42E86AD284B01E374266801F097A2FF400EB49B4E53' }
+        @{ Path = 'docs\images\console-run-import-decision-light.png'; Sha256 = 'E178FAC0F76EFADD79AFEB30D93431AF81D5159F9888DFA811DCAB8CD7E55EA0' }
+        @{ Path = 'docs\images\console-run-import-light.png'; Sha256 = '2E8A69C9A4CFEDB5F27371E7B5490B5FDDC4F6C85F3F60F01CE2A231B0C8E1E7' }
+        @{ Path = 'docs\images\console-run-import-sleep-dark.png'; Sha256 = 'A424B630197AC1685821B1AB41F2DD2B594F105B1E2085BFEBAFFBE242FA0914' }
+        @{ Path = 'docs\images\console-run-import-sleep-light.png'; Sha256 = 'BC00BFA2155BE13269216254592A0DD18A8546A9C19E5B51271DD8B21CAC27C6' }
+        @{ Path = 'docs\images\console-run-import-stopped-dark.png'; Sha256 = '951E63DE3BA8F520B56BC4D52B2942FD9D25AD2B4C2DD7E487E40B18984A75B3' }
+        @{ Path = 'docs\images\console-run-import-stopped-light.png'; Sha256 = 'EAEDDAB787E82F655B6E7ACE6D2DA69C40F54276D7BE5F75BEFDF06E5456D1DC' }
+        @{ Path = 'docs\images\console-run-repair-dark.png'; Sha256 = '33249059CC31B5FF64787359DD33A3DAE49B1F87EB56335FFB8440B112E44562' }
+        @{ Path = 'docs\images\console-run-repair-light.png'; Sha256 = '467A5D0E45407119B58545D4482E60DBE2C2DF97FBC5FD68AA400F2D1F70D128' }
+        @{ Path = 'docs\images\console-setup-application-dark.png'; Sha256 = '0A13D862C767C1D57E4189EAD4684CA8DFBAB9F4C9E7F0D31CC2D168CCA3BB2D' }
+        @{ Path = 'docs\images\console-setup-application-light.png'; Sha256 = '85979AEBEE204431D2E4EF7782C05A900F254BA05EFB1DF08741D7DF7292322A' }
+        @{ Path = 'docs\images\console-setup-dark.png'; Sha256 = '83045196FB1F8F24EF98BBD55022ACB1E394EE80516768430EFF05C5708A6AB3' }
+        @{ Path = 'docs\images\console-setup-expert-dark.png'; Sha256 = 'E95983353359F3BB4478B73190F5E95DF99597A0831D1CEBE267CB1AE299F59E' }
+        @{ Path = 'docs\images\console-setup-expert-light.png'; Sha256 = '0747E71A20F5F38EA133EC0EC9FB0C5B570DCE00E0DD198030B5779A6069F128' }
+        @{ Path = 'docs\images\console-setup-light.png'; Sha256 = '19152D1B1819ED47CBDCF69580460DC1FB099BE2CE427F6B86C01C954B536D9C' }
+        @{ Path = 'docs\images\console-signin-code-dark.png'; Sha256 = '8204719BA6DECBF320F2E6E489F6BE995F1ADE61BF46CC2FCD7236C2917EFA6B' }
+        @{ Path = 'docs\images\console-signin-code-light.png'; Sha256 = '8265517036F82D21106F9B3A1A4FFD0673B32DC9B3108D970B532963A2F3EC5A' }
+        @{ Path = 'docs\images\console-signin-dark.png'; Sha256 = 'AECB5293C56085B6974175CA9BE79B0DF7817EE0716A91DDC9CAAD96967D2ECB' }
+        @{ Path = 'docs\images\console-signin-light.png'; Sha256 = '891CDB0398E290077044CB3390B66D6FF7A85DEEF88F4E3B9B6EED6FE7938CB0' }
+        @{ Path = 'docs\images\console-task-application-dark.png'; Sha256 = '8984773A29D060D513ACA73774CE047F5311CB3688ECAD687759D8D59ACA06A8' }
+        @{ Path = 'docs\images\console-task-application-light.png'; Sha256 = '1889DAEF9B386F48221CA402C539CA028C2CDD73008105E30CF1406B8B9114EE' }
+        @{ Path = 'docs\images\console-task-dark.png'; Sha256 = 'C3F121FF75E8E3E54D64CBA6B089041931728B8C21CB5CC365BAD433F3795AD6' }
+        @{ Path = 'docs\images\console-task-light.png'; Sha256 = 'C748D8A21334210C68CF4A74B785E688AF2F3832621F4E1754FB19AA39AB5BA8' }
+        @{ Path = 'docs\images\console-to-pst-dark.png'; Sha256 = 'A8FDFF4DA397E93571C4758E782D39D0928C5728FF552AD59D98CF611D86E3F5' }
+        @{ Path = 'docs\images\console-to-pst-light.png'; Sha256 = '065C22B721F39FC1EDAC52B24A8477D3F3F75E2D427446CFBBDD853F02B49294' }
+        @{ Path = 'docs\images\console-verify-copy-both-dark.png'; Sha256 = '4B7721FBD52FE3448214A47A238D1C67525C614C2AC7114A852AAF1B36E15FD3' }
+        @{ Path = 'docs\images\console-verify-copy-both-light.png'; Sha256 = '2139C9785208E1E327625E90CCF418C327C6620350F6812C00FF10BEBCFBDFD0' }
+        @{ Path = 'docs\images\console-verify-copy-dark.png'; Sha256 = '1143A740BB4A0169DA3DB25DAF99FD4DB4375679E8E420D667E2406A6834D94C' }
+        @{ Path = 'docs\images\console-verify-copy-light.png'; Sha256 = '5E2D30E90090E3D3688856C79BFBADC3816D904ECDAA8B64DB47B75D9A18067D' }
+        @{ Path = 'docs\images\console-verify-copy-ticked-dark.png'; Sha256 = '50258A30FE0696CBE06525B2802E31FA6966EDC370578D3CB383745C9C37E56C' }
+        @{ Path = 'docs\images\console-verify-copy-ticked-light.png'; Sha256 = '3D9055DF2448CC7B66F048579D5CC623506CBAF432E38EA878A0175DDC5923A0' }
+        @{ Path = 'docs\images\console-verify-export-checking-dark.png'; Sha256 = '5C2EC096B9AA2F80B754A26A19ACB115569F4535BFB5312836512C90446D4843' }
+        @{ Path = 'docs\images\console-verify-export-checking-light.png'; Sha256 = '49D5BE984B3707F2DF1B6EFF2CC635E7CE9218A27A296344F3B912BCFA4D8689' }
+        @{ Path = 'docs\images\console-verify-export-dark.png'; Sha256 = '16496D1953A60AFE6A0F2975A032AAEDA3338352FC27383A16963296659E4827' }
+        @{ Path = 'docs\images\console-verify-export-everything-dark.png'; Sha256 = '213072BD7F78E0DF4C2A8AD1E793F1DADE2A15FEA6F45BCAE9CFE2569848717D' }
+        @{ Path = 'docs\images\console-verify-export-everything-light.png'; Sha256 = '10ED18C175AF3303403754C35EF7E5757DDCA4CD523FCA8C9CB4593F3F9C8E1E' }
+        @{ Path = 'docs\images\console-verify-export-exchange-server-dark.png'; Sha256 = '78DF869C66FED7AA8CF3F02E877BDD097CD7FA08E77008FAEC8C552F08607485' }
+        @{ Path = 'docs\images\console-verify-export-exchange-server-light.png'; Sha256 = 'B7FB5D30F95CFC9C15DDADB2D3B7655B474148E8F5736D102593D6BBEDE388FF' }
+        @{ Path = 'docs\images\console-verify-export-light.png'; Sha256 = 'B2E74C93E861F213B870138CF8376E67A0C147800F69FD1E11DC7D0A9B02DE50' }
+        @{ Path = 'docs\images\console-verify-export-period-dark.png'; Sha256 = '7176F37D92D8A58258981511CD3D3CB687F1E5F3158D8E0E04FF28CEF00BA441' }
+        @{ Path = 'docs\images\console-verify-export-period-light.png'; Sha256 = 'F53BD3C675BE93A2E6DC852594C62ABC2B88E179FD76FF4223B7EE7929A92688' }
+        @{ Path = 'docs\images\console-verify-import-dark.png'; Sha256 = '7F19396C804D4982D1E0B180DE94C676D3C4BAB8387DACD9FD396D4CD8B20794' }
+        @{ Path = 'docs\images\console-verify-import-light.png'; Sha256 = '7D30ACFBB4B1C41B864BE0EE02944449D1BCF4768E4EB3983338EE768710EA7B' }
+        @{ Path = 'docs\images\console-verify-import-ticked-dark.png'; Sha256 = '2F9159C627C9CB124DC2AA8C17695F16E39B65BA39E1736355779B7574521176' }
+        @{ Path = 'docs\images\console-verify-import-ticked-light.png'; Sha256 = '449102F82DFC18C389D7C7D46A18AFB1BA352E39939C0ABB4626538373EAF577' }
+        @{ Path = 'docs\images\console-verify-repair-dark.png'; Sha256 = '1D00BDD8C619C9A359F2FB42346B97454712F9F7FA80589148F569C0211054D3' }
+        @{ Path = 'docs\images\console-verify-repair-light.png'; Sha256 = 'EBC3648186A9EEE8FD464A4F6F6C4BC9E1D5A8D4AF35CCD8E32ACE0DD4728E51' }
         @{ Path = 'docs\images\guide-aux-archive-dark.png'; Sha256 = '5AE553415978D99E1E8374625F5D8EFEEC0891268DBB4512EFDBC59C0513D470' }
         @{ Path = 'docs\images\guide-aux-archive-light.png'; Sha256 = '7A2D8DE97FB16002A8EC3E948605CE98473DF03C5D405F0EBEDD8119A11DDF11' }
         @{ Path = 'docs\images\guide-continue-dark.png'; Sha256 = '18173F255C58735C662E98F4ED3C2CDDFB019C3A6A59DCEDE9844F2DFD276373' }
@@ -151,8 +159,8 @@
         @{ Path = 'docs\images\guide-repair-levels-light.png'; Sha256 = '267D826AB3DB76A2BBD529FF336733A4E598EAC32174DD081BEE2718B4F3465F' }
         @{ Path = 'docs\images\guide-uncertain-dark.png'; Sha256 = '4337378956DFBED60F3B45E73D1C36EE2F448B8729147BBB9C720C019F34C51F' }
         @{ Path = 'docs\images\guide-uncertain-light.png'; Sha256 = '8863CCCE9E3DBD55200A720A23C41E46A228E93880B640CBE1D1D67CAA487B88' }
-        @{ Path = 'docs\images\readme-banner-dark.svg'; Sha256 = 'D18D756895474665FAD9FE56913608F16116707DC733B825C39CB4AF77B634D9' }
-        @{ Path = 'docs\images\readme-banner-light.svg'; Sha256 = 'CA84441BCC43BA6DE1504B3DF8244063E1FCBFAD36D2EDDF6A65E2FE4FE62CA0' }
+        @{ Path = 'docs\images\readme-banner-dark.svg'; Sha256 = '6BE12FD8D1CA1B749482E88526560C0AAE7A1F687A47FFDF918961640092809C' }
+        @{ Path = 'docs\images\readme-banner-light.svg'; Sha256 = '21E09345EFB68A7A68901676EC47B2CE3A599C8E379B40D3D994243C1C030F36' }
         @{ Path = 'docs\images\readme-formats-dark.png'; Sha256 = 'B6089C9D1E22F2139BBA38D0D5F3F36CE1CBD300BFD12CF2B5083BA7D1064140' }
         @{ Path = 'docs\images\readme-formats-light.png'; Sha256 = '9CD21236DB6710C35B8DB475440A45F08C343342590256F37B7163771E6CBDA3' }
         @{ Path = 'docs\images\readme-path-dark.png'; Sha256 = '96AD3229DCD05F94783F109A92AB5A26C5E12C6EF3918D92CAC44A761E57DAD6' }
@@ -169,14 +177,14 @@
         @{ Path = 'docs\images\readme-tasks-light.png'; Sha256 = 'D01D8F124811B6DB8922083B40FB07F20AC3115B76B8508065D01552AB26DB47' }
         @{ Path = 'docs\images\readme-why-dark.png'; Sha256 = '8B4018F9F359691FF8861A63D4BE452ECE5C1479211265307D3C1DBF5ABFB1EE' }
         @{ Path = 'docs\images\readme-why-light.png'; Sha256 = '7560EE2E7D8C1A1291841CB62A841B9D689FD70A93C8D4EDEC176EF8E962F022' }
-        @{ Path = 'docs\MailboxTransfer-Events.md'; Sha256 = '4E23EAB7B86B18FDA3CEB23AA8FB781F2AD9FD95B89DC9FDDE884C86C441F4BD' }
-        @{ Path = 'docs\MailboxTransfer-Guide.html'; Sha256 = '8F88F28F63AAA9D36B30507124EE6708E767703AACD663025231651F35C59860' }
-        @{ Path = 'docs\MailboxTransfer-Guide.md'; Sha256 = '28C79A4B1DB75C38F3652D384BEA91785877E5E503CD3727F876094F77E3342B' }
-        @{ Path = 'docs\MailboxTransfer-Setup.html'; Sha256 = '1A75A612B00D3BD2934471FDB90DDE957EC483A49BB4607BD01502194B10868E' }
-        @{ Path = 'docs\MailboxTransfer-Setup.md'; Sha256 = '81B727AA248F97CC98C3126732BE01741751F8D74C42C86DCADCEB4284F8EA5E' }
-        @{ Path = 'docs\MailboxTransfer-UserGuide.html'; Sha256 = 'FBCE169827EAE76E996C2FC1146FDA438E9B579C999CE8DCCDF7BB043A32F49D' }
-        @{ Path = 'docs\MailboxTransfer-UserGuide.md'; Sha256 = '4453572F874CC913BBD7D3F19E4E43199484C6FC83086B096F5AAC2D086D72EA' }
-        @{ Path = 'Invoke-MailboxTransfer.ps1'; Sha256 = 'B405C6296F76430B345DC79AC18D0DDD63C04F21819FD59BC3E7A4DB1054748D' }
+        @{ Path = 'docs\MailboxTransfer-Events.md'; Sha256 = 'D338C3A233DA4AD1B3AD2BB64841690BC8B383B9048B4094CC6DF91F5A1AFA60' }
+        @{ Path = 'docs\MailboxTransfer-Guide.html'; Sha256 = 'E73C5256962C7A40CAB7468C46A167629D8A9576677118CE6AC3C3A45F777E3B' }
+        @{ Path = 'docs\MailboxTransfer-Guide.md'; Sha256 = 'CC17C22F281539729311C5824CE5F6E7CE5FB0F50B7384FFCE5E8DED691B0081' }
+        @{ Path = 'docs\MailboxTransfer-Setup.html'; Sha256 = '09F2B8531F286A830C5E6D98132EC1BCEFC69273F6EF6A93E1FD25A3527C8974' }
+        @{ Path = 'docs\MailboxTransfer-Setup.md'; Sha256 = '5FA0D873E20A998BE25A7267AD1B81883C25A0B9E742D2B70B9EA840EC6FEE95' }
+        @{ Path = 'docs\MailboxTransfer-UserGuide.html'; Sha256 = '8E97ED62504D72B2E965BBE1138FA22B8EC0003E03521700F24C129C2F2723EE' }
+        @{ Path = 'docs\MailboxTransfer-UserGuide.md'; Sha256 = 'B257BEB91D5F3456172B0819621FFFA45DA47B00B4D73893585BAB10905A4C3C' }
+        @{ Path = 'Invoke-MailboxTransfer.ps1'; Sha256 = 'E3E340CC727CB984D10A8DF180E734A694872B012EACA8764A6166D3D6CAF3DD' }
         @{ Path = 'lib\sqlite\Microsoft.Data.Sqlite.dll'; Sha256 = '18088975944EBF82225E4584991736BE68C2B941EC19A748D7DD65DF89872A3B' }
         @{ Path = 'lib\sqlite\runtimes\win-arm64\e_sqlite3.dll'; Sha256 = '18D9D96C426B9C4A02636FE3B60798BA8CBED8E39E907AA63EEC3D55BE311907' }
         @{ Path = 'lib\sqlite\runtimes\win-x64\e_sqlite3.dll'; Sha256 = '5B003F2BDA18EDBF84CEC3C0A8DEB2A1B3B7BD1A045937C77F6E698C8B705BB4' }
@@ -184,43 +192,43 @@
         @{ Path = 'lib\sqlite\SQLitePCLRaw.core.dll'; Sha256 = 'B72C9DFE1479A568D6B84E249EAF949E76C757888F8056FB6DDB9C0480E0DD25' }
         @{ Path = 'lib\sqlite\SQLitePCLRaw.provider.e_sqlite3.dll'; Sha256 = '1D4CB69B3AAF6A9CF40DFE179CC16DD678F12BC024B212D4297654E0A29E220D' }
         @{ Path = 'LICENSE'; Sha256 = '58454E0F809A2CCB776B41855D27BA7581AE1AC1289F499341205FF4B829C3F6' }
-        @{ Path = 'MailboxTransfer.psd1'; Sha256 = '760785ACB1577027EF58703D47643F4B9ACE1F5EECF38E5C1C6FDA5C563C346D' }
-        @{ Path = 'MailboxTransfer.psm1'; Sha256 = 'EF3F484F372A5189325A775990223A26D7EA4B2B5031E9D94FC29C10D81BA2F1' }
-        @{ Path = 'module\MailboxTransfer.Batch.ps1'; Sha256 = 'AD99286723D5843A13469EC60716044756CAB76B8621FD6BAE9154074CD5C8C1' }
-        @{ Path = 'module\MailboxTransfer.Eml.ps1'; Sha256 = 'D682DFB0334BE4715717A887078E1E3D13BDD26616861A6A47212E4FA9A3E4FC' }
-        @{ Path = 'module\MailboxTransfer.Events.ps1'; Sha256 = '4444F37C0ED32AECC7983A8F7B58A07DD5C5EA4361F694E4B827E12851C855F9' }
+        @{ Path = 'MailboxTransfer.psd1'; Sha256 = 'EA467592380BDE876803F9DB765AD0DC89356DDEF6F6BB5C91D25AA667E09FB2' }
+        @{ Path = 'MailboxTransfer.psm1'; Sha256 = '0041D3BAAB7B4EC3C76F90F49C5D6B371A95C1762FBF891D3B8449C71BA40150' }
+        @{ Path = 'module\MailboxTransfer.Batch.ps1'; Sha256 = '7C79853CE2E1C5E154B8B4F872E4B9C20FAB98D9B6A2EA66B6E367EED8A4217B' }
+        @{ Path = 'module\MailboxTransfer.Eml.ps1'; Sha256 = '3BD08F2D00CF41892B8F85ACB76383291E2DFF81517A100E00502B4B18F6ECCE' }
+        @{ Path = 'module\MailboxTransfer.Events.ps1'; Sha256 = 'FE2C33077AF5A36BE2C31091DD05C503E2EFCA1DA15C5F73ED8D12A2EBFCC406' }
         @{ Path = 'module\MailboxTransfer.Gui.Browse.ps1'; Sha256 = '3B64439592DC94E15A0BF1169D02A0C220C845B4150A674F7B60980611952AE7' }
         @{ Path = 'module\MailboxTransfer.Gui.Browse.xaml'; Sha256 = '0A2DCFD0E981E6DE2D02B3309D2A2FFC9CA48A20F57C714AA989C39C3B52D9F1' }
-        @{ Path = 'module\MailboxTransfer.Gui.Core.ps1'; Sha256 = '4A782905DB0D59AD3F27890C45B6D82CAE16763B59D5383C359C0A8AC9B426B0' }
+        @{ Path = 'module\MailboxTransfer.Gui.Core.ps1'; Sha256 = '0518EEC6FCAC2A6F6F5F4C3ED236D24A50AF0EE4C5A77D77B6E7E0703C1FC3ED' }
         @{ Path = 'module\MailboxTransfer.Gui.DemoJob.ps1'; Sha256 = '56D7DDF768C9A62938D3ACACBBCBFB122B956EE1EE782B1A9DE9773BDD6D5917' }
-        @{ Path = 'module\MailboxTransfer.Gui.Engine.ps1'; Sha256 = '1FE35B8C7CA5BF9FDCD7398D8702CEF1BD16BD819508AC96A4D86777DF0822EF' }
-        @{ Path = 'module\MailboxTransfer.Gui.Fake.ps1'; Sha256 = 'A68CD6C591843D6E9917CDD9E3BD9EC691A652EF4AC50122894167EA0D2964E3' }
-        @{ Path = 'module\MailboxTransfer.Gui.Jobs.ps1'; Sha256 = 'A96E9C64F3537FA1D8548C902876EDF031972AAB58C2DC7745821F7420452C9E' }
-        @{ Path = 'module\MailboxTransfer.Gui.Pages.Export.ps1'; Sha256 = '35D27CD8FF562DAC4976D07D09FC6A9475E98CA3EE9D15034E17F1CF8F35B4D6' }
-        @{ Path = 'module\MailboxTransfer.Gui.Pages.ps1'; Sha256 = '57FDDC15A5B149143A774C30A2D7FC3D2655640F532F582100DEA3A2212C5EED' }
-        @{ Path = 'module\MailboxTransfer.Gui.Pages.Run.ps1'; Sha256 = 'BE88350E8032EB92E18B8117799EE614004BFFCAFD38471CE10FA40585A2858B' }
-        @{ Path = 'module\MailboxTransfer.Gui.Pages.Source.ps1'; Sha256 = 'D6C4608CEDFE71CC94D8E9698543D1A74D320BF9832F0D15EAB23CDCA194D103' }
+        @{ Path = 'module\MailboxTransfer.Gui.Engine.ps1'; Sha256 = '0897C7E6D3C48814B6CFD9B1F246F60946835590D2431C3CDC79D24E3FBFE93F' }
+        @{ Path = 'module\MailboxTransfer.Gui.Fake.ps1'; Sha256 = '09B4468FDF0110B20D66D28240F556C375AA34E8808D3C46E4A7D68E92A4C2DA' }
+        @{ Path = 'module\MailboxTransfer.Gui.Jobs.ps1'; Sha256 = 'D14F9F6967D7AADC290439F2B382585FEF81FC7D54B41E439876E07CE27173BF' }
+        @{ Path = 'module\MailboxTransfer.Gui.Pages.Export.ps1'; Sha256 = '5B37B7DE3C5E100AC38B3E46090015256A0944B6928EC94DA0BD51DBA2BDEA96' }
+        @{ Path = 'module\MailboxTransfer.Gui.Pages.ps1'; Sha256 = 'E762B2D1A82411168DE219B0020FFD5BD854B41551D5BB3756DD606B93E516C5' }
+        @{ Path = 'module\MailboxTransfer.Gui.Pages.Run.ps1'; Sha256 = 'BF1BDAF3FB5CC93616C4ECB4E6DC9C3524F2C7933AFD2CD96DC281E6B33A1570' }
+        @{ Path = 'module\MailboxTransfer.Gui.Pages.Source.ps1'; Sha256 = 'B54DAA8E1FACD17A189FBF8052CE5DCB6880184C5E941989CEE598CCFE9C5B59' }
         @{ Path = 'module\MailboxTransfer.Gui.Run.ps1'; Sha256 = 'FF33312DADC6222CDFE6D3A489345D10F7963A067154F34B0F1B142920158849' }
-        @{ Path = 'module\MailboxTransfer.Gui.Scenarios.ps1'; Sha256 = '6B602DB3FF0DE6A098A44A7E120876A30CA72B2B3319F0CD4AB0D8DDF5D77471' }
-        @{ Path = 'module\MailboxTransfer.Gui.State.ps1'; Sha256 = '3894554BA4E8BE1AF806746820BDA5A69606136C03D0B584B2AFCBCB5362F5A8' }
-        @{ Path = 'module\MailboxTransfer.Gui.xaml'; Sha256 = '40176321DC4167C01406A969EAFFF0E9DCC8C15CCDA874EC7581F7D88BF550B7' }
-        @{ Path = 'module\MailboxTransfer.JobFolders.ps1'; Sha256 = '9D7EFB64A73438E0D9B8929A8F32EEC895789D0E3D1EF3B50E97F5AD7894D6C2' }
+        @{ Path = 'module\MailboxTransfer.Gui.Scenarios.ps1'; Sha256 = 'BD0CB49BC940C86F17C6808E08EAF318C84F71344CACC5FC3D08411E9170B3EF' }
+        @{ Path = 'module\MailboxTransfer.Gui.State.ps1'; Sha256 = '686CC71DCE012F23731F67B8367E03820AF923579AC76E5D7820D682631897F1' }
+        @{ Path = 'module\MailboxTransfer.Gui.xaml'; Sha256 = 'B0EACFEFCBA47F2900885CDB1FD3FD738302A768AAE206A76664733AD68CA023' }
+        @{ Path = 'module\MailboxTransfer.JobFolders.ps1'; Sha256 = '1FFE9BBFECEB3EF839A84916E31A1AF49DE868CCBB24D83453E640DC98BF4A48' }
         @{ Path = 'module\MailboxTransfer.Overview.ps1'; Sha256 = '657781CD0D2E3D851A97359E5B3C1B17C6E8616806A1A18E628F2D9A8E26E09E' }
         @{ Path = 'module\MailboxTransfer.Report.ps1'; Sha256 = '33F1695A22B1F3E1923695AA1E18E3B0092C1AB44D93F647730B055DDB3952A6' }
-        @{ Path = 'product.json'; Sha256 = 'D65E1D9362E66FF1A92D2430B9A1697C3DF81A2CBB3A04E5FD8ADE3866B15D80' }
-        @{ Path = 'README.md'; Sha256 = '195D4CE74987C15A2553D211FFE9CBD07C7A53CC0BFBB8B2F786C30076A3B8D6' }
+        @{ Path = 'product.json'; Sha256 = '3E6F81B699820B0A142AE0890DCA9C1F18C77816609F118C15BA2D6703B87235' }
+        @{ Path = 'README.md'; Sha256 = '26624BF4B9024DB03487AB1877DA5B0E64DD2A407CD1235EBF2C2C6075AA783B' }
         @{ Path = 'SECURITY.md'; Sha256 = '7347A3F784AFA259EF610C2DD00305F9A68684DDE1A753B215D33DBE22716BBD' }
         @{ Path = 'setup\New-MbtAppRegistration.ps1'; Sha256 = '97E69BA2C92D07FF2D6E2BFCE06F1688C994E78CBD439AC5A2D540B5021B677A' }
         @{ Path = 'src\Engine.Auth.cs'; Sha256 = 'B26CAE7A7E367C01131D3AFE0DDB97C35523AF45A6B5578FFD777EE8C07458D1' }
-        @{ Path = 'src\Engine.Browse.cs'; Sha256 = '44C5C8AFC80284341FD3E72C618A07E8E3EABE3A019DB90CDCA44447BCBC5EC6' }
-        @{ Path = 'src\Engine.Eml.cs'; Sha256 = '50E58C4FBFD146C912E49CE86FBA209E3770790461222D24A3F573A02856FD53' }
+        @{ Path = 'src\Engine.Browse.cs'; Sha256 = '6FA81C60E25A60199091F7A83A02ACE12CFE64A5872303B79285F8CC6EE69B10' }
+        @{ Path = 'src\Engine.Eml.cs'; Sha256 = 'AEB5FF6476A875ED9819F599F6E3791A949ACF609F1ECD1FFA7FFADBFB973D77' }
         @{ Path = 'src\Engine.EmlHtml.cs'; Sha256 = 'A8043CEBCF600CCB459FEB21CD802A8D4710928FCA4F6AEF052E7022FF7472A3' }
         @{ Path = 'src\Engine.EmlImport.cs'; Sha256 = '109A0736C6CE7D24ECF8B129A991820FF2065C552583C6AC2F6CFEE300FCE5A9' }
         @{ Path = 'src\Engine.EmlMapi.cs'; Sha256 = 'DAE42E3C8B1807D134F94D100A0B18778DF1896D6BB74462568E2D2852C51210' }
         @{ Path = 'src\Engine.EmlRtf.cs'; Sha256 = '9EEE61F6D18B2B984633469D695023C41AD03D0C6061498F3D41433E2A6E7E0F' }
         @{ Path = 'src\Engine.Events.cs'; Sha256 = '661F3A42E89870776A925F317B2231BEB9A7BFDC478D8C7077B9DB5B313CF82A' }
-        @{ Path = 'src\Engine.Ews.cs'; Sha256 = '5E6FA6E47DB4711E32644D5A29434BD772600DF930CA3DC3F7DA154DFF96D7EE' }
-        @{ Path = 'src\Engine.Export.cs'; Sha256 = '1A1036BF6541B4188066A4D5121E3711F89E7A61B2DAE9D22481B98124D23336' }
+        @{ Path = 'src\Engine.Ews.cs'; Sha256 = '72F2960B4EF22D9F35652B02DA5136DCE51092EBD9CEAFC1E1A946531C4B2B5F' }
+        @{ Path = 'src\Engine.Export.cs'; Sha256 = '11FAA167F779011C0EB4B3EA0D77C3C3222D510A95E4C9882A3978D16E940EE9' }
         @{ Path = 'src\Engine.FastTransfer.cs'; Sha256 = 'D22BF629C15FE32FC2DA4DE991F5ACC4D71B01AB5DAE88B7505299A2F90FBF45' }
         @{ Path = 'src\Engine.FolderFilter.cs'; Sha256 = '00B7092EF3CBE6F6FF9EAC33E7B05D585556C94EEB02E4B311F11A6FFF11799A' }
         @{ Path = 'src\Engine.FxDiff.cs'; Sha256 = 'A065C9C967691D8843538747A8859BCC25326261CB30D3A2831326187618C58C' }
@@ -230,7 +238,7 @@
         @{ Path = 'src\Engine.Graph.cs'; Sha256 = '45AFDF64EDA84C7C6479C92C1780B212BE38781B33D40DB18B9D40C9183C6EC7' }
         @{ Path = 'src\Engine.Import.cs'; Sha256 = '6CFD9747D769ADB591236E7186B1E1E75B9B611C2232ED20413449CDA666F9BE' }
         @{ Path = 'src\Engine.JsonStream.cs'; Sha256 = 'EA4B35CB367EF311934110C7CBCC5EA3A8284819DDD08DBBD9832B84451B7865' }
-        @{ Path = 'src\Engine.Mailbox.cs'; Sha256 = '4D108F3C0C735A5A2533948D3AE1C1C78735F429BA28D89647D1F852A65C8FD1' }
+        @{ Path = 'src\Engine.Mailbox.cs'; Sha256 = '5E624512C880058729CC3F6A528989C831765F3C7B78CDB484121EF8C3D3FBF0' }
         @{ Path = 'src\Engine.Message.cs'; Sha256 = 'CD586B7B7B53F7F834608781928C678851985C5F5FC5B2E851D8D8365A14E9C5' }
         @{ Path = 'src\Engine.Mime.cs'; Sha256 = '7187F1D106F674E24595048D5D30349383DE887372F918CE4EBD085B8E2EC139' }
         @{ Path = 'src\Engine.PstChecker.cs'; Sha256 = '023E830A212EBD0970FB60A83369C5C231B840FCF21609A53DCD2168D32AFC29' }
@@ -252,9 +260,9 @@
         @{ Path = 'src\Engine.Store.cs'; Sha256 = '1BF375D5B8F86035D5C9B2A3D266673CE98855B0070E616F08C4C07870E58405' }
         @{ Path = 'src\Engine.Transfer.cs'; Sha256 = '143B2EE0CF56368A0CDFFA9AC01A040652CC0A7FCB6995664AB6B99345B5AEF3' }
         @{ Path = 'src\Gui.ViewModels.cs'; Sha256 = '3A567AE6923CDE36075EA172FA4748AD953F3B398B0818EEDFDFEE6C60E93861' }
-        @{ Path = 'src\Test-PackageIntegrity.ps1'; Sha256 = '114B375291383A6A738A4C9B5DE8A1B810BF3FD605CF937FD90B9F7AE4E4D04E' }
+        @{ Path = 'src\Test-PackageIntegrity.ps1'; Sha256 = '1A51489EF9D6F355E30D7B770369431FC68EA1FE42F48E693C3DC8A9FA8D20A5' }
         @{ Path = 'Start-MailboxTransferConsole.cmd'; Sha256 = 'A28D46A5ED91A6B43C893BC614F238678F120529A0BEC36814CFC4577E5410CB' }
-        @{ Path = 'Start-MailboxTransferConsole.ps1'; Sha256 = 'A148617D0F25AD105CD1B9CD53C96835E575FBB52E04F8C2BD9B35046A47ABAF' }
+        @{ Path = 'Start-MailboxTransferConsole.ps1'; Sha256 = 'E61270FD639807AAAF6CA6FF133AE2956DA1F63FB1FB460AFFABBEAB2943CD8C' }
         @{ Path = 'templates\Overview.template.html'; Sha256 = 'BB3ED4BF2B63D2C7C65E2439C2C513774E07031CCE41371056FB3AA04E1E2471' }
         @{ Path = 'templates\Report.template.html'; Sha256 = '020C3FCF1144AEC5EE8B7D6F559F1C5C44356FD5389F85478AEE7656542BAA5A' }
         @{ Path = 'THIRD-PARTY-NOTICES.md'; Sha256 = 'AC33F0C55D3848E6B47778BBEA77C76A0FB8F09D6056B7BB4BAF1AEE620BC2A8' }
@@ -264,8 +272,8 @@
 # SIG # Begin signature block
 # MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCB4WxiD847J0ctQ
-# LHUvxx5rhHKlgcY8y5n7TwOjTDoXQaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCaR562XInXhT0J
+# 9lzt/hjDgZd0virXAha22IB7DEeLPqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -342,23 +350,23 @@
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCC8A4fb4szU
-# k/UNp4Jwy4eZrvYpVl7GyfmiqzkyIofJQDANBgkqhkiG9w0BAQEFAASCAgAXY6wv
-# uB2gAmiNYY1DxK+Qa0LjO0gRsLMWnLEewNExwovyNJkO2R6OuZbHD8smzg0isLR7
-# kAMFkF8eCbqVnYG8w8Yb8xbW0kH9O6GIs5uX3wC3+Qq7640QPe40OhuVzB2VnYqc
-# cnZBNfHkT1H+9ILoSVH2VBAnEwirq8ztXr5hiUtLtbC6CfkmOIXtM4n2AACJYcji
-# 0O6evUQ8u+V7RtwK3PZM7THt/Rt5zOoI5fTR4RpHgv+qFMqn0cL5mmyHCS8Ys2Nc
-# Lr7YBZHKFtsDbyzxQdf141TdZBvoq53m8QoWdwkHFO47vnERBPssJXd8wAnTUNTa
-# 0CSSeiB8b8xgVpBmbZ+3UKJi4WDdRvyDrOVz+QrF/xMZ4DVluaieKDyi+Uzh/G1N
-# 4nnRyy0tpzTOTw9uArLTf9GMxsCRyRF0Tk8YejElfrTFHV7CO6KSnkLtmA0pXYcl
-# CYhC92iNqk9GEO0+4GNUySqAgqEimjj9cFSLgtVd57+8ltlBpsP/Rtzpc42yLnuZ
-# eODpaEtjLtaTqi9CnooonA3QUR10T0t29sx/8q5TGDs5FCHNg93B8ofdoY/PrJAG
-# s3AIUttNPG0djxDf+XirAWgp7kOmhb6C1SQfk5i1dqChaK+kzOizREQrw05EdBQl
-# G2KArXL0Ly1br0h9W6VcD22un/tgq0mPblS/baGCFLwwghS4BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAY6oAPmKHI
+# YmREWuWnti/K7rfaKmU/OLsddEGAPVUHSTANBgkqhkiG9w0BAQEFAASCAgCFLW7b
+# /jsOTHZU3IL29CAdPkLHh5ohSVFOsDY1IRQqLElOuwCOAZlMN2VpF6T1oQbjgB6m
+# 85gQdJ9aftBYg1fbNawa8sBdRnqXk3jElRbu4bU6dtX3iP/tSXBRQ6Gtlp+HGjas
+# KJ34a33yvQvGkYs1quEOZ/yo4OLCmCH4nYbZPcvIqi2nIPhAJBEiFPF/Obr0Sohv
+# +EGGMiZ7jqV5oTXFu/Hu/VE8NM+6c2ET8dhUUXNoiY83347PPsYBaA6dh4k+ru24
+# dpGapW255LhK4dAfAlt/vxGfGGwPJR427NvuWF4/Dt4l0n7Y0AAuI7dFYEQaCYAV
+# er0BfYdBjTMHlwFkHtUmIJ21HiuU2tr5N7aLrmQcX/Z0yxgOW9dX7ChEIRqWY4UO
+# 7mde0YDFn+IcA0bneZ977MDubJOfoK7vmHvlEaavBHtUjELt4i8DWsnr3vQp+qxI
+# 5iKT+eq05a3MLuGKJKI8h8BEOrK4NxMk1kD7zM0Br3SS+ExPQoQTBSyAk1PHR/yo
+# sEP7O2krjpD6Z1tS0Sw+I77jBEHy5ttTIiUJI/jeAvZVt3pjjIlCtUwG0lwa0dTp
+# jijNJsVTmt3NHO5fdxwSBLzEUnMaSW9f/X4lNSLOIt7OxRkDLw3W4PZsg7BMAUbE
+# dolklfXWm7AteppLlTYkcJzxHo8UTMTRt08YoKGCFLwwghS4BgorBgEEAYI3AwMB
 # MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg8zrkuiBCnxD5cUTgVGCa1I9q09wewICOSpss0XUgoRQCCECp+TTIFRpY
-# GA8yMDI2MTIxMDIxMTIxOVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgk3ZKPpxKK+vGKiogKkXdlHhd/t8HtPW429E1lhOeOzgCCC6fD4usalr+
+# GA8yMDI2MTIxMTA3MjQzMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -457,13 +465,13 @@
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjEwMjExMjE5WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgdLP7OuysexK0vEgJ2ANW6jRUcBV1
-# v2za3uCJ2aGD5jkwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDMxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgwrasLvkTV4n78Wkc9OrswZqa+ta3
+# pGYKyZyICsJuYeIwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQDqy11SxNXa
-# foGu9k5A6EtDqvhdA9BMvjuJypRwj2r8LwIhAI9dukvlBxN+BAwitIGjmjt8vXfX
-# HfJyeXldDj5goyqa
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQDom91+F/iw
+# ZgIb2tfrVqZJNOIwirHRPZolG3I2xSCXPAIhAJiiF+NDsJZ/AiLX5WTBejtQTZte
+# YxQkqODwlPtbMBCB
 # SIG # End signature block
