@@ -43,8 +43,11 @@ param(
     [switch]$DevelopmentMode
 )
 
-if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
-    # WPF needs a single-threaded apartment: start again in one.
+# The functions of the console are found by its closures only from the global scope, which is the script scope when this script is the top level of a process (pwsh -File):
+# called with & from another script or from a prompt, it starts itself again that way.
+$script:ScopeProbe = 1
+if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA' -or $null -eq (Get-Variable -Name ScopeProbe -Scope Global -ErrorAction Ignore)) {
+    # WPF needs a single-threaded apartment, and the closures of the console need the global scope: start again in a process that has both.
     $arguments = @('-NoProfile', '-STA', '-File', $PSCommandPath)
     foreach ($k in $PSBoundParameters.Keys) {
         $v = $PSBoundParameters[$k]

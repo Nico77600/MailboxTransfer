@@ -39,6 +39,13 @@
 .PARAMETER SkipStop
     Does not run step 5.
 
+.PARAMETER CredentialFile
+    Used when the script starts itself again (see the notes): the credential, saved with Export-Clixml (protected for the current Windows user), which the script deletes. Do not give it.
+
+.NOTES
+    The functions of the console are found by its closures only when they are defined in the global scope, which is the case when the script is the top level of a process (pwsh -STA -File). Started in another way (called with & from
+    another script or from a prompt, or in a thread that is not single-threaded) the script starts itself again that way and returns the exit code of that process.
+
 .EXAMPLE
     pwsh -STA -File .\tools\Test-ConsoleExchangeServerLive.ps1 -Server mail.contoso.com -Mailbox alex@contoso.com -TargetMailbox alex.copy@contoso.com -Access Impersonation
 #>
@@ -51,7 +58,8 @@ param(
     [ValidateSet('Impersonation', 'FullAccess')][string]$Access = 'Impersonation',
     [string]$WorkFolder,
     [pscredential]$Credential,
-    [switch]$SkipStop
+    [switch]$SkipStop,
+    [string]$CredentialFile
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -69,7 +77,26 @@ if ($WhatIfPreference) {
     $planned | ForEach-Object { Write-Host "  - $_" }
     exit 0
 }
-if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'Run this script with pwsh -STA (the view models of the console are WPF types).' }
+$script:Probe = 1
+$topLevel = ($null -ne (Get-Variable -Name Probe -Scope Global -ErrorAction Ignore)) -and [Threading.Thread]::CurrentThread.GetApartmentState() -eq 'STA'
+if (-not $topLevel) {
+    $again = [Collections.Generic.List[string]]::new()
+    $again.AddRange([string[]]@('-NoProfile', '-STA', '-File', $PSCommandPath))
+    foreach ($key in $PSBoundParameters.Keys) {
+        $value = $PSBoundParameters[$key]
+        if ($key -in 'Credential', 'CredentialFile') { continue }
+        if ($value -is [switch]) { if ($value) { $again.Add("-$key") } } else { $again.Add("-$key"); $again.Add([string]$value) }
+    }
+    $saved = $null
+    try {
+        if ($Credential) { $saved = Join-Path ([IO.Path]::GetTempPath()) ('mbt-live-' + [guid]::NewGuid().ToString('N') + '.clixml'); $Credential | Export-Clixml -LiteralPath $saved; $again.Add('-CredentialFile'); $again.Add($saved) }
+        & (Get-Process -Id $PID).Path @again
+        $code = $LASTEXITCODE
+    }
+    finally { if ($saved) { Remove-Item -LiteralPath $saved -Force -ErrorAction SilentlyContinue } }
+    exit $code
+}
+if ($CredentialFile) { $Credential = Import-Clixml -LiteralPath $CredentialFile; Remove-Item -LiteralPath $CredentialFile -Force -ErrorAction SilentlyContinue }
 
 $package = Join-Path (Split-Path $PSScriptRoot -Parent) 'package'
 if (-not $WorkFolder) { $WorkFolder = Join-Path (Split-Path $PSScriptRoot -Parent) 'out\console-live-exchange' }
@@ -157,7 +184,7 @@ function Get-FolderCandidate {
             if ($kid.ChildrenNotRead -or $kid.Children.Count) { $queue.Enqueue($kid) }
         }
     }
-    return , $found.ToArray()
+    return $found.ToArray()
 }
 function Test-SecretInFiles {
     <# Does the password appear in a file below the folder? Returns the names of the files that hold it. #>

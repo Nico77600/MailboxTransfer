@@ -1245,3 +1245,16 @@ Describe 'The tick boxes while Everything is chosen' {
         $o.C.FolderTree.Tag | Should -BeNullOrEmpty; $o.C.PickAll.IsEnabled | Should -BeTrue
     }
 }
+
+Describe 'The console starts in a process where its closures find its functions' {
+    It 'a closure sees the functions of a script only when the script is the top level of its process: called with & the console starts itself again with -STA -File' {
+        $dir = Join-Path $TestDrive 'scope'; $null = New-Item -ItemType Directory -Path $dir
+        Set-Content -LiteralPath (Join-Path $dir 'inner.ps1') -Value 'function Foo { "found" }; $e = { Foo }.GetNewClosure(); try { & $e } catch { "lost" }'
+        Set-Content -LiteralPath (Join-Path $dir 'outer.ps1') -Value '& (Join-Path $PSScriptRoot "inner.ps1")'
+        $pwsh = (Get-Process -Id $PID).Path
+        (& $pwsh -NoProfile -File (Join-Path $dir 'inner.ps1')) | Should -Be 'found'
+        (& $pwsh -NoProfile -File (Join-Path $dir 'outer.ps1')) | Should -Be 'lost'
+        $text = Get-Content -LiteralPath (Join-Path $script:Package 'Start-MailboxTransferConsole.ps1') -Raw
+        $text | Should -Match '(?s)\$script:ScopeProbe = 1\s+if \(\[Threading\.Thread\]::CurrentThread\.GetApartmentState\(\) -ne ''STA'' -or \$null -eq \(Get-Variable -Name ScopeProbe -Scope Global.*?-STA.*?-File.*?\$PSCommandPath'
+    }
+}

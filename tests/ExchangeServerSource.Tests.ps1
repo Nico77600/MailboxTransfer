@@ -538,6 +538,39 @@ Describe 'The live check of the console against an Exchange Server (lab tool)' {
     }
 }
 
+Describe 'The live check of the console: how it is started' {
+    BeforeAll {
+        $script:Live = Join-Path $script:RepoRoot 'tools\Test-ConsoleExchangeServerLive.ps1'
+        $script:Refused = 'https://127.0.0.1:9/EWS/Exchange.asmx'
+        $script:RunLive = {
+            param([string]$Style, [string]$Name, [switch]$WithCredential)
+            $dir = Join-Path $script:Tmp "live-$Name"; $null = New-Item -ItemType Directory -Force -Path $dir
+            $extra = if ($WithCredential) { '-Credential ([pscredential]::new(''CONTOSO\svc-live'', (ConvertTo-SecureString ''not-a-real-password'' -AsPlainText -Force)))' } else { '' }
+            $call = "-Server '$($script:Refused)' -Mailbox alex@contoso.com -WorkFolder '$dir' $extra"
+            $pwsh = (Get-Process -Id $PID).Path
+            $env:MAILBOXTRANSFER_LOG_FOLDER = Join-Path $dir 'logs'
+            if ($Style -eq 'file') { $text = & $pwsh -NoProfile -STA -Command "& '$($script:Live)' $call" 2>&1 | Out-String }
+            elseif ($Style -eq 'mta') { $text = & $pwsh -NoProfile -MTA -Command "& '$($script:Live)' $call" 2>&1 | Out-String }
+            else { $text = & $pwsh -NoProfile -STA -File $script:Live -Server $script:Refused -Mailbox alex@contoso.com -WorkFolder $dir 2>&1 | Out-String }
+            [pscustomobject]@{ Text = $text; Exit = $LASTEXITCODE; Dir = $dir }
+        }
+    }
+    It 'started at the top level of a process, called with & from another script, or in a thread that is not single-threaded, it reaches the connection (here refused on the local computer) and never loses a function of the console' -ForEach @(@{ Style = 'top' }, @{ Style = 'file' }, @{ Style = 'mta' }) {
+        $r = & $script:RunLive $Style "style-$Style"
+        $r.Text | Should -Not -Match 'Start-MbtGuiWork|n.est pas reconnu|is not recognized'
+        $r.Text | Should -Match 'FAIL'
+        $r.Exit | Should -Be 1 -Because $r.Text
+        Test-Path -LiteralPath (Join-Path $r.Dir 'live-report.json') | Should -BeTrue
+    }
+    It 'a credential given to a script that starts itself again goes through a protected file that is deleted, and the password is never printed' {
+        $before = @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'mbt-live-*.clixml' -ErrorAction SilentlyContinue).Count
+        $r = & $script:RunLive 'file' 'credential' -WithCredential
+        $r.Text | Should -Not -Match 'Start-MbtGuiWork|not-a-real-password'
+        $r.Exit | Should -Be 1 -Because $r.Text
+        @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'mbt-live-*.clixml' -ErrorAction SilentlyContinue).Count | Should -Be $before
+    }
+}
+
 Describe 'Exchange Server source: the browse' {
     BeforeEach {
         $script:Svc = New-ExchangeService
