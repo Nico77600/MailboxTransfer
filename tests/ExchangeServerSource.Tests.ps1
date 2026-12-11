@@ -339,6 +339,11 @@ Describe 'Exchange Server source: the errors name the parameters of the source' 
         $failed | Should -BeLike '*may not impersonate alex@contoso.com*use -SourceAccess FullAccess with FullAccess on the mailbox*'
         $failed | Should -Not -BeLike '*-TargetAccess*'
     }
+    It 'the account is the Windows account running the tool, named with its local name, when no credential is given' {
+        $script:Svc.DenyImpersonation = $true
+        $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + (New-Paths 'deny3')); '' } catch { $_.Exception.Message }
+        $failed | Should -BeLike "*the Windows account running the tool ($([Environment]::UserDomainName)\$([Environment]::UserName)) may not impersonate alex@contoso.com*"
+    }
     It 'an account without FullAccess is told which right it needs' {
         $script:Svc.DenyFullAccess = $true
         $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; SourceAccess = 'FullAccess'; MailboxId = $script:Alex } + (New-Paths 'deny2')); '' } catch { $_.Exception.Message }
@@ -359,6 +364,51 @@ Describe 'Exchange Server source: the errors name the parameters of the source' 
     It 'an unknown mailbox is told to give the primary SMTP address' {
         $failed = try { Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = 'nobody@contoso.com' } + (New-Paths 'nobody')); '' } catch { $_.Exception.Message }
         $failed | Should -BeLike '*Exchange has no mailbox nobody@contoso.com*PrimarySmtpAddress*'
+    }
+}
+
+Describe 'The account named in the messages under runas /netonly' {
+    It 'a process started with runas /netonly is detected, and its messages do not name the local account as the one Exchange sees' {
+        if (-not $IsWindows) { Set-ItResult -Skipped -Because 'Windows only'; return }
+        $probe = Join-Path $script:Tmp 'netonly-probe.ps1'
+        $out = Join-Path $script:Tmp 'netonly-probe.txt'
+        Set-Content -LiteralPath $probe -Encoding UTF8 -Value @'
+param([string]$Repo, [string]$Out)
+. (Join-Path $Repo 'tests\support\Import-StoreEngine.ps1')
+Import-StoreEngine -PackageRoot (Join-Path $Repo 'package')
+Set-Content -LiteralPath $Out -Value ((@([MailboxTransfer.WindowsLogon]::IsNetworkOnly, [MailboxTransfer.WindowsLogon]::RunningAccount($true), [MailboxTransfer.WindowsLogon]::RunningAccount($false))) -join '|')
+'@
+        # CreateProcessWithLogonW with LOGON_NETCREDENTIALS_ONLY takes made-up credentials without checking them: nothing leaves the machine
+        Add-Type -Namespace MbtTest -Name NetOnly -MemberDefinition @'
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public struct StartupInfo { public int cb; public string r, d, t; public int x, y, xs, ys, xc, yc, fa, fl; public short sw, cb2; public System.IntPtr r2, i, o, e; }
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct ProcessInfo { public System.IntPtr hp, ht; public int pid, tid; }
+[System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+static extern bool CreateProcessWithLogonW(string user, string domain, string password, int logonFlags, string app, string cmd, int flags, System.IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint WaitForSingleObject(System.IntPtr h, uint ms);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(System.IntPtr h);
+public static int Run(string cmd)
+{
+    var si = new StartupInfo(); si.cb = System.Runtime.InteropServices.Marshal.SizeOf(si);
+    ProcessInfo pi;
+    if (!CreateProcessWithLogonW("svc-account", "CONTOSO", "not-a-password", 2, null, cmd, 0x08000000, System.IntPtr.Zero, null, ref si, out pi)) return System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+    WaitForSingleObject(pi.hp, 300000); CloseHandle(pi.hp); CloseHandle(pi.ht);
+    return 0;
+}
+'@
+        $pwsh = (Get-Process -Id $PID).Path
+        $code = [MbtTest.NetOnly]::Run('"' + $pwsh + '" -NoProfile -File "' + $probe + '" -Repo "' + $script:RepoRoot + '" -Out "' + $out + '"')
+        if ($code -ne 0) { Set-ItResult -Skipped -Because "this machine does not start a process with runas /netonly (error $code)"; return }
+        $parts = (Get-Content -LiteralPath $out -Raw).Trim() -split '\|'
+        $parts[0] | Should -Be 'True'
+        $parts[1] | Should -BeLike 'the network account of this process (runas /netonly; local session *\*)'
+        $parts[2] | Should -Be 'the network account of this process (runas /netonly)'
+        $parts[1] | Should -Not -BeLike '*Windows account running the tool*'
+    }
+    It 'an ordinary process is not taken for one' {
+        [MailboxTransfer.WindowsLogon]::IsNetworkOnly | Should -BeFalse
+        [MailboxTransfer.WindowsLogon]::RunningAccount($false) | Should -Be 'the account running the tool'
     }
 }
 

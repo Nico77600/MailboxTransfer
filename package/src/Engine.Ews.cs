@@ -23,6 +23,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -100,6 +101,65 @@ namespace MailboxTransfer
         public static string RecoverableRootName(string id) { return IsArchive(id) ? "archiverecoverableitemsroot" : "recoverableitemsroot"; }
     }
 
+    /// <summary>
+    /// The account a process without a credential signs in with. A process started by runas /netonly (a NewCredentials logon session) keeps the local identity of its
+    /// starter and reaches the network with the account given to runas, which Windows does not tell: the messages must not name the local account as the one Exchange sees.
+    /// Any failure of the check means "not a NewCredentials session".
+    /// </summary>
+    public static class WindowsLogon
+    {
+        const uint TokenQuery = 0x0008;
+        const int TokenStatistics = 10;
+        const uint NewCredentials = 9;
+
+        [StructLayout(LayoutKind.Sequential)] struct Luid { public uint LowPart; public int HighPart; }
+        [StructLayout(LayoutKind.Sequential)] struct LsaString { public ushort Length, MaximumLength; public IntPtr Buffer; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LogonSessionData { public uint Size; public Luid LogonId; public LsaString UserName, LogonDomain, AuthenticationPackage; public uint LogonType; }
+
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, byte[] info, int length, out int returned);
+        [DllImport("secur32.dll")] static extern int LsaGetLogonSessionData(ref Luid logonId, out IntPtr data);
+        [DllImport("secur32.dll")] static extern int LsaFreeReturnBuffer(IntPtr buffer);
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+        static readonly Lazy<bool> Detected = new Lazy<bool>(Detect);
+
+        /// <summary>True when this process runs in a NewCredentials logon session (runas /netonly).</summary>
+        public static bool IsNetworkOnly { get { return Detected.Value; } }
+
+        static bool Detect()
+        {
+            IntPtr token = IntPtr.Zero, data = IntPtr.Zero;
+            try
+            {
+                if (!OperatingSystem.IsWindows() || !OpenProcessToken(GetCurrentProcess(), TokenQuery, out token)) return false;
+                var statistics = new byte[256];
+                int returned;
+                if (!GetTokenInformation(token, TokenStatistics, statistics, statistics.Length, out returned)) return false;
+                // TOKEN_STATISTICS: TokenId (LUID), then AuthenticationId (LUID)
+                var logon = new Luid { LowPart = BitConverter.ToUInt32(statistics, 8), HighPart = BitConverter.ToInt32(statistics, 12) };
+                if (LsaGetLogonSessionData(ref logon, out data) != 0 || data == IntPtr.Zero) return false;
+                return Marshal.PtrToStructure<LogonSessionData>(data).LogonType == NewCredentials;
+            }
+            catch { return false; }
+            finally
+            {
+                if (data != IntPtr.Zero) { try { LsaFreeReturnBuffer(data); } catch { } }
+                if (token != IntPtr.Zero) CloseHandle(token);
+            }
+        }
+
+        /// <summary>The account of the process for a message: with the local name in full, or short for a line that already says what it is about.</summary>
+        public static string RunningAccount(bool full)
+        {
+            string local = Environment.UserDomainName + "\\" + Environment.UserName;
+            if (IsNetworkOnly) return "the network account of this process (runas /netonly" + (full ? "; local session " + local : "") + ")";
+            return full ? "the Windows account running the tool (" + local + ")" : "the account running the tool";
+        }
+    }
+
     /// <summary>The calls of EWS the tool makes. Every error comes out as a GraphException, with a status that says what the jobs must do.</summary>
     public sealed class EwsClient : IDisposable
     {
@@ -114,7 +174,7 @@ namespace MailboxTransfer
         public EwsOptions Options { get; }
         /// <summary>Retries, the shared wait after a refusal, the counters and the observers of the jobs.</summary>
         public GraphClient Transport { get; }
-        /// <summary>Who signs in, for the messages ("CONTOSO\svc-mbt", or "the Windows account running the tool").</summary>
+        /// <summary>Who signs in, for the messages ("CONTOSO\svc-mbt", "the Windows account running the tool" or, under runas /netonly, "the network account of this process").</summary>
         public string AccountText { get; }
 
         public EwsClient(EwsOptions options, GraphOptions graphOptions = null, HttpMessageHandler handler = null)
@@ -122,7 +182,7 @@ namespace MailboxTransfer
             if (options == null) throw new ArgumentNullException("options");
             Options = options;
             Options.Url = EwsOptions.NormalizeUrl(options.Url);
-            AccountText = options.Credential == null ? "the Windows account running the tool (" + Environment.UserDomainName + "\\" + Environment.UserName + ")"
+            AccountText = options.Credential == null ? WindowsLogon.RunningAccount(true)
                 : (string.IsNullOrEmpty(options.Credential.Domain) ? options.Credential.UserName : options.Credential.Domain + "\\" + options.Credential.UserName);
             Transport = new GraphClient(() => null, graphOptions, handler ?? new SocketsHttpHandler
             {

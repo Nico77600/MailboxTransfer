@@ -1317,8 +1317,14 @@ if ($bannerSource) { $bannerDetails.Source = @('Folder', $bannerSource) }
 if ($OutputPst) { $bannerDetails.Output = @('Folder', $OutputPst) }
 if ($arrivalPeriod) { $bannerDetails.Period = @('Clock', $arrivalPeriod.Describe()) }
 if ($Destination) { $bannerDetails.Output = @('Folder', $Destination) }
-if ($onPremTarget) { $bannerDetails[$(if ($onPremSource) { 'Server to' } else { 'Exchange' })] = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $TargetServer, $onPremAccess, $(if ($TargetCredential) { $TargetCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME" }))) }
-if ($onPremSource) { $bannerDetails[$(if ($onPremTarget) { 'Server from' } else { 'Exchange' })] = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $SourceServer, $onPremSourceAccess, $(if ($SourceCredential) { $SourceCredential.UserName } else { "$env:USERDOMAIN\$env:USERNAME" }))) }
+# The Windows account a run without -SourceCredential/-TargetCredential signs in to Exchange with, for the banner (under runas /netonly the local name is not the one Exchange sees).
+function Get-RunningAccountName {
+    if ([MailboxTransfer.WindowsLogon]::IsNetworkOnly) { return 'the network account of this process (runas /netonly)' }
+    return "$env:USERDOMAIN\$env:USERNAME"
+}
+
+if ($onPremTarget) { $bannerDetails[$(if ($onPremSource) { 'Server to' } else { 'Exchange' })] = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $TargetServer, $onPremAccess, $(if ($TargetCredential) { $TargetCredential.UserName } else { Get-RunningAccountName }))) }
+if ($onPremSource) { $bannerDetails[$(if ($onPremTarget) { 'Server from' } else { 'Exchange' })] = @('Folder', ('Exchange Server {0} ({1}, as {2})' -f $SourceServer, $onPremSourceAccess, $(if ($SourceCredential) { $SourceCredential.UserName } else { Get-RunningAccountName }))) }
 if ($cliJob) { $bannerDetails.Job = @('Folder', ($cliJob.Name + $(if ($cliJob.Reused) { ' (the same command again: this job continues)' }))) }
 if ($logPath) { $bannerDetails.Log = @('Log', $logPath) }
 Write-MbtBanner -Title 'Mailbox Transfer' -Subtitle $bannerSubtitle -Details $bannerDetails
@@ -1505,7 +1511,7 @@ function Connect-OnPremServer([string]$Role, [string]$Id) {
     $server = if ($Role -eq 'Source') { $SourceServer } else { $TargetServer }
     $access = if ($Role -eq 'Source') { $onPremSourceAccess } else { $onPremAccess }
     $credential = if ($Role -eq 'Source') { $SourceCredential } else { $TargetCredential }
-    $who = if ($credential) { $credential.UserName } else { "$env:USERDOMAIN\$env:USERNAME (the account running the tool)" }
+    $who = if ($credential) { $credential.UserName } else { [MailboxTransfer.WindowsLogon]::RunningAccount($true) }
     $what = if ($Id) { ' to open the mailbox ' + [MailboxTransfer.EwsMailbox]::Address($Id) + $(if ([MailboxTransfer.EwsMailbox]::IsArchive($Id)) { ' (its archive)' }) } else { '' }
     Write-MbtItem INFO ("connecting to the Exchange Server {0} as {1}, by {2}{3}" -f $server, $who, $(if ($access -eq 'Impersonation') { 'impersonation' } else { 'FullAccess' }), $what)
     $arguments = @{ Server = $server; Access = $access; Configuration = $config; Role = $Role }
@@ -1735,8 +1741,8 @@ function Write-CopyPlan {
     if ($arrivalPeriod) { $arguments.Period = $arrivalPeriod.Describe() }
     if ($onPremSource -or $onPremTarget) {
         $signIn = @(
-            if ($onPremSource) { "reads the Exchange Server $onPremSourceHost as $(if ($SourceCredential) { $SourceCredential.UserName } else { 'the account running the tool' }), by $onPremSourceAccess" }
-            if ($onPremTarget) { "writes into the Exchange Server $(([uri]$TargetServer).Host) as $(if ($TargetCredential) { $TargetCredential.UserName } else { 'the account running the tool' }), by $onPremAccess" }
+            if ($onPremSource) { "reads the Exchange Server $onPremSourceHost as $(if ($SourceCredential) { $SourceCredential.UserName } else { [MailboxTransfer.WindowsLogon]::RunningAccount($false) }), by $onPremSourceAccess" }
+            if ($onPremTarget) { "writes into the Exchange Server $(([uri]$TargetServer).Host) as $(if ($TargetCredential) { $TargetCredential.UserName } else { [MailboxTransfer.WindowsLogon]::RunningAccount($false) }), by $onPremAccess" }
             if (-not $onPremTarget) { "writes into Exchange Online $(if ($useCertificate) { 'as the application' } else { "as $UserPrincipalName (delegated: the mailbox of that account only)" })" }
         )
         $arguments.SignInText = ($signIn -join '; ')
