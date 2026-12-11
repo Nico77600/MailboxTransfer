@@ -9,6 +9,7 @@ All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow
 - **`-Concurrency` goes up to 16** when every mailbox the run reads or writes is on an Exchange Server (Exchange Online keeps 4); the Setup guide (chapter 12) says what it asks of the computer and of the Exchange throttling policy.
 
 ### Fixed
+- Some imported items were refused by Exchange as corrupt (`ErrorCorruptData`, about one item in a few thousand, depending only on its size): the stream the tool builds for an import (`.eml`, PST, copy) is now cut where Exchange expects it.
 - A sign-in that Exchange refuses now and then during a long run (many connections at once) is asked again instead of stopping the job.
 - A load-balanced name whose Kerberos setup is not in step with the servers no longer blocks the tool: it signs in with NTLM and says so.
 
