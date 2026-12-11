@@ -28,7 +28,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.5.2 (console)
+    Version : 1.6.0 (console)
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -43,8 +43,11 @@ param(
     [switch]$DevelopmentMode
 )
 
-if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
-    # WPF needs a single-threaded apartment: start again in one.
+# The functions of the console are found by its closures only from the global scope, which is the script scope when this script is the top level of a process (pwsh -File):
+# called with & from another script or from a prompt, it starts itself again that way.
+$script:ScopeProbe = 1
+if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA' -or $null -eq (Get-Variable -Name ScopeProbe -Scope Global -ErrorAction Ignore)) {
+    # WPF needs a single-threaded apartment, and the closures of the console need the global scope: start again in a process that has both.
     $arguments = @('-NoProfile', '-STA', '-File', $PSCommandPath)
     foreach ($k in $PSBoundParameters.Keys) {
         $v = $PSBoundParameters[$k]
@@ -139,7 +142,7 @@ if (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityManifest) {
     # The module does not repeat this warning in the same process.
     [AppDomain]::CurrentDomain.SetData('MailboxTransfer.UnverifiedTreeWarned', $true)
 }
-$script:ConsoleVersion = '1.5.2'
+$script:ConsoleVersion = '1.6.0'
 $packageRoot = $PSScriptRoot
 foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') {
     . (Join-Path $packageRoot "module\MailboxTransfer.Gui.$f.ps1")
@@ -166,10 +169,10 @@ if ($Demo) {
 [void]$window.ShowDialog()
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAvVsK7TicmmPi2
-# c1qITYRoe0NW0JrD26A4ABgqI+Q2j6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBtUceJ6ofWv32N
+# hvHk1i0/fB0U5IJLEMEmOzQAsmGo/qCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -241,28 +244,28 @@ if ($Demo) {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDX4MIjRDIO
-# pnLCeRA34zL7+/bmmpt2kQX/bmiCIUMGCDANBgkqhkiG9w0BAQEFAASCAgA3O8Qh
-# 5sD3y8BQXmp3TKWNU1LX1/g9rHEJPuplgHws5NFxMoNsHLfHRzRZQ4g2JDQpg/wS
-# Bpz095Ot/rkig08t/oAOCgvpICnhV2k/F4asYGnv0uDYn5Masp5weUoFLDWEk1/5
-# 7blvHhQ520iJTnAM40d1lysZkADBJHD2+/3EoHbtdnqHLrzZ0ZUDRvhELeDMeqYB
-# Gv1giMsWp5GN66jvDE0oa3ICKQqf8R0uoGC/TbTYI/JwPKOmlXi0xwN3cxi4Knzl
-# lxSzQVZdyUwdrC3CuRIAjJStCyyqP1NMAxUU261S1lulVGoWopgbqG180RSmUYFo
-# zy4UerTRrenLdFTJqN4Y24McF7sI1YVWlaysp9wwcyEG5cxEQGPu6iZmMNQeoLC9
-# jBb0a9gyds0kN0uRKDz0u04nGQPcycauvKQkw54DKLFZjgQEDswBqvxWUBXxnzqq
-# Q2nKa2McK2oVX8XE8XzjYdjKt3SKz/uvEmJEvmXHsetwCr3dhy0Vg7GbwdT6Vo5C
-# ePrAfx2pOmsJ+EF40BcKRPzdHFSXAanP8VBJcoHM8NnOhvfnCtBHBtNqnbb6mx8z
-# 76hTBDsm5FJRvOvqIRu68jwueDzzGMOYj57wbnPd6HN2N70UJycegDOHfhZO0aMy
-# Fj1VkzwScvfTnhuQ4qUqi8Vpl4k1WDzDWSbPG6GCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDTDFK8XgVO
+# gnLGrJXTAGuoyqXECG0+2kqmys50aUKE2zANBgkqhkiG9w0BAQEFAASCAgCCpvA1
+# Cf5WdNBeM7kB4jbpjl/igH99vn2dKYr82V4yE7rO7EQTWfoZsTPPU7pEzznSsCEd
+# fCxtCOVbJF1X1deSAV5EmGrcPQ+tI0d8zdMSr1VTmVMiyYQb5YCqXbJy7S6/lgvk
+# pU/dYcUnZsYyNWrR1FVWM8tm2txl8z4RifXM+bfxG3j0e+gtWobLnJMhQfGAvwrI
+# 4TUkHSOm/zJqpLbM2D+5tURBOp3fknjl8ywk4ebXJD8vMjvGq7v3Is2jGQFLVfGo
+# bQRG7Yd1JbeVzHHKzycErbtZvw1EQ/+086KSD4s/AUR6mTy2zJzk8riE/d5FX0Zk
+# eyUDqtwIljJjd6qjxRn8iGhk2+fJzRUhkeW9oiYOfIqOixvkQ+60VyuNHa2Gi1TU
+# MOiw+xuzkX6KxGEA2ntfU7ShDnD4gJcrTM7WlI1F5xD8vqjtMEloqLfhQgqMjR8E
+# fQpNVWJHmi7HBnwpL6IsYzrkX/Dun2EcWkwJ8k/b77eTEH8YnxwtDxE2bH09hys8
+# 5lvzZhc7adNrafc8lsNvZdytuHGPsUbdFoMIyo0Wk+2wjj/ZIgpxjBF30ndDCAvB
+# DkNwb5hEQqIomt+fxOQkgL/XSKALFbwHXgchNbIv6r9htHk0V4dN8Sm2zLaU3Mut
+# Q7ePA5xPb3GfF/YshcjvaFxS7f/Wwy0XtfMn/6GCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgpWLkZ6tyne2vMIejrk+0WQJoeqe0KI2LjZsAUriDbiwCCHmHLCD0mPTp
-# GA8yMDI2MTIxMDIwMTkyMlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgHUZTVnP6m3HI/jkARyJUqwLk3Ho/OmutBtIiIaKlay0CCHe0G5bQYwEj
+# GA8yMDI2MTIxMTA3MjQyNFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -356,18 +359,18 @@ if ($Demo) {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjEwMjAxOTIyWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgat8O4WAloSkxc0brfnanRkODShnB
-# iRIkUTYZ8rH5/b4wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDI0WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgIBu+C2VwX0yReH5RgNvQv3uliL7e
+# sRhNqIBKuFoMpyEwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQD6Q8V9Dz5o
-# 4rh0SKbZ5uqvBtkjH6h2iA+k1Jy4auphDwIgYm8tsi9ylGK9EIbSpL3RfGWH7Ba4
-# Q8dHicM0JNVKXb4=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIHOnHmI1eB0d
+# HGnCU6+ZCcNp5hhn8ZkNxyEBbKNjEELvAiAfYl83x+8X+42Jbn0V2VZ+RAS3wRFp
+# snOd1yPShaosWw==
 # SIG # End signature block

@@ -169,7 +169,9 @@ function Read-MbtBatchCsv {
     param(
         [Parameter(Mandatory)][string]$Path,
         [ValidateSet('Primary', 'Archive', 'Both', 'All')][string]$DefaultLocation = 'Primary',
-        [string]$OutputPst, [string]$StoreBase, [string]$SignedInUser, [switch]$AppOnly
+        [string]$OutputPst, [string]$StoreBase, [string]$SignedInUser, [switch]$AppOnly,
+        # the mailboxes are on an Exchange Server (-SourceServer): the addresses are read by the account that signs in to it, whatever the Location (no Microsoft 365 sign-in to match them with)
+        [switch]$OnPremisesSource
     )
     Set-StrictMode -Version Latest
     $problems = [Collections.Generic.List[string]]::new()
@@ -235,7 +237,7 @@ function Read-MbtBatchCsv {
         if ($clash) { $problems.Add("line ${line}: $upn is already on line $($clash.Line) (the same mailbox for the same Location, or the same SelectionFile; upper and lower case are the same; Both covers Primary and Archive)."); continue }
         if (-not $seen.ContainsKey($key)) { $seen[$key] = [Collections.Generic.List[object]]::new() }
         $seen[$key].Add([pscustomobject]@{ Line = $line; Location = $location; Selection = $selection })
-        if (-not $selection -and $SignedInUser -and -not $AppOnly -and $location -ne 'Primary' -and $upn -ine $SignedInUser) {
+        if (-not $selection -and $SignedInUser -and -not $AppOnly -and -not $OnPremisesSource -and $location -ne 'Primary' -and $upn -ine $SignedInUser) {
             $problems.Add("line ${line}: $upn is not the signed-in account ($SignedInUser). With a delegated sign-in only its primary mailbox can be exported: use Location Primary, or sign in as the application (-AppOnly).")
             continue
         }
@@ -503,7 +505,9 @@ function Read-MbtCopyBatchCsv {
         [ValidateSet('Primary', 'Archive', 'All')][string]$DefaultSourceLocation = 'Primary',
         [ValidateSet('Primary', 'Archive')][string]$DefaultTargetLocation = 'Primary',
         [ValidateSet('', 'Mirror', 'Primary', 'Archive')][string]$DefaultTargetLayout = '',
-        [string]$DefaultTargetRoot, [string]$DefaultTargetArchiveRoot, [string]$StoreBase, [hashtable]$Choice = @{}, [string]$SignedInUser, [switch]$AppOnly, [switch]$OnPremisesTarget
+        [string]$DefaultTargetRoot, [string]$DefaultTargetArchiveRoot, [string]$StoreBase, [hashtable]$Choice = @{}, [string]$SignedInUser, [switch]$AppOnly, [switch]$OnPremisesTarget,
+        # the sources are mailboxes of an Exchange Server (-SourceServer): read by the account that signs in to it, not by the signed-in account of Microsoft 365
+        [switch]$OnPremisesSource
     )
     Set-StrictMode -Version Latest
     $problems = [Collections.Generic.List[string]]::new()
@@ -596,7 +600,7 @@ function Read-MbtCopyBatchCsv {
                 } catch { $problems.Add("line ${line}: the SelectionFile cannot be read: $($_.Exception.Message)"); $selection = '' }
             }
         }
-        if ($source -and $sourceLocation -in 'Archive', 'All' -and $SignedInUser -and -not $AppOnly -and $source -ine $SignedInUser) {
+        if ($source -and $sourceLocation -in 'Archive', 'All' -and $SignedInUser -and -not $AppOnly -and -not $OnPremisesSource -and $source -ine $SignedInUser) {
             $problems.Add("line ${line}: $source is not the signed-in account ($SignedInUser). With a delegated sign-in only its primary mailbox can be read: use SourceLocation Primary, or sign in as the application (-AppOnly).")
         }
 
@@ -625,7 +629,7 @@ function Read-MbtCopyBatchCsv {
             $layout = ''; $archiveRoot = ''
         }
 
-        if ($source -and $target -and $sourceLocation -and $targetLocation -and $source -ieq $target) {
+        if ($source -and $target -and $sourceLocation -and $targetLocation -and $source -ieq $target -and -not $OnPremisesSource -and -not $OnPremisesTarget) {
             $partPairs = [Collections.Generic.List[object]]::new()
             if ($both) {
                 $partPairs.Add(@('Primary', $(if ($layout -eq 'Archive') { 'Archive' } else { 'Primary' })))
@@ -648,7 +652,8 @@ function Read-MbtCopyBatchCsv {
     if ($StoreBase) {
         foreach ($r in $rows) {
             $key = Get-MbtCopyChoiceKey -Kind $r.SourceLocation -SelectionFile $r.SelectionFile -Folder $(if ($Choice.ContainsKey('Folder')) { $Choice.Folder }) -Period $(if ($Choice.ContainsKey('Period')) { $Choice.Period }) `
-                -IncludeRecoverableItems:($Choice.ContainsKey('IncludeRecoverableItems') -and [bool]$Choice.IncludeRecoverableItems) -RecoverableItemsFolders $(if ($Choice.ContainsKey('RecoverableItemsFolders')) { $Choice.RecoverableItemsFolders })
+                -IncludeRecoverableItems:($Choice.ContainsKey('IncludeRecoverableItems') -and [bool]$Choice.IncludeRecoverableItems) -RecoverableItemsFolders $(if ($Choice.ContainsKey('RecoverableItemsFolders')) { $Choice.RecoverableItemsFolders }) `
+                -SourceServer $(if ($Choice.ContainsKey('SourceServer')) { $Choice.SourceServer })
             $r.Store = [IO.Path]::GetFullPath((Get-MbtCopyStorePath -StoreBase $StoreBase -Source $r.SourceAddress -Kind $r.SourceLocation -Key $key))
         }
     }
@@ -871,8 +876,10 @@ function Get-MbtBatchChildArgument {
     $a.AddRange([string[]]@('-Mode', 'Export'))
     $kind = switch ([string]$Row.location) { 'Archive' { 'Archive' } 'Both' { 'All' } default { 'Primary' } }
     $signer = [string]$Option.SignInUser
-    $other = (-not $Option.AppOnly) -and $signer -and ([string]$Row.upn -ine $signer)
-    if ($Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.upn)) }
+    # a mailbox of an Exchange Server is named by its address; nothing is signed in to in Microsoft 365
+    $onPremSource = $Option.Contains('OnPremisesSource') -and [bool]$Option.OnPremisesSource
+    $other = (-not $onPremSource) -and (-not $Option.AppOnly) -and $signer -and ([string]$Row.upn -ine $signer)
+    if ($onPremSource -or $Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.upn)) }
     elseif ($other) { $a.AddRange([string[]]@('-UserPrincipalName', $signer, '-MailboxId', [string]$Row.upn)) }
     else { $a.AddRange([string[]]@('-UserPrincipalName', $signer)) }
     if ([string]$Row.selection) { $a.AddRange([string[]]@('-SelectionFile', [string]$Row.selection)) }
@@ -931,15 +938,22 @@ function Get-MbtCopyChildArgument {
     param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)][hashtable]$Option, [Parameter(Mandatory)]$Job, [Parameter(Mandatory)][string]$BatchId)
     $signer = [string]$Option.SignInUser
     $onPremises = $Option.Contains('OnPremises') -and [bool]$Option.OnPremises
+    $onPremSource = $Option.Contains('OnPremisesSource') -and [bool]$Option.OnPremisesSource
     if (-not $onPremises -and -not $Option.AppOnly -and $signer -and [string]$Row.upn -ine $signer) { throw "A delegated sign-in writes into the mailbox of the signed-in account ($signer) only: $($Row.upn) needs the application sign-in (-AppOnly). Nothing was read or written." }
     $a = [Collections.Generic.List[string]]::new()
     $a.AddRange([string[]]@('-Mode', 'Copy'))
     $other = (-not $Option.AppOnly) -and $signer -and ([string]$Row.sourceUpn -ine $signer)
-    if ($Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.sourceUpn, '-TargetMailboxId', [string]$Row.upn)) }
+    if ($onPremSource) {
+        # the source is read from the Exchange Server by its address; the Microsoft 365 account (if the target is in Exchange Online) is the target's
+        if (-not [string]$Row.selection) { $a.AddRange([string[]]@('-MailboxId', [string]$Row.sourceUpn)) }
+        if (-not $onPremises) { $a.AddRange([string[]]@('-UserPrincipalName', $(if ($Option.AppOnly -or -not $signer) { [string]$Row.upn } else { $signer }))) }
+        if ($Option.AppOnly -and -not $onPremises) { $a.AddRange([string[]]@('-TargetMailboxId', [string]$Row.upn)) }
+    }
+    elseif ($Option.AppOnly -or -not $signer) { $a.AddRange([string[]]@('-UserPrincipalName', [string]$Row.sourceUpn, '-TargetMailboxId', [string]$Row.upn)) }
     elseif ($other -and -not [string]$Row.selection) { $a.AddRange([string[]]@('-UserPrincipalName', $signer, '-MailboxId', [string]$Row.sourceUpn)) }
     else { $a.AddRange([string[]]@('-UserPrincipalName', $signer)) }
     # the target on an Exchange Server is always named (the signed-in account of Microsoft 365 has no mailbox there)
-    if ($onPremises -and -not ($Option.AppOnly -or -not $signer)) { $a.AddRange([string[]]@('-TargetMailboxId', [string]$Row.upn)) }
+    if ($onPremises -and ($onPremSource -or -not ($Option.AppOnly -or -not $signer))) { $a.AddRange([string[]]@('-TargetMailboxId', [string]$Row.upn)) }
     $both = ([string]$Row.sourceLocation -eq 'All')
     if ([string]$Row.selection) { $a.AddRange([string[]]@('-SelectionFile', [string]$Row.selection)) }
     else { $a.AddRange([string[]]@('-Mailbox', [string]$Row.sourceLocation)) }
@@ -1446,10 +1460,10 @@ function Write-MbtBatchSummary {
 #endregion
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAdvVhCj5mxR1ae
-# 8gUwhEBkzgjZr4psu/ad5Pw2UWEZKKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBix3LYP5ZAhvtt
+# vJBege1OQF5F05lrlaq5Z+Nt+FWR1KCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1521,28 +1535,28 @@ function Write-MbtBatchSummary {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCXx+7mIR1V
-# jCrWbhiZ1FV2kgQKAdFHddVvpNuLhXMO2jANBgkqhkiG9w0BAQEFAASCAgAll75B
-# XFKUDIudPMj4rbGFBQNze+ShSpLDZmhCB+MvV6D/enrwnwFcAFXBupYHnI0ciLmn
-# isuJyqaEWJsR7LYYMQNHR8O6jfDLxoUPj6RCH5thNeDkTnKgtrIvXDiAGpsOK/+O
-# l13C8YPVchUp0wyAYV+UO9nKvJWX7+C41PCmuITCLbnAUvSXxVDXIM+JaBvVlplR
-# ETNLLIfe5cx0sDA1X+vIiWuT0re+jHynLOyoodpzwqT7ITPQqUkWK5V345JneQ3b
-# zXkOVLi9jGqF2dB7XIHcjYFrE5a+llVetX2Mi0/WzzSL34ztxXjz6V0M4N8aurJp
-# O/OhRLffse9MP9A3nSCbEiRJZis+5/U8paVL2DpLLBvphcA3TUVkCyILywknHOPl
-# tEjXEwTsy16lr8ZzploUF4znpdsmwoGdf0UOYuLLxK3BhiGCr3V8twIw4ZkE4dZf
-# YhJQApd4AmMwSXXQ/ttrJFw//nc7g030nC4ezBh2Q0yuNtt+GTaX4RxzN0Dauw4G
-# z3lUAoBL4FEqOinxv0Id1qd1QOsoeIDxW+2LqSMZW71YBQQ/K/Z2h29E1Rr2ZTfC
-# 2Z24OA6GDFw8n7ILrWPtubUThQPuJkRFjRxB3TgvF6Q2yLk0MUmQTTdkzoTrW9jA
-# 8Rvu9811W8qvaOTDT3ncx+trBdKUx3XFd34VCKGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCD0gLmImz/9
+# MNox74FYrIYW+oLViCf2p7XOSXbPNksUoDANBgkqhkiG9w0BAQEFAASCAgAFQ/x2
+# WbXqOjXbX2/dtbeCaOdtif6ebR79R7oKV1eFUHl7xf97bZWkC8YjqWU8QmNNBdce
+# X2Mx2zRa6BDdpPfG9yUAoGbodhsTYF47gcbzgZaG8szTXqscVbZeeqUwOZdIt+Zq
+# JEs8QoEKqyjPuNufUQZAVCQ0o4tnA0ixdcxBmgACcg/0ivQ25djpZUWBaoA421AI
+# IdqMV2rcRImkhKtytldb2yLqSjIIOBjaRfnamyiGDiSiDJDCtGoYJ8gQawWWNtlf
+# Xi1yQErWYSUki1XGPuUyX5f70zIqatc7CcAYvHSxEDcgnApyUCpUaMxgipRs5vQ+
+# iQcwe+hGon1t9ogyLNHd+lxX35C9zRiNKUzxs40qsARy8jQJL8TCu1EpJSLapAVx
+# +9pfyyqSDc62YIeWjadDJT/dy4RfHVsAQVDb+DSX1+OUdagopNvoSobhw0wZBI3g
+# 6VkzLkuh4PYQz2u9y5QDXWH28vgSeopJnYsh9sN3aurn86mTvqoJVQGE5JnKXHNa
+# MmawJYl6L+NqHKhh/aPpR2SrGOl42BU1L0Bshh7TQm2vTMrB/llZ8UQnoIE62JSM
+# hiGVO504HclgC5eyx4n+rmDuMnA2pq1xzsGWELPBHlwEmoXIOB65mMFAY4THqn4X
+# CydmKY52V/VFmFNhR7TU245wkWBj5nc1dcV2wqGCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg0GmMe0lvf59DKCM2wEDJRaFgJ9R0C60zcOufGJE30M8CCELnNdEeVwVo
-# GA8yMDI2MTIwOTEyMzQxOFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg3UWE+cFMRQ4pZDCQJkLOATeN7VSvWDJLsT6e4JUstPYCCGs18Rk6aXU+
+# GA8yMDI2MTIxMTA3MjQxOFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1636,18 +1650,18 @@ function Write-MbtBatchSummary {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDE4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg6V8ThpVB/vPXQ02wr17mT1N4MnJ4
-# 6KU1ApUCWozUBB8wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDE4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgelZDXKJmxZrPUWvaS2AtO2Szz2x9
+# VWWkREfnEOAtk38wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCICU9bOYDoC9P
-# 05a+1hWRNGP006w9BBBLMN0qLjnjDzf0AiAjfCM6YI+tS2913O48hzaTWISk0xGY
-# HZI6v11ndSlGsw==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCYaFG350iP
+# MFjNVNUd8sm5+6U8mO6RqP9jQ5CClqZmQgIhAIv7Vy4YGMTos60SF8ufxdNJU+Dn
+# W8VVLufjNJTnW+85
 # SIG # End signature block

@@ -21,7 +21,8 @@ function Get-MbtGuiScenarioName {
         'ImportFromChoice', 'ImportPlanChoice', 'DoneImportRefused', 'OpenPreview', 'CopyTo', 'CopyPlan', 'DoneCopy', 'ExportPlanShared', 'Setup', 'SetupApplication', 'TaskWhat', 'ExportToMore', 'ExportPlanExpert', 'ImportPlanTicked', 'ImportPlanChanged', 'ExportPlanChecking', 'RunExportPreparing', 'ExportFromPeriod', 'ExportFromPeriodOpen', 'ExportPlanPeriod', 'RunExportPeriod', 'DoneExportPeriod',
         'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial',
         'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
-        'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer')
+        'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer',
+        'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer')
 }
 
 function Get-MbtGuiEdgeScenarioName {
@@ -29,7 +30,9 @@ function Get-MbtGuiEdgeScenarioName {
     @('StartOneJob', 'StartNoJob', 'ExportFromOneLocation', 'ExportFromNoLocation', 'ExportFromArchiveUnknown', 'ExportFromArchiveIdInvalid', 'ExportFromNoArchive', 'CopyMailboxFromArchiveUnknown', 'ExportFromOneMessage', 'ExportPlanOneFolder', 'ExportPlanOneMessage', 'ImportToOneLocation', 'ImportPlanOneFolder',
         'RepairFromOneFinding', 'CopyPlanOneFolder', 'RunOneStep', 'DoneExportOneStep', 'DoneImportOneRefused', 'DoneImportOneDecision', 'DoneRepairOneIncomplete', 'DoneCopyOneRefused', 'ExportPlanFailed', 'ImportFromManyFolders', 'ExportFromPeriodInvalid', 'ExportFromPeriodOpenEnd',
         'CopyMailboxFromSeveralPlaces', 'CopyMailboxToApplication', 'CopyMailboxToSame', 'CopyMailboxToArchive', 'CopyMailboxPlanChecking', 'DoneCopyMailboxError', 'DoneCopyMailboxDecision',
-        'ExportFromOtherMailboxApp', 'ExportFromOtherMailboxArchiveUnknown', 'ExportFromOtherMailboxDelegated', 'ExportFromEverythingTicksIgnored', 'ExportFromEverythingNoPlace', 'ExportFromEverythingArchive', 'ImportFromTicks', 'SetupExpertInvalid', 'StartMeNoName', 'CopyMailboxToBothArchiveId', 'CopyMailboxToBothPrimary', 'CopyMailboxToBothArchive', 'CopyMailboxToBothSame', 'CopyMailboxToBothReading', 'CopyMailboxToOneNoArchive', 'CopyMailboxToOneArchiveUnknown', 'CopyMailboxPlanBothTicks', 'DoneCopyMailboxBothPartial')
+        'ExportFromOtherMailboxApp', 'ExportFromOtherMailboxArchiveUnknown', 'ExportFromOtherMailboxDelegated', 'ExportFromEverythingTicksIgnored', 'ExportFromEverythingNoPlace', 'ExportFromEverythingArchive', 'ImportFromTicks', 'SetupExpertInvalid', 'StartMeNoName', 'CopyMailboxToBothArchiveId', 'CopyMailboxToBothPrimary', 'CopyMailboxToBothArchive', 'CopyMailboxToBothSame', 'CopyMailboxToBothReading', 'CopyMailboxToOneNoArchive', 'CopyMailboxToOneArchiveUnknown', 'CopyMailboxPlanBothTicks', 'DoneCopyMailboxBothPartial',
+        'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerEverything', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer',
+        'CopyMailboxFromMicrosoft365Me', 'CopyMailboxToExchangeServerMe', 'CopyMailboxPlanExchangeServerMe')
 }
 
 function New-MbtGuiEvt {
@@ -310,6 +313,37 @@ function Initialize-MbtGuiScenarioExport {
     $s.OutFolder = 'D:\Exports\adele'; $s.OutName = 'adele.pst'
 }
 
+function Initialize-MbtGuiScenarioExchangeSource {
+    <#
+        An export (or a copy: -Copy) of a mailbox of an Exchange Server (on-premises): connected, the Primary and the Archive (-Archive None: no archive), some folders and messages ticked (-Ticks).
+        -Disconnected: the fields and Connect only; -Other: another account (its user, no password). -CloudTarget: the copy writes into Microsoft 365 as the application, signed in for the mailbox that receives
+        (-SignedOut: not signed in yet).
+    #>
+    param([switch]$Ticks, [switch]$Disconnected, [switch]$Copy, [switch]$Other, [switch]$CloudTarget, [switch]$SignedOut, [ValidateSet('Known', 'None')][string]$Archive = 'Known')
+    $g = $script:Gui; $s = $g.S
+    $s.Task = $(if ($Copy) { 'mailcopy' } else { 'export' }); $s.Sel = $s.Task
+    $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccess = 'Impersonation'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'
+    $s.SrcAccount = $(if ($Other) { 'other' } else { 'windows' }); $s.SrcUser = $(if ($Other) { 'CONTOSO\svc-mailboxtransfer' } else { '' })
+    $s.SrcProblem = ''; $s.SrcConnecting = $false; $s.SrcConnected = $false; $s.SrcWho = ''
+    $s.Signed = $false; $s.Account = ''; $s.Mailbox = ''; $s.Locations = @(); $s.ArchiveState = $null
+    if ($Disconnected) { Clear-MbtGuiSourceBrowse; return }
+    $g.Engine.State.ExchangeArchive = $Archive
+    Initialize-MbtGuiScenarioExport -Ticks:$Ticks -Kinds $(if ($Archive -eq 'None') { 'Primary' } else { 'Primary', 'Archive' })
+    $s.Task = $(if ($Copy) { 'mailcopy' } else { 'export' }); $s.Sel = $s.Task
+    $s.Signed = $false; $s.Account = ''; $s.Mailbox = ''; $s.Token = $null
+    $s.SrcConnected = $true; $s.SrcWho = 'CONTOSO\svc-mailboxtransfer'; $s.ArchiveState = [pscustomobject]@{ State = $(if ($Archive -eq 'None') { 'None' } else { 'Known' }); Detail = '' }
+    if ($Copy) {
+        $s.AuthMode = 'app'; $s.AppThumb = '5D41402ABC4B2A76B9719D911017C59228F3D1AE'; $s.McFromKind = 'Primary'; $s.TgtLoc = 'Primary'; $s.TgtMode = 'new'; $s.TgtName = 'Copy of alex.wilber 2026-12-11'
+        $null = Get-MbtGuiExportSelection; $g.ExportSelection = Get-MbtGuiExportSelection
+    }
+    if ($CloudTarget) {
+        $s.Mailbox = 'adele.vance@contoso.com'; $s.McTarget = $s.Mailbox
+        if (-not $SignedOut) { $s.Signed = $true; $s.Account = $s.Mailbox; $s.Token = [pscustomobject]@{ Access = 'Application (certificate, no user)'; CanReadMail = $true; Missing = @(); TenantId = 'contoso.onmicrosoft.com' } }
+        $g.Engine.State.ArchiveOf = @{ 'adele.vance@contoso.com' = 'Known' }
+        $g.McTargetArchive = $null
+    }
+}
+
 function Initialize-MbtGuiScenarioCopy {
     <# A copy to another mailbox: a shared mailbox is read, the signed-in account receives, the folder is named. -Ticks: the ticks, in one place. -Application: the application signs in, the target is typed. -Archive: the target is the archive. #>
     param([switch]$Ticks, [switch]$Application, [switch]$Archive, [switch]$Both, [switch]$Everything, [ValidateSet('Known', 'None', 'Unknown')][string]$TargetArchive = 'Known')
@@ -362,6 +396,10 @@ function Set-MbtGuiScenario {
     $script:FakePstExtraFolders = 0
     $g.Engine.State.Archive = 'Known'
     $g.Engine.State.ArchiveOf = @{}
+    $g.Engine.State.ExchangeError = ''; $g.Engine.State.ExchangeArchive = 'Known'
+    # an Exchange Server read or written by the earlier scenario does not carry over
+    $s.SrcKind = 'cloud'; $s.SrcServer = ''; $s.SrcAddress = ''; $s.SrcAccess = 'Impersonation'; $s.SrcAccount = 'windows'; $s.SrcUser = ''; $s.SrcConnected = $false; $s.SrcConnecting = $false; $s.SrcProblem = ''; $s.SrcWho = ''; $s.McDest = 'cloud'
+    $g.SrcPassword = $null; $g.SrcPasswordFor = ''
     # what the earlier scenario chose does not carry over: signed in as you, Everything, nothing typed
     $s.AuthMode = 'user'; $s.SelMode = 'all'; $s.ImSelMode = 'all'; $s.McLayout = 'Mirror'; $s.TgtMode = 'new'; $s.TgtMode2 = 'new'; $s.TgtName = ''; $s.TgtName2 = ''; $s.McTarget = ''; $s.McFromKind = ''
     $s.McArchive = @{}; $s.McArchiveText = ''; $s.McArchiveProblem = ''; $s.PrimaryId = ''; $s.ArchiveId = ''; $s.PrimaryIdValue = ''; $s.ArchiveIdValue = ''; $s.EvPlaces = @(); $s.Shared = ''; $s.ImShared = ''
@@ -435,7 +473,7 @@ function Set-MbtGuiScenario {
         'CopyPlan' { Set-MbtGuiScenario 'CopyTo'; $s.Step = (Get-MbtGuiScenarioStep 'copy' 'cpPlan'); Show-MbtGuiPage }
         'DoneCopy' { $s.OpPath = 'D:\PST\archive-2019.pst'; $s.OutFolder = 'D:\PST'; $s.OutName = 'archive-2019-copy.pst'; Show-MbtGuiRunScenario 'copy' (New-MbtGuiScenarioDone copy complete) }
         'CopyMailboxFrom' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
-        'CopyMailboxFromSeveralPlaces' { Initialize-MbtGuiScenarioExport -Ticks; $s.Task = 'mailcopy'; $s.Sel = 'mailcopy'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
+        'CopyMailboxFromSeveralPlaces' { Initialize-MbtGuiScenarioExport -Ticks; $s.Task = 'mailcopy'; $s.Sel = 'mailcopy'; $s.AuthMode = 'app'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
         'CopyMailboxTo' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxToApplication' { Initialize-MbtGuiScenarioCopy -Ticks -Application; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxToSame' { Initialize-MbtGuiScenarioCopy -Ticks; $s.McTarget = $s.Mailbox; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
@@ -465,6 +503,23 @@ function Set-MbtGuiScenario {
         'ExportFromEverythingArchive' { Initialize-MbtGuiScenarioExport -Kinds Archive; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportPlanEverything' { Initialize-MbtGuiScenarioExport; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage }
         'ImportFromTicks' { Set-MbtGuiScenario 'ImportFrom'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; Show-MbtGuiPage }
+        'ExportFromExchangeServerConnect' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage; Scroll-MbtGuiScenarioLeftColumn }
+        'ExportFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerEverything' { Initialize-MbtGuiScenarioExchangeSource; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerOtherAccount' { Initialize-MbtGuiScenarioExchangeSource -Disconnected -Other; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerConnecting' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.SrcConnecting = $true; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerFailed' { Initialize-MbtGuiScenarioExchangeSource -Disconnected; $s.SrcProblem = 'Exchange Server https://mail.contoso.com/EWS/Exchange.asmx: CONTOSO\svc-mailboxtransfer may not impersonate alex.wilber@contoso.com: give it the ApplicationImpersonation role with a management scope that holds this mailbox, or use -SourceAccess FullAccess.'; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromExchangeServerNoArchive' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Archive None; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportPlanExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage }
+        'CopyMailboxFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
+        'CopyMailboxToFromExchangeServer' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy -CloudTarget; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxToFromExchangeServerSignedOut' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy -CloudTarget -SignedOut; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxToExchangeServer' { Initialize-MbtGuiScenarioCopy -Ticks; $s.McDest = 'onprem'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'; $s.ExServer = 'mail.contoso.com'; $s.ExAddress = 'alex.wilber@contoso.com'; $s.ExAccess = 'Impersonation'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxPlanExchangeServer' { Set-MbtGuiScenario 'CopyMailboxToFromExchangeServer'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcPlan'); Show-MbtGuiPage; $s.Confirmed = $true; $s.ConfirmKey = (Get-MbtGuiPlanKey); Show-MbtGuiPage }
+        'CopyMailboxFromMicrosoft365Me' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy; $s.AuthMode = 'user'; $s.AppThumb = ''; $s.SrcKind = 'cloud'; Clear-MbtGuiSourceBrowse; $s.Signed = $false; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
+        'CopyMailboxToExchangeServerMe' { Initialize-MbtGuiScenarioExchangeSource -Ticks -Copy; $s.AuthMode = 'user'; $s.AppThumb = ''; $s.McDest = 'onprem'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'; $s.ExServer = 'mail2.contoso.com'; $s.ExAddress = 'adele.vance@contoso.com'; $s.ExAccess = 'Impersonation'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxPlanExchangeServerMe' { Set-MbtGuiScenario 'CopyMailboxToExchangeServerMe'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcPlan'); Show-MbtGuiPage; $s.Confirmed = $true; $s.ConfirmKey = (Get-MbtGuiPlanKey); Show-MbtGuiPage }
+        'ResumeExportExchangeServer' { Show-MbtGuiResumeScenario -Task export -Name '20261122-0912-export-b8f8'; $s.SrcKind = 'onprem'; $s.SrcServer = 'mail.contoso.com'; $s.SrcAddress = 'alex.wilber@contoso.com'; $s.SrcAccount = 'other'; $s.SrcUser = 'CONTOSO\svc-mailboxtransfer'; Show-MbtGuiPage }
         'ImportToExchangeServer' { Set-MbtGuiScenario 'ImportFrom'; $s.Step = (Get-MbtGuiScenarioStep 'import' 'imTo'); $s.ImDest = 'onprem'; $s.WinAccount = 'CONTOSO\svc-mailboxtransfer'; $s.ExServer = 'mail.contoso.com'; $s.ExAddress = 'alex.wilber@contoso.com'; $s.ExAccess = 'Impersonation'; $s.TgtLoc = 'Primary'; $s.TgtName = 'Imported archive-2019 2026-11-12'; Show-MbtGuiPage }
         'ImportToMe' { Set-MbtGuiScenario 'ImportFrom'; Initialize-MbtGuiScenarioSignIn; $s.Step = (Get-MbtGuiScenarioStep 'import' 'imTo'); $s.TgtLoc = 'Archive'; $s.TgtName = 'Imported archive-2019 2026-11-12'; Show-MbtGuiPage }
         'CopyMailboxFromBoth' { Initialize-MbtGuiScenarioCopy -Both; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
@@ -496,7 +551,7 @@ function Set-MbtGuiScenario {
         'ExportFromArchiveUnknown' { Initialize-MbtGuiScenarioExport -Ticks -Archive Unknown; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromArchiveIdInvalid' { Initialize-MbtGuiScenarioExport -Ticks -Archive Unknown; $s.ArchiveText = 'not-a-guid'; $s.ArchiveProblem = 'This is not a mailbox id. Type the guid, or MBX:<guid>@<tenant>.'; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromNoArchive' { Initialize-MbtGuiScenarioExport -Ticks -Archive None; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
-        'CopyMailboxFromArchiveUnknown' { Initialize-MbtGuiScenarioExport -Ticks -Archive Unknown; $s.Task = 'mailcopy'; $s.Sel = 'mailcopy'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
+        'CopyMailboxFromArchiveUnknown' { Initialize-MbtGuiScenarioExport -Ticks -Archive Unknown; $s.Task = 'mailcopy'; $s.Sel = 'mailcopy'; $s.AuthMode = 'app'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
         'ExportFromOneMessage' { Initialize-MbtGuiScenarioExport -OneMessage; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportPlanFailed' { Initialize-MbtGuiScenarioExport -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage; Set-MbtGuiPlanState error '**The plan cannot be used.** Microsoft did not answer correctly (a temporary problem). Press Check again.' }
         'ExportPlanOneFolder' { Initialize-MbtGuiScenarioExport -OneFolder; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exPlan'); Show-MbtGuiPage }
@@ -515,6 +570,20 @@ function Set-MbtGuiScenario {
     }
     if ($Name -in 'ImportFrom') { Open-MbtGuiFirstFolder 'import' }
     if ($Name -in 'ImportTo', 'ImportPlan') { }
+}
+
+function Scroll-MbtGuiScenarioLeftColumn {
+    <# The left column of a page with two columns is scrolled to its end (the picture of the Connect button of the Exchange Server). #>
+    $script:Gui.Window.Content.UpdateLayout()
+    $find = $null
+    $find = {
+        param($node)
+        if ($node -is [Windows.Controls.ScrollViewer] -and $node.ScrollableHeight -gt 0 -and $node -ne $script:Gui.C.PageScroll) { $node.ScrollToEnd(); return $true }
+        for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($node); $i++) { if (& $find ([Windows.Media.VisualTreeHelper]::GetChild($node, $i))) { return $true } }
+        return $false
+    }
+    $null = & $find $script:Gui.C.Page
+    $script:Gui.Window.Content.UpdateLayout()
 }
 
 function Get-MbtGuiScenarioStep {
@@ -572,10 +641,10 @@ function Initialize-MbtGuiScenarioSignIn {
 }
 
 # SIG # Begin signature block
-# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDjTZPUYEnuC256
-# /BHo6MtN8Sd69KWYgzlOKyPPCowmuaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCATaQWgK1LhqDw9
+# rXyjtIeMrh+L2URtLlMfEwTqXOROH6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -647,28 +716,28 @@ function Initialize-MbtGuiScenarioSignIn {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCZWK7OThD9
-# qN9RDaQFAYD/Bni/Y+VCrV0atWoX98q1ATANBgkqhkiG9w0BAQEFAASCAgBeqyN9
-# GfRqs/fvD/ZomHzcY6bj4XrWtFhdVo/m1WwsdSOwIiYF7VLYWoibUWCKyAC6d/YF
-# KaGc1fdA0JDtLS5zgvL+n/Dmka+kzDzaxbdKx6BAfKMRj8jeYKKBUf6UQvpn2tnb
-# lmtzwhZhdY6DlVvPRhtU5nuf+RIcckhQ9JtddLz7+RTR6bIjyuLbLL00gH/3hB/t
-# YylPJ5PK5KkG/0JLLwQakA62mJXZ+qMspIbd6rfVuB/SSxHK+s6tZqPpS2+pLrdt
-# WElTX+DtgRNPLdUKbyD1jFH/9nqpMREMhnzHhOdo7fx7u6AX1RqzsKXdT3lt2wzk
-# 7fELRfVP0wGRFJXtv+HPBPcXNdVdsKjtWXLY5mcogA4iViKhzcJsxk6F+yUkY9wK
-# Kh1wDFn1fHyN6lXzC2EpGIKx5jsK3be728D7AhtfGYYJ+80/GhhR0d1Gk5u4OUw+
-# A5ktTn1hrha7KT8MlYkc40f23V4p467vHybWCTgWzWcR/LdbnmJJY8rwiZBXzmci
-# 9SYb5ZfSFz7aq0sx7XIkkTJkqhZ3Vg0FPyUSeaq8I5zmVztCUR47BTde7F5n0Y8m
-# anST0Xy/NA+62whjVO1OQRcjpP3qXr4SyOiwJNu5y5hCK1XR9ErPFP8LUP/1a2Bu
-# jBvTVYMKx2c3IbwowxI6JmQu2jfyC+oxo0jXp6GCFLwwghS4BgorBgEEAYI3AwMB
-# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCjevwQFhS9
+# /zkZLmf19xIkcHyzIfUP++/O4TQYpIGTtjANBgkqhkiG9w0BAQEFAASCAgB1tynk
+# rbiULrV9WVfz02p0UQbhwosYjPZShrG5boJTaQpOJdvOwKWSgnl2/LVzPi0Exnd8
+# ldGPQHSLOD9PsPozKORCg22tA0J+7ZA+uXHUEwKM6dcdq+F42CWatkBhuQQlvH4A
+# AejgfV2L9Ct+rURstySyQKv/fTlhSEDyAxrkQQkc+apjQSPbXXmWH5ffqv6JoO//
+# J7jwc0cWzw9fSU9GnSOQ8qDjf+4Snuq22J6h9jSO6TlkcNvgtxDHOFN9o8K7XVoI
+# oUg5KC57dLDu1hugZWzbvVuwokiW30daiA74UG1Ur6MkJngzGrJycq3w92gI7FL+
+# 4dmtmPekDZFHOH1njgqFAMHnopUpSSqGgGZmJ/DB+5c5M+8k8BQ7fTTsbfxg4EFx
+# OqlLjHAIdDF+BuW5a3vkEufb+uMVmiVYA5nYzX48zGzDJePr/iOCZNgS6R8zzXu2
+# a8ZkHuSzCHPnMRqSpZAsL4oNCJ1gN9CrMbSQampSosO82RLguYnYZj/m30gS7+y+
+# w/B+4Wpew3Tp8ALFVu4baE053UvEkIl0PqXPNCUS/Tkb/eRvEJhJEx8g84ELWCI+
+# ye3RIkupV3YLZBCauQ8r0Wm7zdQbAVebFQrA+g3gmKDZAryWgmVYPLl9eEA1Txhi
+# qSJXkFN80wVPpKKWNSRadoQmh6RPBryGaU21yKGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg/yQu7mVE6GEhnENIuorsIzxuJdgrADb3J8MF8c2uKa8CCCYPW7mGmim+
-# GA8yMDI2MTIwOTEyMzQyN1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg50fAfQwCQFUH7QfAk1vZKFKeZb+zCmjqm3QBa07lA3YCCB8+1CdlRks4
+# GA8yMDI2MTIxMTA3MjQyM1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -762,18 +831,18 @@ function Initialize-MbtGuiScenarioSignIn {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDI3WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgf2DisWCbmdIwOyWJhNQf4JdW1csZ
-# lwHXcaunnwzxBJcwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg+a5yqNimy4IlskRxPHyboIGjsSDK
+# dTVvPx21kqMfNgswgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCeZkzSDRBe
-# bJtZq0koVJLettzpz6CtwMVhj7y77tTvlAIhAIK2fObu69j9016Z+AlXR1xoZPa8
-# zmTdyphuQj9vriw8
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIE8CdKgqoRNs
+# ny39bz0LJLsjCMejP8KHWIZAhpKsssogAiAbyVVlekjwCQqfSZBdpXoHW1hSTdsh
+# LmTWZEKj2QF0fw==
 # SIG # End signature block

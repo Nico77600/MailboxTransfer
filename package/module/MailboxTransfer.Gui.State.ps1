@@ -66,6 +66,10 @@ function New-MbtGuiState {
         PrimaryId = ''; ArchiveId = ''; PrimaryIdValue = ''; ArchiveIdValue = ''
         # an import into a mailbox of an Exchange Server (on-premises): ImDest onprem, the server, the address of the mailbox, the access of the Windows account
         ImDest = 'cloud'; ExServer = ''; ExAddress = ''; ExAccess = 'Impersonation'; ExProblem = ''; WinAccount = ''
+        # the mailbox of an export or a copy read on an Exchange Server (on-premises): SrcKind onprem, the server, the address, the access, the account (windows: the one running the console; other: SrcUser and a password kept in memory only)
+        SrcKind = 'cloud'; SrcServer = ''; SrcAddress = ''; SrcAccess = 'Impersonation'; SrcAccount = 'windows'; SrcUser = ''; SrcConnected = $false; SrcConnecting = $false; SrcProblem = ''; SrcTech = ''; SrcWho = ''
+        # a copy that writes into an Exchange Server (McDest onprem: the server, the address and the access are ExServer, ExAddress and ExAccess)
+        McDest = 'cloud'
         SetupReturn = -1; AuthEdit = $false; ConfigPath = ''
         RpPath = ''; RpCheck = $null; RpChecking = $false; RpLevel = 'Automatic'; RpDest = ''; RpKeep = $false
         OpSrc = 'pst'; OpPath = ''; OpInfo = $null
@@ -107,7 +111,7 @@ function New-MbtGuiWindow {
         -Engine: the adapter (real or fake). -Theme: System (like Windows), Light, Dark.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$Engine, [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System', [string]$WorkFolder, [string]$EntryScript, [string]$Version = '1.5.2')
+    param([Parameter(Mandatory)]$Engine, [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System', [string]$WorkFolder, [string]$EntryScript, [string]$Version = '1.6.0')
 
     $look = Initialize-MbtGuiTheme -Theme $Theme
     $xaml = Get-Content -LiteralPath (Join-Path $script:GuiRoot 'module\MailboxTransfer.Gui.xaml') -Raw
@@ -244,6 +248,7 @@ function Update-MbtGuiStepper {
     # the mailbox the task works on: the one that is open (a shared or another user's mailbox, or the target of an import), else the signed-in one
     $opened = switch ($s.Task) { 'export' { $s.Shared } 'import' { Get-MbtGuiImportTarget } default { '' } }
     if ($s.Task -eq 'import' -and $s.ImDest -eq 'onprem' -and $s.ExAddress) { $ctx += ' ' + [char]0x00B7 + ' ' + $s.ExAddress + ' (Exchange Server)' }
+    elseif ($s.Task -in 'export', 'mailcopy' -and $s.SrcKind -eq 'onprem' -and $s.SrcConnected) { $ctx += ' ' + [char]0x00B7 + ' ' + $s.SrcAddress + ' (Exchange Server)' }
     elseif ($s.Task -in 'export', 'import', 'mailcopy' -and $s.Signed) { $ctx += ' ' + [char]0x00B7 + ' ' + $(if ($opened) { $opened } else { $s.Mailbox }) }
     $g.C.StepperContext.Text = $ctx
 }
@@ -418,10 +423,10 @@ function Step-MbtGuiTick {
 #endregion
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBoz+VU2CyygBqZ
-# e+5BaEFLAKdaDrmOlnzeLyYF+W+aMKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD3hiAOtNbyuxPC
+# SJ33rK5R1V1oS1jx7OzPEvMC7baAP6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -493,28 +498,28 @@ function Step-MbtGuiTick {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCAxgvVwIYY
-# yOaNpR23komwduH6j3GpUoWzOopG8BQOKzANBgkqhkiG9w0BAQEFAASCAgB+v9jH
-# ZN0dlyYhJaWa7T5zfpHoKD3CpFZb/4FGP50aQ3yUsT9lKogW0Ziuem5y9f7VzpID
-# Om4tyoCV4SRMHWlBDCwJuezGTafHZeXMqi/RbF/LBvpFIQ6+hMxZFZ9/YT0ixVeX
-# ouGw6MjCuZQH9ZtMCwjI5gW2ooiPdjQs6lu90U38//RQHUmZOORtCvwLwlzF/6tR
-# 87cggjR9jLVakUyfOINbHGBGBonhC0fiAPRMOxmiPjNC32rZKkWD1N4ieHMrqDDd
-# FmiyMvXbZ4529A5mPdx5O5kWztz5Ih79MXEvW6WeklP1oT/8UlZ8ON+ci5l//M4X
-# UXG6IfMVSSQEybPw+HJQdrlGVwP/4VrqEjJcNozuUbVbcDgKRvFkpM/rzeyf/Mst
-# IWkxw6ByPNfE9+XCkhpFNPUSyAoJyh0RMmtqRHI9oo+aRAmhFtS0sJoR7BAPIWML
-# DPS/9rGlNYo3icX1bcDQxGAHFeJE86o0tIFgj6aiW+/KiF6ucjiNjpbsGX4GXmFi
-# 6pjoWM3AIsfM6GwRPQiqqz8JEBa4lvQ7ZmpqkyO15t9iBuYm1yO37w6iI+x1F1eW
-# FDNREbaMkryHlUj41HLjEM5df43dLXLyXNGXGB2gYmQcS7Q8DBj72sKN0jG9+nOS
-# sUQVZPXPeysvGyhr4jc7bcK02y8lvEEt3sZwT6GCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCA3aA8NkMI/
+# dZjn4R6layjzZHFlapoLd+W7sfkzBqjU+zANBgkqhkiG9w0BAQEFAASCAgBpH5lA
+# p3t+qb5Qb09Cg7WlAwpfFJb6Q8LEeipCLPDIq2FVvutWpY6qTN6UCc6YBm36mUAW
+# 4BPFDpH3+oLmB7VT3T4AbX6PzNzRJNJyWhs89kyYu0shhaDJRszSbcp/vrVBs8Vk
+# /B4uHJSbCwHzU6k8GLohSWUeOOM17JjGiDOVvlYV2ZJMR6q44VAp5POtXZMq0Rh4
+# +L0mqWt6NBIpyiCb/ZzVGwS6+kH4w8O7AsMCpMqgbIFhwbH2aEl04uNL3r7+W2zv
+# hZeFxeXUGXTanJBNd36T+RjXbG0gJPgWgCG+MO5lSqBT7OlkqGlOXPAPJmn/2dNN
+# SR02cUEDA/vzG4sY/x3sj5j+h+sKqvzB0RZ8bXxdhLKFU4e7nUBtKMLqAOrXLiTW
+# 4GhThoTvj6I+1eO73Jgu2M5jo8UPZVjgQsgRARgO8mDnTcRE5XQg5DPybGivJFEQ
+# j1jCI6KdrFeaISVTZ+SQgPYNSk/n1zOzhDURD/SDy47zN/GPio3Q/ZQF1NdQBLYs
+# q/Gv+aIpTqg0+e4WtJy/sLN9m3kVGfcu61gm75nYoml8p1JkDLG4fgGyvu8miY0M
+# jMRz/X3guZ5TvsEETxA0i3r/JYSLFz70FahWl5qkb5yPSO+Y6GheABdU1KX34YRP
+# QVDFeVp8Ak0n64JaTmQ711QWgmjc1gC4VOmwn6GCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQguMBAF9jdTUcBx3OMmizX+yNpPHgcS/Saejf0IVRkfnACCETQUhawdLQ3
-# GA8yMDI2MTIxMDIwMTkyMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQguefpHPzqeVlEN7wWd/s1RyIhA0wMN2Y/28fy0hNtRj0CCCCjSnZA4M1R
+# GA8yMDI2MTIxMTA3MjQyM1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -608,18 +613,18 @@ function Step-MbtGuiTick {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjEwMjAxOTIxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgVqtMfQqEzwsNVrvAhMizZZjQALUF
-# vt9lc/DptVGVbtowgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg1KcCUdLERF8CjQn9rPrStCH2moJU
+# nwrJGnxgypeDPt0wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIC0736+h2VZm
-# BLClpny3rUvsokpdmNuxd1DpMfnBfvKaAiEAmlQ4BvZaMT1/tqDQ6HRxYqT6lC8E
-# 1oO9vmHMHMwj46w=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCICZ0+fZrE1to
+# jm5V6p2q8jaTNsoAmurpUQoJKXUd/IP6AiAwoXx4NOcd7RYTsClH4Vhhb50iJ28Z
+# +ydch0I8bW74HA==
 # SIG # End signature block

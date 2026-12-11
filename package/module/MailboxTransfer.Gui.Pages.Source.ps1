@@ -141,7 +141,16 @@ function Get-MbtGuiWindowsAccount {
     $s = $script:Gui.S
     $set = [string](Get-MbtGuiProp $s 'WinAccount' '')
     if ($set) { return $set }
-    return "$env:USERDOMAIN\$env:USERNAME"
+    # as the command line names it: under runas /netonly the account that signs in to Exchange is the network one, not the one of the session
+    if (-not (Get-MbtGuiProp $script:Gui 'RunningAccount' $null)) {
+        $name = "$env:USERDOMAIN\$env:USERNAME"
+        try {
+            if (-not ('MailboxTransfer.WindowsLogon' -as [type]) -and (Get-Command Initialize-MbtEngine -ErrorAction SilentlyContinue)) { Initialize-MbtEngine }
+            if ('MailboxTransfer.WindowsLogon' -as [type]) { $name = [MailboxTransfer.WindowsLogon]::RunningAccount($true) }
+        } catch { Write-Verbose "running account: $_" }
+        $script:Gui.RunningAccount = $name
+    }
+    return [string]$script:Gui.RunningAccount
 }
 
 function Test-MbtGuiExchangeTarget {
@@ -180,7 +189,7 @@ function New-MbtGuiExchangeServerCard {
     $items.Add((New-GuiText 'How the tool may open it' 'Label'))
     $items.Add((New-GuiOption -Type Radio -Group exacc -Title 'Impersonation (recommended)' -Hint 'A service account given the ApplicationImpersonation role by an Exchange administrator, limited to the mailboxes to fill. One right for all of them; set up once (Setup guide, chapter 12).' -Checked ($s.ExAccess -ne 'FullAccess') -OnChange { $s.ExAccess = 'Impersonation' }.GetNewClosure()))
     $items.Add((New-GuiOption -Type Radio -Group exacc -Title 'Full Access on this mailbox' -Hint 'The account was given Full Access on this mailbox (Add-MailboxPermission). Simple for one or two mailboxes. A right just given can take some time to apply.' -Checked ($s.ExAccess -eq 'FullAccess') -OnChange { $s.ExAccess = 'FullAccess' }.GetNewClosure()))
-    $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**Signs in as $account**, the Windows account running this console (Kerberos, else NTLM). To use another account, close the console and start it again as that account (Shift + right-click, Run as different user). No password is typed or kept here."))
+    $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**Signs in as $account** (Kerberos, else NTLM). To use another account, close the console and start it again as that account (Shift + right-click, Run as different user). No password is typed or kept here."))
     if ($s.ExProblem) { $items.Add((New-GuiMessage -Kind warn -Icon warn -Text $s.ExProblem)) }
     $items.Add((New-GuiText 'The connection and the right to open the mailbox are checked on the next page, before anything is written.' 'Hint'))
     return (New-GuiCard -Title 'Exchange Server' -Info 'on-premises' -Content $items.ToArray())
@@ -336,6 +345,179 @@ function Build-MbtGuiImportPlanPage {
     $mailbox = Get-MbtGuiImportTarget
     Set-MbtGuiActions -Footer (Get-MbtGuiPlanFooter) -Label "Start the import into $mailbox" -Icon play -Enabled ($s.Confirmed -and $s.PlanState -eq 'ok') -OnClick { Start-MbtGuiRun }
     return (New-GuiStack @((New-MbtGuiVerifyBottom -Columns (New-GuiTwoColumns -Left $left -Right $right -LeftWidth 520) -Task import -Include @('conc', 'retry', 'reconcile', 'tries', 'awake'))))
+}
+
+#endregion
+
+#region An Exchange Server (on-premises) as the source of an export or a copy ---------------------------------------------------
+
+function Get-MbtGuiSourceReady {
+    <# The mailbox that is read can be looked into: the sign-in to Microsoft 365 is made, or the Exchange Server is connected. #>
+    $s = $script:Gui.S
+    if (Get-MbtGuiSourceOnPrem) { return [bool]$s.SrcConnected }
+    if (Get-MbtGuiCopyCloudRequirement) { return $false }
+    return [bool]$s.Signed
+}
+
+function Get-MbtGuiSourceAccount {
+    <# The Windows account that signs in to the Exchange Server that is read: the one typed, or the one running the console. #>
+    $s = $script:Gui.S
+    if ($s.SrcAccount -eq 'other' -and ([string]$s.SrcUser).Trim()) { return ([string]$s.SrcUser).Trim() }
+    return (Get-MbtGuiWindowsAccount)
+}
+
+function Test-MbtGuiExchangeSourceInput {
+    <# What is wrong with what was typed for the Exchange Server that is read, in plain words; empty when it looks right (the connection itself is made by Connect). #>
+    $g = $script:Gui; $s = $g.S
+    $server = ([string]$s.SrcServer).Trim()
+    if (-not $server) { return 'Type the name of the Exchange Server, for instance mail.contoso.com (the name used for Outlook on the web).' }
+    if ($server -match '^http://') { return 'The server must be reached over https: type its name only (mail.contoso.com), or an address that starts with https://.' }
+    if ($server -match '\s') { return 'The server name cannot contain a space.' }
+    $address = ([string]$s.SrcAddress).Trim()
+    if (-not $address) { return 'Type the e-mail address of the mailbox to read (its primary SMTP address).' }
+    if ($address -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return "'$address' is not an e-mail address." }
+    if ($s.SrcAccount -eq 'other') {
+        $user = ([string]$s.SrcUser).Trim()
+        if (-not $user) { return 'Type the account, like CONTOSO\svc-mailboxtransfer or svc-mailboxtransfer@contoso.com.' }
+        if ($user.StartsWith('-')) { return 'The account cannot start with a dash.' }
+        $secure = Get-MbtGuiProp $g 'SrcPassword' $null
+        if ($secure -isnot [securestring] -or $secure.Length -eq 0) { return 'Type the password of the account. It stays in the memory of this console and is never saved.' }
+    }
+    return ''
+}
+
+function Clear-MbtGuiSourceBrowse {
+    <# Nothing of the mailbox that was looked at stays: no selection, no folders, no locations. #>
+    $g = $script:Gui; $s = $g.S
+    $g.ExportSelection = [pscustomobject]@{ Entries = @(); Items = 0L; Bytes = 0L; Folders = 0; UnknownSize = 0; SubtreeUnread = $false }
+    if ($g.Browsers.ContainsKey('export')) { Set-MbtGuiBrowserRoots -Browser $g.Browsers['export'] -Roots @() }
+    $s.Locations = @(); $s.LocationChecked = @{}; $s.ArchiveState = $null; $s.PlanState = 'idle'; $s.Confirmed = $false
+}
+
+function Set-MbtGuiSourceKind {
+    <# The first question of the From page: the mailbox is in Microsoft 365, or on an Exchange Server of the organisation. #>
+    param([Parameter(Mandatory)][ValidateSet('cloud', 'onprem')][string]$Kind)
+    $g = $script:Gui; $s = $g.S
+    if ($s.SrcKind -eq $Kind) { return }
+    $s.SrcKind = $Kind
+    $s.SrcProblem = ''; $s.SrcTech = ''; $s.SrcConnecting = $false
+    if ($s.SrcConnected) { $s.SrcConnected = $false; try { & $g.Engine.ExchangeDisconnect } catch { Write-Verbose "disconnect: $_" } }
+    Clear-MbtGuiSourceBrowse
+    if ($Kind -eq 'cloud' -and $s.Signed) { Read-MbtGuiLocations }
+    Show-MbtGuiPage
+}
+
+function Start-MbtGuiExchangeSourceConnect {
+    <# Connect: signs in to the Exchange Server as the account, opens the mailbox, and looks up whether it has an archive. Nothing is changed in the mailbox. #>
+    $g = $script:Gui; $s = $g.S
+    $s.SrcServer = ([string]$s.SrcServer).Trim(); $s.SrcAddress = ([string]$s.SrcAddress).Trim()
+    $problem = Test-MbtGuiExchangeSourceInput
+    if ($problem) { $s.SrcProblem = $problem; $s.SrcTech = ''; Show-MbtGuiPage; return }
+    $s.SrcProblem = ''; $s.SrcTech = ''; $s.SrcConnecting = $true; $s.SrcConnected = $false
+    Clear-MbtGuiSourceBrowse
+    $user = if ($s.SrcAccount -eq 'other') { ([string]$s.SrcUser).Trim() } else { '' }
+    $password = $null
+    if ($user) { $password = $g.SrcPassword; $g.SrcPasswordFor = "$user|" + (Get-MbtGuiServerHost $s.SrcServer).ToLowerInvariant() }
+    Show-MbtGuiPage
+    & $g.Engine.ExchangeConnect $s.SrcServer $s.SrcAddress $s.SrcAccess $user $password {
+        param($info)
+        $s.SrcConnecting = $false; $s.SrcConnected = $true; $s.SrcWho = [string]$info.Account
+        $s.Locations = @($info.Locations); $s.ArchiveState = $info.Archive; $s.LocationChecked = @{}
+        foreach ($l in $s.Locations) { $s.LocationChecked[$l.Kind] = $true }
+        Sync-MbtGuiLocationRoots
+        Show-MbtGuiPage
+    }.GetNewClosure() {
+        param($msg)
+        $s.SrcConnecting = $false; $s.SrcConnected = $false
+        $s.SrcProblem = [string]$msg; $s.SrcTech = ''
+        Show-MbtGuiPage
+    }.GetNewClosure()
+}
+
+function New-MbtGuiSourceKindCard {
+    <# The first question of the From page of an export and of a copy: is the mailbox in Microsoft 365 or on an Exchange Server of the organisation? #>
+    $s = $script:Gui.S
+    $cloud = New-GuiOption -Type Radio -Group srckind -Title 'In Microsoft 365 (Exchange Online)' -Hint 'The usual case: the mailbox is in the cloud. You sign in with a Microsoft 365 account.' -Checked ($s.SrcKind -ne 'onprem') -Margin '0' -OnChange { Set-MbtGuiSourceKind 'cloud' }.GetNewClosure()
+    $onprem = New-GuiOption -Type Radio -Group srckind -Title 'On an Exchange Server of your organisation (on-premises)' -Hint 'Exchange 2016, 2019 or Subscription Edition, in your own servers. No Microsoft 365 sign-in: a Windows account signs in to Exchange.' -Checked ($s.SrcKind -eq 'onprem') -OnChange { Set-MbtGuiSourceKind 'onprem' }.GetNewClosure()
+    $what = New-GuiMore -Summary 'Not sure?' -Content @((New-GuiText 'Open the mailbox in Outlook on the web. If the address in the browser starts with outlook.office.com or outlook.cloud.microsoft, the mailbox is in Microsoft 365. If it is a name of your company (mail.contoso.com/owa), it is on an Exchange Server: that name is the server to type below. Ask your Exchange administrator when in doubt.' 'Hint'))
+    return (New-GuiCard -Title 'Where is the mailbox?' -Content @($cloud, $onprem, $what))
+}
+
+function New-MbtGuiExchangeSourceCard {
+    <# The Exchange Server that is read: connected (what it is connected as, Disconnect), or the fields and Connect. Plain words: what each choice means and who sets it up. #>
+    $g = $script:Gui; $s = $g.S
+    $items = [Collections.Generic.List[object]]::new()
+    $hostName = Get-MbtGuiServerHost $s.SrcServer
+    $how = if ($s.SrcAccess -eq 'FullAccess') { 'Full Access' } else { 'impersonation' }
+    if ($s.SrcConnected) {
+        $items.Add((New-GuiFacts @(@('Server', $hostName), @('Mailbox', [string]$s.SrcAddress), @('Signed in as', [string]$s.SrcWho), @('Access', $how))))
+        $items.Add((New-GuiMessage -Kind ok -Icon check -Text "Connected. **$($s.SrcWho)** opens **$($s.SrcAddress)** on $hostName ($how). Nothing is changed in the mailbox."))
+        $out = New-GuiButton -Text 'Disconnect' -Small -Icon x -OnClick {
+            try { & $g.Engine.ExchangeDisconnect } catch { Write-Verbose "disconnect: $_" }
+            $s.SrcConnected = $false; $s.SrcWho = ''; Clear-MbtGuiSourceBrowse; Show-MbtGuiPage
+        }.GetNewClosure()
+        $out.Margin = [Windows.Thickness]::new(0, 10, 0, 0); $out.HorizontalAlignment = 'Left'
+        $items.Add($out)
+        return (New-GuiCard -Title 'Exchange Server' -Right (New-GuiPill 'Connected' 'ok') -Content $items.ToArray())
+    }
+    $account = Get-MbtGuiWindowsAccount
+    $items.Add((New-GuiText 'Exchange Server' 'Label'))
+    $items.Add((New-GuiTextBox -Text $s.SrcServer -Automation 'Exchange Server' -OnChange { param($x, $e) $s.SrcServer = $x.Text.Trim() }.GetNewClosure()))
+    $items.Add((New-GuiText 'The name used for Outlook on the web, for instance mail.contoso.com. The tool adds /EWS/Exchange.asmx (Exchange Web Services).' 'Hint'))
+    $items.Add((New-GuiText 'Mailbox to read' 'Label'))
+    $items.Add((New-GuiTextBox -Text $s.SrcAddress -Automation 'Mailbox address' -OnChange { param($x, $e) $s.SrcAddress = $x.Text.Trim() }.GetNewClosure()))
+    $items.Add((New-GuiText 'Its e-mail address (primary SMTP address), for instance alex@contoso.com.' 'Hint'))
+    $items.Add((New-GuiText 'Sign in as' 'Label'))
+    $items.Add((New-GuiOption -Type Radio -Group srcacc -Title 'The Windows account running this console' -Hint "$account (Kerberos, else NTLM). No password is typed or kept here." -Checked ($s.SrcAccount -ne 'other') -OnChange { $s.SrcAccount = 'windows'; Show-MbtGuiPage }.GetNewClosure()))
+    $items.Add((New-GuiOption -Type Radio -Group srcacc -Title 'Another account' -Hint 'A service account of the Exchange administrator. Its password stays in the memory of this console and is never saved: the console asks for it again when you continue such a job.' -Checked ($s.SrcAccount -eq 'other') -OnChange { $s.SrcAccount = 'other'; Show-MbtGuiPage }.GetNewClosure()))
+    if ($s.SrcAccount -eq 'other') {
+        $items.Add((New-GuiText 'Account' 'Label'))
+        $items.Add((New-GuiTextBox -Text $s.SrcUser -Automation 'Account' -OnChange { param($x, $e) $s.SrcUser = $x.Text.Trim() }.GetNewClosure()))
+        $items.Add((New-GuiText 'Password' 'Label'))
+        $items.Add((New-GuiPasswordBox -Automation 'Password' -OnChange { param($x, $e) $g.SrcPassword = $x.SecurePassword }.GetNewClosure()))
+        $typed = Get-MbtGuiProp $g 'SrcPassword' $null
+        if ($typed -is [securestring] -and $typed.Length -gt 0) { $items.Add((New-GuiText 'A password is typed. Type it again to change it.' 'Hint')) }
+    }
+    $items.Add((New-GuiText 'How the tool may open it' 'Label'))
+    $items.Add((New-GuiOption -Type Radio -Group srcaccess -Title 'Impersonation (recommended)' -Hint 'A service account given the ApplicationImpersonation role by an Exchange administrator, limited to the mailboxes to read. One right for all of them; set up once (Setup guide, chapter 12).' -Checked ($s.SrcAccess -ne 'FullAccess') -OnChange { $s.SrcAccess = 'Impersonation' }.GetNewClosure()))
+    $items.Add((New-GuiOption -Type Radio -Group srcaccess -Title 'Full Access on this mailbox' -Hint 'The account was given Full Access on this mailbox (Add-MailboxPermission). Reading needs no write right. A right just given can take some time to apply.' -Checked ($s.SrcAccess -eq 'FullAccess') -OnChange { $s.SrcAccess = 'FullAccess' }.GetNewClosure()))
+    if ($s.SrcProblem) { $items.Add((New-GuiMessage -Kind bad -Icon x -Text ([string]$s.SrcProblem))) }
+    $connect = New-GuiButton -Text $(if ($s.SrcConnecting) { 'Connecting...' } else { 'Connect to the Exchange Server' }) -Accent -Icon key -Disabled:([bool]$s.SrcConnecting) -OnClick { Start-MbtGuiExchangeSourceConnect }
+    $connect.Margin = [Windows.Thickness]::new(0, 12, 8, 0); $connect.HorizontalAlignment = 'Left'
+    $items.Add($connect)
+    $items.Add((New-GuiText 'The tool signs in to Exchange Web Services and opens the mailbox. Nothing is changed in it.' 'Hint'))
+    return (New-GuiCard -Title 'Exchange Server' -Info 'on-premises' -Content $items.ToArray())
+}
+
+function New-MbtGuiExchangeSourceCheckRow {
+    <# The line of the Exchange Server that is read, on Verify: grey while the check runs, green once the plan is valid, red when it could not be. #>
+    $s = $script:Gui.S
+    $server = Get-MbtGuiServerHost $s.SrcServer
+    $who = Get-MbtGuiSourceAccount
+    $how = if ($s.SrcAccess -eq 'FullAccess') { 'Full Access' } else { 'impersonation' }
+    switch ($s.PlanState) {
+        'ok' { return (New-MbtGuiCheckRow -State ok -Text "Exchange Server $server" -Detail "$who opens $($s.SrcAddress) ($how)") }
+        'error' { return (New-MbtGuiCheckRow -State bad -Text "Exchange Server $server" -Detail 'see the message above: the server, the address or the right of the account') }
+        default { return (New-MbtGuiCheckRow -State wait -Text "Exchange Server $server" -Detail "the check signs in as $who and opens $($s.SrcAddress)") }
+    }
+}
+
+function Show-MbtGuiSourcePasswordDialog {
+    <# The console asks again for the password of the account that reads the Exchange Server of a job that is continued: it is never saved. OnSecret runs once the password is typed. #>
+    param([Parameter(Mandatory)][string]$User, [Parameter(Mandatory)][string]$Server, [Parameter(Mandatory)][scriptblock]$OnSecret, [string]$Problem = '')
+    $g = $script:Gui
+    $g.SrcPasswordTyped = $null
+    $box = New-GuiPasswordBox -Automation 'Password' -OnChange { param($x, $e) $g.SrcPasswordTyped = $x.SecurePassword }.GetNewClosure()
+    $parts = @((New-GuiText "This job reads the Exchange Server **$(Get-MbtGuiServerHost $Server)** as **$User**. Its password is never saved: type it again to continue." 'Body'), $box)
+    if ($Problem) { $parts += New-GuiMessage -Kind warn -Icon warn -Text $Problem }
+    $body = New-GuiStack $parts
+    $ask = {
+        $typed = Get-MbtGuiProp $g 'SrcPasswordTyped' $null
+        if ($typed -isnot [securestring] -or $typed.Length -eq 0) { Show-MbtGuiSourcePasswordDialog -User $User -Server $Server -OnSecret $OnSecret -Problem 'Type the password to continue.'; return }
+        $g.SrcPassword = $typed; $g.SrcPasswordFor = "$User|" + (Get-MbtGuiServerHost $Server).ToLowerInvariant(); $g.SrcPasswordTyped = $null
+        & $OnSecret
+    }.GetNewClosure()
+    Show-MbtGuiDialog -Title 'Password of the account' -Body $body -Buttons @(@{ Text = 'Cancel' }, @{ Text = 'Continue'; Accent = $true; Action = $ask })
 }
 
 #endregion
@@ -608,7 +790,8 @@ function Get-MbtGuiTargetArchive {
 function Start-MbtGuiTargetArchiveLookup {
     <# The application is going to write into a mailbox that is typed: look up whether it has an archive (Microsoft Graph, User.Read.All), once for each address. #>
     $g = $script:Gui; $s = $g.S
-    if ($s.AuthMode -ne 'app') { return }
+    if ($s.AuthMode -ne 'app' -or ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -eq 'onprem')) { return }
+    if ((Get-MbtGuiSourceOnPrem) -and -not $s.Signed) { return }
     $address = ([string]$s.McTarget).Trim()
     if ($address -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return }
     $key = $address.ToLowerInvariant()
@@ -656,10 +839,13 @@ function Get-MbtGuiMailCopyEnds {
     if (-not $found.Count) { $found.Add($(if ($s.McFromKind -in 'Primary', 'Archive') { [string]$s.McFromKind } else { 'Primary' })) }
     $fromKinds = @('Primary', 'Archive' | Where-Object { $found.Contains($_) })
     $both = ($fromKinds.Count -eq 2)
-    $from = if ($s.Shared) { [string]$s.Shared } else { [string]$s.Mailbox }
-    $app = ($s.AuthMode -eq 'app')
-    $to = if ($app) { ([string]$s.McTarget).Trim() } elseif ($s.Account) { [string]$s.Account } else { [string]$s.Mailbox }
-    $archive = Get-MbtGuiTargetArchive -Address $to -App $app
+    $from = Get-MbtGuiSourceMailbox
+    $fromServer = $(if (Get-MbtGuiSourceOnPrem) { Get-MbtGuiServerHost $s.SrcServer } else { '' })
+    $toOnPrem = ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -eq 'onprem')
+    $app = ($s.AuthMode -eq 'app') -and -not $toOnPrem
+    $to = if ($toOnPrem) { ([string]$s.ExAddress).Trim() } elseif ($app) { ([string]$s.McTarget).Trim() } elseif ($s.Account) { [string]$s.Account } else { [string]$s.Mailbox }
+    $toServer = $(if ($toOnPrem) { Get-MbtGuiServerHost $s.ExServer } else { '' })
+    $archive = if ($toOnPrem) { [pscustomobject]@{ State = 'Unasked'; Id = ''; Typed = $false; Detail = '' } } else { Get-MbtGuiTargetArchive -Address $to -App $app }
     $layout = if ($both) { Get-MbtGuiMailCopyLayout $archive } else { '' }
     # the parts: each reads one place of the source and writes into one place of the target
     $pairs = [Collections.Generic.List[object]]::new()
@@ -668,9 +854,13 @@ function Get-MbtGuiMailCopyEnds {
         $pairs.Add(@('Archive', $(if ($layout -eq 'Primary') { 'Primary' } else { 'Archive' })))
     } else { $pairs.Add(@($fromKinds[0], [string]$s.TgtLoc)) }
     $toKinds = @($pairs | ForEach-Object { $_[1] } | Select-Object -Unique)
-    $sameMailbox = [bool]($from -and $to -and $from -ieq $to)
+    # the same address in Exchange Online and on an Exchange Server are two mailboxes; on two Exchange Servers it is the same mailbox only on the same server
+    $sameSystem = if ($fromServer -and $toOnPrem) { $fromServer -ieq $toServer } elseif ($fromServer -or $toOnPrem) { $false } else { $true }
+    $sameMailbox = [bool]($from -and $to -and $from -ieq $to -and $sameSystem)
     [pscustomobject]@{
         From = $from; FromKinds = $fromKinds; FromKind = ($fromKinds -join ' + '); Both = $both; To = $to; ToKinds = $toKinds; ToKind = ($toKinds -join ' + '); ToPlaces = ($toKinds -join ' / ')
+        FromServer = $fromServer; ToServer = $toServer; ToOnPrem = $toOnPrem
+        FromLabel = "$from$(if ($fromServer) { " (Exchange Server $fromServer)" })"; ToLabel = "$to$(if ($toServer) { " (Exchange Server $toServer)" })"
         Layout = $layout; Pairs = $pairs.ToArray(); App = $app; Archive = $archive; Same = [bool]($sameMailbox -and @($pairs | Where-Object { $_[0] -eq $_[1] }).Count)
     }
 }
@@ -688,6 +878,8 @@ function Test-MbtGuiMailCopyTarget {
     <# What stops the copy from going on, in plain words, or $null. #>
     param([hashtable]$S)
     $ends = Get-MbtGuiMailCopyEnds
+    if ($ends.ToOnPrem) { $bad = Test-MbtGuiExchangeTarget; if ($bad) { return $bad } }
+    if ((Get-MbtGuiSourceOnPrem) -and -not $ends.ToOnPrem -and -not $S.Signed) { return 'Sign in to Microsoft 365 first: the card at the left signs the application in for the mailbox that receives the copy.' }
     if ($ends.App) {
         if (-not $ends.To) { return 'Type the address of the mailbox that receives the copy.' }
         if ($ends.To -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return 'Type the address of the mailbox like adele.vance@contoso.com.' }
@@ -725,18 +917,45 @@ function New-MbtGuiMailCopyFolderOptions {
     return $out.ToArray()
 }
 
+function New-MbtGuiCopyDestinationCard {
+    <# The first question of the To page of a copy: is the mailbox that receives in Microsoft 365 or on an Exchange Server of the organisation? #>
+    $g = $script:Gui; $s = $g.S
+    $setKind = {
+        param($kind)
+        if ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -eq $kind) { return }
+        $s.McDest = $kind; $s.ExProblem = ''; $s.PlanState = 'idle'; $s.Confirmed = $false; $g.McTargetArchive = $null
+        Show-MbtGuiPage
+    }.GetNewClosure()
+    $cloud = New-GuiOption -Type Radio -Group mcdest -Title 'In Microsoft 365 (Exchange Online)' -Hint 'The usual case: the mailbox is in the cloud.' -Checked ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -ne 'onprem') -Margin '0' -OnChange { & $setKind 'cloud' }.GetNewClosure()
+    $onprem = New-GuiOption -Type Radio -Group mcdest -Title 'On an Exchange Server of your organisation (on-premises)' -Hint 'Exchange 2016, 2019 or Subscription Edition. The Windows account running this console signs in to Exchange.' -Checked ([string](Get-MbtGuiProp $s 'McDest' 'cloud') -eq 'onprem') -OnChange { & $setKind 'onprem' }.GetNewClosure()
+    return (New-GuiCard -Title 'Where is the mailbox that receives?' -Content @($cloud, $onprem))
+}
+
 function Build-MbtGuiMailCopyToPage {
     $g = $script:Gui; $s = $g.S
     if ($s.AuthMode -eq 'app') { Start-MbtGuiTargetArchiveLookup }
     $ends = Get-MbtGuiMailCopyEnds
+    $onSrc = Get-MbtGuiSourceOnPrem
     $s.McFromKind = if ($ends.Both) { 'All' } else { [string]$ends.FromKinds[0] }
     $sel = $g.ExportSelection
     $how = New-GuiCard -Title 'How the copy works' -Content @(
         (New-GuiText 'It has two parts, one after the other. First what you chose is read from the mailbox and saved in a store on this PC. Then the store is added to the mailbox that receives the copy.' 'Body'),
         (New-GuiText 'The mailbox you copy from is only read. When the copy is over, the store stays on this PC: it is the proof of what was read, and the point where a stopped copy continues.' 'Body'))
-    $left = New-GuiStack @((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s)), $how)
+    $leftParts = [Collections.Generic.List[object]]::new()
+    $leftParts.Add((New-MbtGuiCopyDestinationCard))
+    if ($ends.ToOnPrem) { $leftParts.Add((New-MbtGuiExchangeServerCard)) }
+    elseif ($onSrc) { $leftParts.Add((New-MbtGuiSignInCard 'copyto')) }
+    $leftParts.Add((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s))); $leftParts.Add($how)
+    $left = New-GuiStack $leftParts.ToArray()
     $items = [Collections.Generic.List[object]]::new()
-    if ($ends.App) {
+    if ($ends.ToOnPrem) {
+        $items.Add((New-GuiMessage -Kind info -Icon shield -Text '**Into a mailbox of the Exchange Server.** Its Primary mailbox, or its Archive (In-Place archive) when it has one. The connection and the right to open the mailbox are checked on the next page, before anything is written.'))
+    }
+    elseif ($ends.App -and $onSrc) {
+        $items.Add((New-GuiMessage -Kind info -Icon shield -Text "**The copy goes into $($ends.To), the mailbox the application works on** (the card at the left). The mailbox must be in the scope of the application."))
+        foreach ($i in @(New-MbtGuiTargetArchiveItem $ends)) { $items.Add($i) }
+    }
+    elseif ($ends.App) {
         $items.Add((New-GuiText 'Mailbox that receives the copy' 'Label'))
         $box = New-GuiTextBox -Text $s.McTarget -Automation 'Target mailbox address' -OnChange { param($x, $e) $s.McTarget = $x.Text; Update-MbtGuiMailCopyTo }
         Add-MbtGuiHandler $box 'LostFocus' { param($sender, $e) if ((Get-MbtGuiScreen) -eq 'mcTo') { $before = $g.McTargetArchive; Start-MbtGuiTargetArchiveLookup; if ($g.McTargetArchive -ne $before) { Show-MbtGuiPage } } }.GetNewClosure()
@@ -782,7 +1001,7 @@ function Build-MbtGuiMailCopyToPage {
     $items.Add((New-GuiMore -Summary 'More options' -Content @($mapBtn, $mapLine)))
     $problem = Test-MbtGuiMailCopyTarget $s
     if ($problem) { $items.Add((New-GuiMessage -Kind warn -Icon warn -Text $problem)) }
-    $right = New-GuiCard -Title 'Where to copy' -Info "$($ends.From) ($($ends.FromKind)) $([char]0x2192)" -Content $items.ToArray()
+    $right = New-GuiCard -Title 'Where to copy' -Info "$($ends.FromLabel) ($($ends.FromKind)) $([char]0x2192)" -Content $items.ToArray()
     Set-MbtGuiActions -Footer $(if ($problem) { $problem } else { 'Choose the mailbox and where in it the items go.' }) -Label 'Continue to Verify' -Enabled (-not $problem) -OnClick { Move-MbtGuiStep 1 }
     return (New-GuiStack @((New-GuiText 'Into which mailbox?' 'H2'), (New-GuiTwoColumns -Left $left -Right $right)))
 }
@@ -811,14 +1030,14 @@ function New-MbtGuiMailCopyConfirmCard {
         $line.Children.Add($pill) | Out-Null; $line.Children.Add($fi) | Out-Null; $line.Children.Add($ft) | Out-Null
         $lines.Add($line); $index++
     }
-    $from = New-GuiText "copied from **$($ends.From)** $mid $($ends.FromKind)" 'Body'; $from.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+    $from = New-GuiText "copied from **$($ends.FromLabel)** $mid $($ends.FromKind)" 'Body'; $from.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
     $target.Child = (New-GuiStack (@($eyebrow, $big) + $lines.ToArray() + @($from)))
     $volume = if ($SizeUnknown) { "$ItemsQuantity" } else { "$ItemsQuantity $mid $(if ($AtMost) { 'at most ' })$(Format-MbtGuiBytes $Bytes)" }
     $vol = New-GuiText $volume 'Big'; $vol.Margin = [Windows.Thickness]::new(0, 12, 0, 0)
     $sub = New-GuiText 'will be added to this mailbox.' 'Hint'; $sub.Margin = [Windows.Thickness]::new(0)
     $warn = New-GuiMessage -Kind warn -Icon shield -Text '**Adds only.** Nothing is deleted or overwritten. This tool cannot undo a copy: you would delete the items yourself.'
     $what = if ($Everything) { 'everything' } else { $ItemsQuantity }
-    $claim = "I checked: copy $what from $($ends.FromKind) of $($ends.From) into $($ends.ToPlaces) of $($ends.To) $mid $folderText"
+    $claim = "I checked: copy $what from $($ends.FromKind) of $($ends.FromLabel) into $($ends.ToPlaces) of $($ends.ToLabel) $mid $folderText"
     $box = New-GuiOption -Type Check -Title $claim -Checked $s.Confirmed -Margin '0,12,0,0' -OnChange {
         param($x, $e)
         $s.Confirmed = [bool]$x.IsChecked
@@ -863,8 +1082,8 @@ function Build-MbtGuiMailCopyPlanPage {
     $eta = Get-MbtGuiPlanEta -Task import -Bytes $bytes
     $etaText = if ($sizeUnknown) { 'cannot be estimated yet: Microsoft does not give the size of every folder in advance. It shows once the copy runs.' } else { "**$($eta.Text)**, mostly the second part: Microsoft accepts only about 4 GiB per hour into one mailbox" }
     $sizeText = if ($sizeUnknown) { 'size unknown before the check' } else { "$(if ($period.Active) { 'at most ' })$(Format-MbtGuiSelectionSize $sel)" }
-    $intoText = if ($ends.Both) { "$($ends.To) $mid Primary part into the $($ends.Pairs[0][1]), Archive part into the $($ends.Pairs[1][1])" } else { "$($ends.To) $mid $($ends.ToKind) mailbox" }
-    $factRows = @(@('From', "$($ends.From) $mid $($ends.FromKind) $mid **only read**"), @('Into', $intoText), @('Store', "$store (stays on this PC)"),
+    $intoText = if ($ends.Both) { "$($ends.ToLabel) $mid Primary part into the $($ends.Pairs[0][1]), Archive part into the $($ends.Pairs[1][1])" } else { "$($ends.ToLabel) $mid $($ends.ToKind) mailbox" }
+    $factRows = @(@('From', "$($ends.FromLabel) $mid $($ends.FromKind) $mid **only read**"), @('Into', $intoText), @('Store', "$store (stays on this PC)"),
         @('Size', "$(if ($everything) { 'Everything: ' })$itemsQuantity $mid $sizeText"), @('Time', (New-GuiText $etaText 'Body')))
     $facts = New-GuiFacts $factRows
     $warn = New-GuiMessage -Kind warn -Icon clock -Text '**This is a long job.** The first part is quick, the second is not: Microsoft accepts only about 4 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like: the part that is finished is not done again, and no item is added twice.'
@@ -874,9 +1093,15 @@ function Build-MbtGuiMailCopyPlanPage {
     $drive = if ($s.WorkFolder -match '^([A-Za-z]:)') { $Matches[1].ToUpperInvariant() } else { 'the disk' }
     $enough = ($null -eq $free) -or ($need -le $free)
     $diskRow = New-MbtGuiCheckRow -State $(if ($enough) { 'ok' } else { 'bad' }) -Text $(if ($enough) { 'Enough disk space for the store' } else { 'Not enough disk space for the store' }) -Detail $(if ($bytes -le 0) { "$(if ($null -ne $free) { Format-MbtGuiBytes $free } else { 'unknown' }) free on $drive" } else { "about $(Format-MbtGuiBytes $need) needed, $(if ($null -ne $free) { Format-MbtGuiBytes $free } else { 'unknown' }) free on $drive" })
-    $placeRow = New-MbtGuiCheckRow -State $(if ($ends.Same) { 'bad' } else { 'ok' }) -Text $(if ($ends.Same) { 'The mailbox you copy from is the target' } else { 'A different place' }) -Detail "from $($ends.From) ($($ends.FromKind)) into $($ends.To) ($($ends.ToKind))"
-    $ruleRow = New-MbtGuiCheckRow -State ok -Text $(if ($ends.App) { 'The application writes into the target' } else { 'You write into your own mailbox' }) -Detail $(if ($ends.App) { 'the target must be in the scope of the application; the check above looks at it' } else { "$($ends.To), the account that is signed in (a delegated sign-in cannot write into another mailbox)" })
-    $checkRows = @($g.PlanHolder, (New-MbtGuiSignInCheckRow), $placeRow, $ruleRow, $diskRow)
+    $placeRow = New-MbtGuiCheckRow -State $(if ($ends.Same) { 'bad' } else { 'ok' }) -Text $(if ($ends.Same) { 'The mailbox you copy from is the target' } else { 'A different place' }) -Detail "from $($ends.FromLabel) ($($ends.FromKind)) into $($ends.ToLabel) ($($ends.ToKind))"
+    $ruleRow = if ($ends.ToOnPrem) { New-MbtGuiCheckRow -State ok -Text 'The account writes into the Exchange Server' -Detail "the account running this console writes into $($ends.To); the check below opens the mailbox" }
+        else { New-MbtGuiCheckRow -State ok -Text $(if ($ends.App) { 'The application writes into the target' } else { 'You write into your own mailbox' }) -Detail $(if ($ends.App) { 'the target must be in the scope of the application; the check above looks at it' } else { "$($ends.To), the account that is signed in (a delegated sign-in cannot write into another mailbox)" }) }
+    # the Exchange Server that receives is checked with the plan; the sign-in to Microsoft 365 is a line of its own when an Exchange Server is read and Microsoft 365 receives
+    $targetRow = $null
+    if ($ends.ToOnPrem) { $g.AccessHolder = [Windows.Controls.ContentControl]::new(); $g.AccessHolder.Content = New-MbtGuiExchangeCheckRow; $targetRow = $g.AccessHolder }
+    elseif (Get-MbtGuiSourceOnPrem) { $targetRow = New-MbtGuiCloudSignInCheckRow }
+    $sourceRow = if (Get-MbtGuiSourceOnPrem) { $g.SourceHolder = [Windows.Controls.ContentControl]::new(); $g.SourceHolder.Content = New-MbtGuiExchangeSourceCheckRow; $g.SourceHolder } elseif ($ends.ToOnPrem) { New-MbtGuiCloudSignInCheckRow } else { New-MbtGuiSignInCheckRow }
+    $checkRows = @($g.PlanHolder, $sourceRow, $targetRow, $placeRow, $ruleRow, $diskRow)
     $checks = New-GuiCard -Title 'Checks' -Content $checkRows
     $left = New-GuiStack @($checks, (New-GuiCard -Title 'What will be done' -Content @($ol, $facts, $warn)))
     $before = New-GuiCard -Title 'Before you start' -Content @((New-GuiText ([char]0x2022 + '  Keep the PC plugged in and awake (the console does this for you).') 'Body'), (New-GuiText ([char]0x2022 + '  The mailbox you copy from is only read. The store stays on this PC after the copy: it is the proof of what was read.') 'Body'), (New-MbtGuiSleepInfo))
@@ -891,10 +1116,10 @@ function Build-MbtGuiMailCopyPlanPage {
 #endregion
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD6QEoKhwc1lI2v
-# RatBzITinatEcqmH50W+IGmLRzcf26CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCLmYVgFCEhwr9X
+# D9sSgBbDl328UahinepUAmPaylI9DqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -966,28 +1191,28 @@ function Build-MbtGuiMailCopyPlanPage {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCTCIFnqWz8
-# dTQ8lWe6yipnLHRDNAVLzNEZFyixTi23VjANBgkqhkiG9w0BAQEFAASCAgBcxikK
-# ZhKZ26lOe8MYysZ8ilDNRII+wKVh9MQX/F0UBjUKQt8bbs0gzE0EUALCBTsuTHH6
-# b4ub3x7l+2/9pYTY5NP4d0o6cgYpeDvm6Q/CBYt5aBNjG12og+n4VMPF77SE/32b
-# G9wYHcMJmD82Wg37GnkK7dqTzcIYz7NYZa9FmF3veCn/mf/hnWpAFwSxqVVJtdHk
-# AgJ0qzdH9pQbTjHtpE9h+5b3tvj9KpLQcH/s9iRwCpNMKCQFpWW69uDjbwnK+FmT
-# LPF5o+6987SMatHhZODWvwXUN2C9xVYaqKYYpJYWf0HaJutDUyn5/FZ1+GZ9SSsM
-# 4lEWsaxJw73w+I3jPeVTF4FWJ/xy+jKkvgbQCtDbOdmVbNdkdx5YtuJoZUYrMaL3
-# Yh6KVK8a3UyhRO4OWhqioQiSobWiIjzyrPj365eUYN1q6tlM+PGSUcM5Nw6B/wcZ
-# s2s1mv+DSqHejVAj1Y2IKAdCpg4aJuj8m+bs7MMy76Tx1Y9psnHjgolJHju6+bYs
-# skRsjHg9NUbP52ARRA2f/JHDGuXrNpc497GKUlN9IDwPodHx6kpohgLbJIkLj1IA
-# Bz8IMfcVdCBmbLJtyJFzo8xrWXdKhjP5A/rHt8eAlPA7oigPUgBIQjXzZpNsIUFD
-# SE6DmuGm/8hmhq4Bf/SAkZHAGosiUSEPNKLgeKGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCC9DDRAV0iC
+# TnhuYm5FAtW8rZtJP/ajLXghNfhzcFvvPjANBgkqhkiG9w0BAQEFAASCAgACIs28
+# wFyY6kS3HhBUWRBTMp1VQo/90vsRNhke3wCY8VSrW58NiIad7lQ0GStpRBRUrHda
+# rIyBWlOE8IvRbJIme+hf0Z5vPsO4i92907jt6M6js43MUa7fT2AM/4k9lRuYuHfc
+# fAsAnwPTRosbswp+lzE4hSV3Wj6YvAOKANVWOFmTD+E/lRQ992bYMlqN3YytYRsy
+# W1GZBqB6jEmKygO3Fx8szFVWCfTBUOk/YqZvSritOwxs18JFJsa0gfPy/0w/W+tC
+# DdNvMCE9wDP8nxWLBL01SWL26xvtPay8YAq/XNTXX2qmOcXIC6bhIzU/xjAczXiG
+# H9OBP7mAHgzOttEFkwqbpgViiSYfVSD49/kAQK80cX+Y2kJr6sI6e7t81tZ1pTya
+# H382i881R0MGMcgPIvCJX8Lj3FF9OKipCq8Z/TZvTEXrbp7o2vSLyQgqsKiYuAg/
+# uL45x0FQH0yplD1or+0L6SO30gD5xqOwtLPs+xk/kZoni1g+imF6GDawDpm5Xsl/
+# JSuZMvuWtPoeJJmyM/1saPDondmzuaimP1cVSOMuLhUjPXnrkj2VIrUPCkNldXXG
+# 1avwQCyzAI/UdM/06fZXK/LbvY8n4RQYlTvkF6orKe4rM+y/Y56hHERY3sl9nR+p
+# 47Ss0kGr1IRQ47qR/Zz2zbvrEkVKMlqITg5VBaGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg9EceCaaK5fKOgt5zgDF4L9P5bx0hGANAhfE8puoOupQCCBWc2DtsjWor
-# GA8yMDI2MTIwOTEyMzQyNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgUqwTPkK8Z4Tr3OIoLMdK+x4FEy9mhk57TOTyECjJOQsCCGnokJBrPXep
+# GA8yMDI2MTIxMTA3MjQyMlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1081,18 +1306,18 @@ function Build-MbtGuiMailCopyPlanPage {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDI1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg/orTt4AXj0A/7/c3GZHUPycvPJl1
-# ezx/BJ1Jv4tZmuwwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIyWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgTBURxchQ1JdDbVbioVX4uzj4k1bR
+# vqZ+3fqHuReJQpIwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIC5PCsH5O4cj
-# xOXjqzLWF7j6yoLQDq0HnwZ3g59tHg0aAiBHFZ82XOY08FRRjP9nb6VWGoaPqKf8
-# wxE68H7SSUqiSQ==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQDb69qkKki6
+# iK5X3MSlZTzxmLRDASzvi9N+ZI++XdVuQQIgb6Pb3K+mlQVcox6/xEA9r0DnckUP
+# 9pzAM4ZNp638au0=
 # SIG # End signature block

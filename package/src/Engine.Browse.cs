@@ -6,7 +6,9 @@
 //  writes to a console: every call takes a CancellationToken and an optional progress callback, and returns objects (the
 //  WPF console will drive them).
 //
-//  Two APIs, one view:
+//  A mailbox of an Exchange Server (on-premises) is read through Exchange Web Services alone: the same folders, rows and previews from one API (EwsClient).
+//
+//  Two APIs, one view, for Exchange Online:
 //    Microsoft Graph Mail API (Mail.Read, delegated)   Primary and main Archive. The archive is addressed as a mailbox of its own,
 //        /users/MBX:<mailbox guid>@<tenant id>/mailFolders... and /messages (how MailboxMessageReport reads it). Full headers.
 //    Mailbox import and export API (what the export uses)   Auxiliary archives (the Mail API does not reach them), the folders the
@@ -79,7 +81,7 @@ namespace MailboxTransfer
         public bool IsHidden;
         /// <summary>Folder class (IPF.Note, IPF.Appointment...) as the import-export API gives it; null for a Mail API folder.</summary>
         public string FolderClass;
-        /// <summary>MailApi or ImportExportApi: where the folder and its items are read from.</summary>
+        /// <summary>MailApi, ImportExportApi or Ews (an Exchange Server): where the folder and its items are read from.</summary>
         public string Source;
         /// <summary>A folder of Recoverable Items (the root "Recoverable Items" or a folder below it): read by the import-export API, exportable like any other.</summary>
         public bool Recoverable;
@@ -183,6 +185,8 @@ namespace MailboxTransfer
         public List<string> Notes = new List<string>();
         /// <summary>The Mail API gave the tree; false: the import-export API (auxiliary archive, or the Mail API refused).</summary>
         public bool FromMailApi;
+        /// <summary>The mailbox is on an Exchange Server: the folders, the counts and the sizes come from Exchange Web Services.</summary>
+        public bool FromEws;
         public string FallbackReason;
 
         /// <summary>Items and size over the whole tree; a folder whose size the service does not give is counted apart (see <see cref="BrowseTotals"/>).</summary>
@@ -240,7 +244,7 @@ namespace MailboxTransfer
         public string Importance, Sensitivity, ItemClass, FlagStatus, InternetMessageId, ConversationId, ChangeKey;
         public string[] Categories = new string[0];
         /// <summary>False for a row of the import-export API: the details come after the export, from the FastTransfer stream.</summary>
-        public bool HasDetails { get { return Source == MailboxBrowser.MailApi; } }
+        public bool HasDetails { get { return Source == MailboxBrowser.MailApi || Source == MailboxBrowser.EwsApi; } }
     }
 
     public sealed class BrowsePage
@@ -616,6 +620,8 @@ namespace MailboxTransfer
     {
         public const string MailApi = "MailApi";
         public const string ImportExportApi = "ImportExportApi";
+        /// <summary>Exchange Web Services: the way to the mailboxes of an Exchange Server (folders, rows, previews and export from one API).</summary>
+        public const string EwsApi = "Ews";
 
         const string MessageSelect = "id,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,createdDateTime,lastModifiedDateTime,changeKey,hasAttachments,importance,categories,flag,isRead,isDraft,internetMessageId,conversationId";
         // PR_MESSAGE_SIZE, PR_MESSAGE_CLASS, PR_SENSITIVITY: the Mail API has no property for them
@@ -667,16 +673,31 @@ namespace MailboxTransfer
             };
         }
 
-        /// <summary>A folder of Recoverable Items from the import-export API; mailApi: its messages are read through the Mail API (the folder ids are the same in both).</summary>
-        static BrowseFolder FromRecoverable(FolderInfo f, bool mailApi)
+        /// <summary>A folder of Recoverable Items from the import-export API; source MailApi: its messages are read through the Mail API (the folder ids are the same in both); Ews: an Exchange Server.</summary>
+        static BrowseFolder FromRecoverable(FolderInfo f, string source)
         {
             return new BrowseFolder
             {
                 Id = f.Id, ParentId = f.ParentFolderId, DisplayName = f.DisplayName, WellKnownName = f.WellKnownName, FolderClass = f.Type,
-                ChildFolderCount = f.ChildFolderCount, TotalItemCount = f.TotalItemCount, Source = mailApi ? MailApi : ImportExportApi, ExportFolderId = f.Id,
+                ChildFolderCount = f.ChildFolderCount, TotalItemCount = f.TotalItemCount, SizeBytes = f.TotalSize, Source = source, ExportFolderId = f.Id,
                 Recoverable = true, InExportTree = true
             };
         }
+
+        /// <summary>A folder of an Exchange Server: its size is the one of its messages (PR_MESSAGE_SIZE_EXTENDED), -1 when the server gave none.</summary>
+        static BrowseFolder FromEws(FolderInfo f)
+        {
+            return new BrowseFolder
+            {
+                Id = f.Id, ParentId = f.ParentFolderId, DisplayName = f.DisplayName, WellKnownName = f.WellKnownName, FolderClass = f.Type,
+                ChildFolderCount = f.ChildFolderCount, TotalItemCount = f.TotalItemCount, SizeBytes = f.TotalSize, Source = EwsApi, ExportFolderId = f.Id
+            };
+        }
+
+        /// <summary>A folder of the API this browser reads: Exchange Web Services for an Exchange Server, the import-export API otherwise.</summary>
+        BrowseFolder FromApi(FolderInfo f) { return Api.IsExchangeServer ? FromEws(f) : FromExport(f); }
+
+        static bool IsMailClass(string folderClass) { return string.IsNullOrEmpty(folderClass) || folderClass.StartsWith("IPF.Note", StringComparison.OrdinalIgnoreCase); }
 
         static BrowseFolder FromExport(FolderInfo f)
         {
@@ -724,7 +745,14 @@ namespace MailboxTransfer
         BrowseTree GetFolderTree(BrowseLocation location, bool includeRecoverable, CancellationToken ct, Action<BrowseProgress> progress)
         {
             var tree = new BrowseTree { Location = location };
-            if (location.HasMailApi)
+            if (Api.IsExchangeServer)
+            {
+                tree.FromEws = true;
+                Report(progress, "folders", 0, -1, "Exchange Web Services");
+                foreach (FolderInfo f in Api.GetFolderTree(location.MailboxId, ct)) tree.Folders.Add(FromEws(f));
+                if (!IncludeNonMailFolders) tree.Folders.RemoveAll(f => !IsMailClass(f.FolderClass));
+            }
+            else if (location.HasMailApi)
             {
                 try
                 {
@@ -744,7 +772,8 @@ namespace MailboxTransfer
                 tree.Notes.Add("Auxiliary archive: folders and items come from the import-export API (counts, sizes and dates of the items). The subject, sender and body are known after the export, from the FastTransfer stream (the previews of the store).");
             }
 
-            if (!tree.FromMailApi)
+            if (tree.FromEws) { }
+            else if (!tree.FromMailApi)
             {
                 Report(progress, "folders", 0, -1, "import-export tree");
                 foreach (FolderInfo f in Api.GetFolderTree(location.MailboxId, ct)) tree.Folders.Add(FromExport(f));
@@ -890,7 +919,7 @@ namespace MailboxTransfer
             bool mailOk = tree.FromMailApi;
             foreach (FolderInfo f in rt.Folders)
             {
-                BrowseFolder b = FromRecoverable(f, mailOk);
+                BrowseFolder b = FromRecoverable(f, mailOk ? MailApi : Api.IsExchangeServer ? EwsApi : ImportExportApi);
                 if (mailOk)
                 {
                     try
@@ -928,7 +957,8 @@ namespace MailboxTransfer
         public List<BrowseFolder> ListFolders(BrowseLocation location, BrowseFolder parent = null, CancellationToken ct = default(CancellationToken))
         {
             var result = new List<BrowseFolder>();
-            if (parent == null)
+            if (Api.IsExchangeServer) ListEwsFolders(location, parent, result, ct);
+            else if (parent == null)
             {
                 bool viaMail = false;
                 if (location.HasMailApi)
@@ -957,7 +987,7 @@ namespace MailboxTransfer
                     {
                         FolderInfo r = Api.GetFolder(location.MailboxId, RecoverableItems.RootWellKnown, ct);
                         r.DisplayName = RecoverableItems.TopName; r.ParentFolderId = null;
-                        result.Add(FromRecoverable(r, viaMail));
+                        result.Add(FromRecoverable(r, viaMail ? MailApi : ImportExportApi));
                     }
                     catch (GraphException ex) when (ex.StatusCode != 401) { }
                 }
@@ -969,7 +999,7 @@ namespace MailboxTransfer
                 foreach (FolderInfo c in Api.GetChildFolders(location.MailboxId, parent.ExportFolderId ?? parent.Id, ct))
                 {
                     if (isRoot && RecoverableItemsFolders != null && !RecoverableItemsFolders.Any(n => string.Equals(n, c.DisplayName, StringComparison.OrdinalIgnoreCase))) continue;
-                    BrowseFolder b = FromRecoverable(c, parent.Source == MailApi);
+                    BrowseFolder b = FromRecoverable(c, parent.Source == MailApi ? MailApi : ImportExportApi);
                     b.ParentId = parent.Id;
                     result.Add(b);
                 }
@@ -1007,6 +1037,38 @@ namespace MailboxTransfer
             }
             result.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path));
             return result;
+        }
+
+        /// <summary>The lazy view of a mailbox of an Exchange Server: the children of one folder (parent null: the first level, and Recoverable Items when they are asked for).</summary>
+        void ListEwsFolders(BrowseLocation location, BrowseFolder parent, List<BrowseFolder> result, CancellationToken ct)
+        {
+            if (parent == null)
+            {
+                foreach (FolderInfo f in Api.GetRootFolders(location.MailboxId, ct)) result.Add(FromEws(f));
+                if (IncludeRecoverableItems)
+                {
+                    try
+                    {
+                        FolderInfo r = Api.GetFolder(location.MailboxId, RecoverableItems.RootWellKnown, ct);
+                        r.DisplayName = RecoverableItems.TopName; r.ParentFolderId = null;
+                        result.Add(FromRecoverable(r, EwsApi));
+                    }
+                    catch (GraphException ex) when (ex.StatusCode != 401) { }
+                }
+            }
+            else if (parent.Recoverable)
+            {
+                bool isRoot = string.Equals(parent.Path, RecoverableItems.TopName, StringComparison.OrdinalIgnoreCase);
+                foreach (FolderInfo c in Api.GetChildFolders(location.MailboxId, parent.ExportFolderId ?? parent.Id, ct))
+                {
+                    if (isRoot && RecoverableItemsFolders != null && !RecoverableItemsFolders.Any(n => string.Equals(n, c.DisplayName, StringComparison.OrdinalIgnoreCase))) continue;
+                    BrowseFolder b = FromRecoverable(c, EwsApi);
+                    b.ParentId = parent.Id;
+                    result.Add(b);
+                }
+            }
+            else foreach (FolderInfo c in Api.GetChildFolders(location.MailboxId, parent.Id, ct)) result.Add(FromEws(c));
+            if (!IncludeNonMailFolders) result.RemoveAll(f => !f.Recoverable && !IsMailClass(f.FolderClass));
         }
 
         // ---------------------------------------------------------------------------------------------
@@ -1121,6 +1183,7 @@ namespace MailboxTransfer
 
         BrowsePage ListItemsCore(BrowseLocation location, BrowseFolder folder, BrowseItemsQuery query, CancellationToken ct, Action<BrowseProgress> progress)
         {
+            if (Api.IsExchangeServer) return ListEwsItems(location, folder, query, ct, progress);
             bool tokenFromExport = query.Token != null && query.Token.IndexOf("/admin/exchange/", StringComparison.OrdinalIgnoreCase) >= 0;
             bool useMail = location.HasMailApi && folder.Source == MailApi && !tokenFromExport;
             if (useMail)
@@ -1174,6 +1237,30 @@ namespace MailboxTransfer
                 if (!page.HasMore) yield break;
                 q.Token = page.NextToken;
             }
+        }
+
+        /// <summary>One page of the rows of a folder of an Exchange Server, in the order asked. The token of the next page is the offset of its first row.</summary>
+        BrowsePage ListEwsItems(BrowseLocation location, BrowseFolder folder, BrowseItemsQuery q, CancellationToken ct, Action<BrowseProgress> progress)
+        {
+            int offset = 0;
+            if (q.Token != null && (!q.Token.StartsWith("ews:", StringComparison.Ordinal) || !int.TryParse(q.Token.Substring(4), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out offset) || offset < 0))
+                throw new GraphException(0, "UnexpectedPageToken", "The page token is not one of this listing (an Exchange Server listing gives ews:<offset>).", null);
+            Report(progress, "items", offset, folder.TotalItemCount, folder.Path);
+            var page = new BrowsePage { Source = EwsApi };
+            int next;
+            try { page.Items = Api.Ews.ListRows(location.MailboxId, folder.ExportFolderId ?? folder.Id, offset, q.PageSize, q.Sort, q.Recipients, out next, ct); }
+            catch (GraphException ex) when (MailboxApi.IsContentNotReady(ex))
+            {
+                // the mailbox is moving or its database is not available now: the folder is there, its content is not readable yet
+                page.State = BrowseFolderState.ContentNotAvailable;
+                page.StateMessage = MailboxApi.ServiceMessageOf(ex);
+                page.NextToken = q.Token;
+                page.Notes.Add("The content of this folder is not available yet: Exchange answered \"" + page.StateMessage + "\" (" + ex.ErrorCode + "). The mailbox may be moving: ask again later.");
+                return page;
+            }
+            if (next >= 0) page.NextToken = "ews:" + next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Report(progress, "items", offset + page.Items.Count, folder.TotalItemCount, folder.Path);
+            return page;
         }
 
         BrowsePage ListMailItems(BrowseLocation location, BrowseFolder folder, BrowseItemsQuery q, CancellationToken ct, Action<BrowseProgress> progress)
@@ -1269,6 +1356,7 @@ namespace MailboxTransfer
         {
             var ids = new HashSet<string>(StringComparer.Ordinal);
             if (period == null || period.IsEmpty) return ids;
+            if (Api.IsExchangeServer) throw new NotSupportedException("The received date of the messages of an Exchange Server is in the listing of their folder (ItemInfo.Received): the Mail API is not asked.");
             string url = Graph.Url("/users/" + mailboxId + "/mailFolders/" + Esc(folderId) + "/messages?$filter=" + ReceivedFilter(period) + "&$select=id,receivedDateTime&$top=1000");
             foreach (JsonElement e in Graph.EnumerateValues(url, ct))
             {
@@ -1292,6 +1380,7 @@ namespace MailboxTransfer
         public BrowsePreview GetItemPreview(BrowseLocation location, BrowseItem row, BrowsePreviewOptions options = null, CancellationToken ct = default(CancellationToken))
         {
             if (options == null) options = new BrowsePreviewOptions();
+            if (Api.IsExchangeServer) return Api.Ews.GetPreview(location.MailboxId, row, options, ct);
             var preview = new BrowsePreview { Header = row, Source = row.Source };
             if (!row.HasDetails || !location.HasMailApi)
             {
@@ -1653,7 +1742,7 @@ namespace MailboxTransfer
         List<BrowseFolder> ReadSubtree(BrowseLocation location, ExportPlanFolder pf, CancellationToken ct, Action<BrowseProgress> progress)
         {
             BrowseFolder root = null;
-            if (location.HasMailApi)
+            if (location.HasMailApi && !Api.IsExchangeServer)
             {
                 try
                 {
@@ -1665,7 +1754,7 @@ namespace MailboxTransfer
             if (root == null)
             {
                 if (pf.Info == null) return null;
-                root = FromExport(pf.Info);
+                root = FromApi(pf.Info);
             }
             root.Path = pf.Path; root.Depth = 0; root.MailboxId = location.MailboxId; root.LocationKind = location.Kind;
             var all = new List<BrowseFolder> { root };

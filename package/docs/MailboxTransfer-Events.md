@@ -102,6 +102,7 @@ The other modes keep their parameters and exit codes.
 | `EmlExport` | mode `ExportEml` |
 | `EmlImport` | mode `ImportEml` |
 | `SharedMailbox` | parameter `-MailboxId` and command `Resolve-MbtMailboxAddress`: a mailbox is given by its address |
+| `ExchangeSource` | parameter `-SourceServer`: an Exchange Server (on-premises) is read by an export, a browse or a copy |
 
 ## The line
 

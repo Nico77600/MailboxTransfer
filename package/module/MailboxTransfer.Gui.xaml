@@ -258,7 +258,7 @@
         <TextBlock Style="{StaticResource MbtIcon}" Text="&#xE715;" FontSize="22" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
       <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-        <TextBlock Text="EXCHANGE ONLINE MAILBOX EXPORT, IMPORT AND PST" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MbtBrandText}"/>
+        <TextBlock Text="EXCHANGE ONLINE AND EXCHANGE SERVER MAILBOXES AND PST" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MbtBrandText}"/>
         <TextBlock Text="MailboxTransfer" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
         <TextBlock FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
                    Text="Move mail between mailboxes, export stores and PST files. The console tells you what to do next."/>

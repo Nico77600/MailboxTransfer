@@ -113,7 +113,10 @@ function New-MbtGuiRealEngine {
             $sub = [string]$j.Why
             if ($j.Batch) { $sub = "batch $($j.Batch) - $sub" }
             $canContinue = (-not $isDone) -and (-not [bool]$j.Alive)
-            $lines.Add([pscustomobject]@{ Task = $j.Task; Kind = 'job'; Title = $(if ($j.Title) { $j.Title } else { $j.JobId }); Sub = $sub; Sub2 = [string]$j.Progress; State = $state; Button = $(if ($canContinue) { 'Continue' } else { 'Open' }); Folder = $j.Folder; Name = $j.Name; Batch = $j.Batch; Finished = $isDone; CanContinue = $canContinue; Alive = [bool]$j.Alive })
+            # a copy started with the application sign-in is continued with it; a copy made as the signed-in user, or between Exchange Servers, is not
+            $needsApplication = $true
+            if ([string]$j.Task -eq 'mailcopy') { $asked = Read-MbtJobRequest -Folder $j.Folder; if ($asked) { $needsApplication = ([string](Get-MbtJobField $asked 'AuthMode' 'app') -eq 'app') } }
+            $lines.Add([pscustomobject]@{ Task = $j.Task; NeedsApplication = $needsApplication; Kind = 'job'; Title = $(if ($j.Title) { $j.Title } else { $j.JobId }); Sub = $sub; Sub2 = [string]$j.Progress; State = $state; Button = $(if ($canContinue) { 'Continue' } else { 'Open' }); Folder = $j.Folder; Name = $j.Name; Batch = $j.Batch; Finished = $isDone; CanContinue = $canContinue; Alive = [bool]$j.Alive })
         }
         # not finished first, every one of them; the batches and the jobs each newest first
         @(@($lines | Where-Object { -not $_.Finished }) + @($lines | Where-Object { $_.Finished }))
@@ -291,7 +294,7 @@ function New-MbtGuiRealEngine {
             $kind = switch ($l.Kind) { 'Primary' { 'primary' } 'Archive' { 'archive' } default { 'aux' } }
             $n = [MailboxTransferGui.FolderNode]::new([string]$l.MailboxId, $l.Label, 0, -1)
             $n.IsRoot = $true; $n.Kind = $kind; $n.Glyph = Get-MbtGlyph $(if ($kind -eq 'primary') { 'person' } else { 'archive' })
-            $n.Sub = switch ($kind) { 'primary' { $(if ($script:Gui.S.Shared) { $script:Gui.S.Shared } else { $script:Gui.S.Mailbox }) } 'archive' { 'In-Place Archive' } default { 'Being filled by Microsoft - headers only until exported' } }
+            $n.Sub = switch ($kind) { 'primary' { Get-MbtGuiSourceMailbox } 'archive' { 'In-Place Archive' } default { 'Being filled by Microsoft - headers only until exported' } }
             $n.HeadersOnly = ($kind -eq 'aux')
             $n.Tag = @{ Location = $l.Loc }
             $n.MarkNotRead()
@@ -348,6 +351,31 @@ function New-MbtGuiRealEngine {
                     Details = ('{0} - {1}' -f $h.ItemClass, (Format-MbtGuiBytes $h.Size)); Attachment = $att; Body = $(if ($p.BodyText) { [string]$p.BodyText } else { [string]$p.BodyPreview }); Available = $true })
         }.GetNewClosure()
     }.GetNewClosure()
+
+    # An Exchange Server (on-premises) as the source: signs in as the account (the one running the console when $User is empty), opens the mailbox, and says whether it has an archive.
+    # OnDone gets Account, Url, the locations (Primary, and Archive when the mailbox has one, as the browser takes them) and what is known of the archive (State Known or None).
+    $e.ExchangeConnect = { param($Server, $Address, $Access, $User, $Password, $OnDone, $OnError)
+        Start-MbtGuiWork -Worker $worker -Arguments @($Server, $Address, $Access, $User, $Password) -OnDone { param($res) & $OnDone @($res)[0] }.GetNewClosure() -OnError $OnError -Script {
+            param($server, $address, $access, $user, $password)
+            $arguments = @{ Server = $server; Access = $access; Configuration = (Import-MbtConfiguration); Role = 'Source'; MailboxId = (ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox Primary) }
+            if ($user) { $arguments.Credential = [pscredential]::new($user, $password) }
+            $x = Connect-MbtExchangeServer @arguments
+            $found = [Collections.Generic.List[object]]::new()
+            $primaryId = ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox Primary
+            $found.Add([pscustomobject]@{ Kind = 'Primary'; Label = 'Primary mailbox'; Hint = 'Counts appear as you open folders.'; Root = $primaryId; MailboxId = $primaryId; Loc = (New-MbtBrowseLocation -Kind Primary -MailboxId $primaryId -Source "Exchange Server $address"); Filling = $false })
+            $archiveId = ConvertTo-MbtExchangeMailboxId -Address $address -Mailbox Archive
+            $state = 'Known'; $detail = ''
+            try { $null = $x.Ews.Check($archiveId) }
+            catch {
+                $inner = $_.Exception
+                while ($inner.InnerException -and -not ($inner -is [MailboxTransfer.GraphException])) { $inner = $inner.InnerException }
+                $state = 'None'; $detail = [string]$inner.Message
+            }
+            if ($state -eq 'Known') { $found.Add([pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive. Counts appear as you open folders.'; Root = $archiveId; MailboxId = $archiveId; Loc = (New-MbtBrowseLocation -Kind Archive -MailboxId $archiveId -Source "Exchange Server $address"); Filling = $false }) }
+            [pscustomobject]@{ Account = [string]$x.Account; Url = [string]$x.Url; Locations = $found.ToArray(); Archive = [pscustomobject]@{ State = $state; Detail = $detail } }
+        }
+    }.GetNewClosure()
+    $e.ExchangeDisconnect = { Start-MbtGuiWork -Worker $worker -Script { Disconnect-MbtExchangeServer -Role Source } }.GetNewClosure()
 
     $e.SaveSelection = { param($Root, $Entries, $Path, $OnDone, $OnError)
         $loc = $Root.Tag.Location
@@ -680,8 +708,8 @@ function Get-MbtGuiFindingLevel {
 # SIG # Begin signature block
 # MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAuZzuV/JdI3BmL
-# FWtgtomQrRHU43aJFqeahnb0f33MWqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBEOaId8JvGyvEQ
+# Lo3joRQjPEYeyVaYD3dd1ytrEwXGVKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -758,23 +786,23 @@ function Get-MbtGuiFindingLevel {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDlghimEDs2
-# r4S7x0GU83aP9v9dr8NvHrG4nmFuYE18YjANBgkqhkiG9w0BAQEFAASCAgAFauUR
-# su+AhDa4A1tMDfAYE4uvghYNqrhpE+TM+YxsiPyQpTqcEBw3ZhN2PWyesqN4VC58
-# W02aruZcleKFTLBrwZ8gisuDouhqLZ6cCoSad81uTPoo6wYdEWcQ4uiA0IFfMcyb
-# a2hXkMo7tW9d0dPfGWQFdVDvKbOIFNCH3iCBQLokKwA6MJO7dVG5q5VCIoCZn38x
-# 4TNLvQLTPBKWa/iYUdFkhQH/mtN2yiDQeC+aUPGfJ+I8OmxGUp8pPcEziD1mIKkY
-# 1Cpi4b4M29K/dXOq4yFAnyEirej8jLAbTqCAW+17XPy8ciY0d/G76LDathdlSO8b
-# 5GkGTteugY3mTGmBrc6Maa/yvyzj3yt3zDHc1fQGGNyD/AZJEx1i7xqrtSt5uir1
-# +x7rjHufCSMJFVjvsry07VqAiPv4pZEMq5BD+HQSjFpfEKMYK2UU7YUh9nR8j6WJ
-# RnLjHzWk1QzfZ81Hw4kr1t0qu3l89Z+Xzl5Cz464D5cFVCZyv15jM7KVA2f/PqGM
-# YTrRMQP9xFTSLFNBreLFkU198TR+sC3hWFbgzoXs0g29r231WI+nieh2REJqkjOR
-# ZUT862SvTH/77U4lvYkFYfmwM2m2GSb18DRWg+rkMUqqGTFTqe7p7fqK6FveNrwo
-# D3/+b/l+cqVmWZDQZfGgEzct5GUD+C4nuCIJdqGCFLowghS2BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCD2GWo3NvPE
+# tvbxklFEybSeIuSDrCpZq+cqx8lt1DSL2zANBgkqhkiG9w0BAQEFAASCAgAiPSdW
+# 0YA+i7fcmtXxjtOPiFiyQszjx16JZTmgtW1Yl9og6bs0n0XEstXy8CO5L+6GVX5R
+# Ucu7IJo++w/s7+rRasx0V9goNPsePGthzDux6ORxjRk3YKRNkPuNY5jcr+vD9gLa
+# 58vM5zY0O1WluMbyAWUPXc3ZGsSJlQOHdUQPJTvQvpMEuYhGj/FklCSgX4v+YEE5
+# 6ijptaj7e64VaP04/AZOjqE0lgQuWQj4O6RZ7KYAaf6G94A15VT/cAjqZ3Y38noG
+# pzhTa5ssRhbg3CCxLBfwgrN8XxY/KujvHXcRwg440x8RBbji6a0tUCIgxSCiMDGe
+# j3WkBWJ4TrnkgA4nKnESFWrTyM6+opRxMLsFsD72XTV/z5VnQIOQm1vEhwc+N+AA
+# XBsKH3BZytsXL4Pz5hNau+ipLZLpxreqf5qdJXOiyK8pG5pFHbeE6dAH9hybTI7h
+# 0KIs/L3YjVZx8mXZgRcohVhJ4XgZaoIf26hP+IpfOL7IPYwRRLpJWoPaCsokyzf/
+# gZDQXWqcIYboiW8fe5Cp/NBSAFaLrF3BtR1BT76SH60Gcc2lUhWwBhHNSg4IJePL
+# NCxrEvde3DZeo3Jko7fhzWJj3P4MstIi7A4aR55uDkKObL5tLoKwixRzPN9RQN4l
+# C5ivW2MwwyPvMjBw22xGI8dD6TBBbHXgDddId6GCFLowghS2BgorBgEEAYI3AwMB
 # MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgM/JO/YW2O9GcggfJkr4utD6x0uIuJonXXlurTxEJWLUCCFk85AJRPowW
-# GA8yMDI2MTIwOTEyMzQyMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgz3KLm4OSmvtuBXIjqAH5PEPd7aWRa2cuOL55tshtiq0CCF8XWhYIsKJk
+# GA8yMDI2MTIxMTA3MjQyMFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -873,13 +901,13 @@ function Get-MbtGuiFindingLevel {
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDIxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgZO9khwowokxfE0bsV8U3b/aUBIEo
-# Za3IfdEY2Knp0bMwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQglUgqCdi11c3RuFv/Id0dBRUnNfyQ
+# O2c96fRO+Rj6n7AwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIG8dNVACQ2P/
-# gq2FjtZUc5/ZjYqeeAXXTacFSQk9+pl3AiBwb31uMBU5FJQbZ4ZzXjA9uLSxMTwj
-# wo2dYstBnT6U4Q==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIFeVSSQlEvAj
+# grHnIQweoDqWqTX8hV3IZaEeEoyKbEyqAiAjGvPXEQiMmIpbu1eGxjtVOpj6v6L7
+# 0m03ppP+XE57eA==
 # SIG # End signature block

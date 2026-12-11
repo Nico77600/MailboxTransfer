@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-banner-dark.svg">
-    <img alt="Mailbox Transfer: exports and imports Exchange Online mailboxes (primary and archive) to a verified store or to PST files, imports PST files, stores and EML files into Exchange Online or an Exchange Server, and checks and repairs PST files; verified, resumable, with a guided Windows console and a PowerShell 7 command line" src="package/docs/images/readme-banner-light.svg">
+    <img alt="Mailbox Transfer: exports mailboxes of Exchange Online or of an Exchange Server (primary and archive) to a verified store or to PST files, imports PST files, stores and EML files into Exchange Online or an Exchange Server, copies between them, and checks and repairs PST files; verified, resumable, with a guided Windows console and a PowerShell 7 command line" src="package/docs/images/readme-banner-light.svg">
   </picture>
 </p>
 
@@ -20,15 +20,17 @@
 </p>
 
 **Author:** Nicolas Fabert  
-**Version:** 1.5.2 ([changelog](CHANGELOG.md))
+**Version:** 1.6.0 ([changelog](CHANGELOG.md))
 
 > [!TIP]
-> **Download** **`MailboxTransfer-1.5.2.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
+> **Download** **`MailboxTransfer-1.6.0.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
 
 > [!IMPORTANT]
 > **PowerShell 7.6 or later** (`pwsh.exe`) is required, for the console and the command line. Windows PowerShell 5.1 is refused. Install it once: `winget install Microsoft.PowerShell`.
 
 ## What it does
+
+Mailbox Transfer **exports from and imports into Exchange Online and Exchange Server** (on-premises: 2016, 2019 or Subscription Edition), and **copies between them**: Exchange Server to Microsoft 365 (the migration case), Exchange Server to Exchange Server, Microsoft 365 to Exchange Server, Microsoft 365 to Microsoft 365. An Exchange Server is reached through Exchange Web Services with a Windows account: no app registration and no Microsoft 365 sign-in for that side.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-why-dark.png">
@@ -41,6 +43,7 @@
 | Put a PST, an export or `.eml` files into a mailbox | **Import** | only gets new items |
 | Copy one mailbox into another | **Copy to another mailbox** | only gets new items |
 | Bring mail into an **Exchange Server** (on-premises) | **Import** or **Copy**, target *On an Exchange Server* | only gets new items |
+| Save, browse or move a mailbox of an **Exchange Server** (on-premises) | **Browse and export** or **Copy**, *From* › *On an Exchange Server* | is only read |
 | Fix a PST that Outlook refuses to open | **Check and repair a PST** | is not used |
 
 - **You see before you copy.** Browse the mailbox, tick folders or messages, read the plan, then start.
@@ -58,7 +61,7 @@
 | **1** | Windows 10 or 11, **PowerShell 7.6 or later** | `winget install Microsoft.PowerShell` |
 | **2** | The module **Microsoft.Graph.Authentication** | `Install-Module Microsoft.Graph.Authentication -Scope CurrentUser` |
 | **3** | An **app registration** in Entra ID, made once by an admin | **[Setup guide](package/docs/MailboxTransfer-Setup.md)** (about 15 minutes) |
-| **4** | Only to write into an **Exchange Server**: a Windows account with Impersonation (or Full Access) | **[Setup guide, chapter 12](package/docs/MailboxTransfer-Setup.md#12-import-into-an-exchange-server-on-premises)** |
+| **4** | Only to read from or write into an **Exchange Server**: a Windows account with Impersonation (or Full Access) | **[Setup guide, chapter 12](package/docs/MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing)** |
 
 Free disk: about **twice** the size of the data. Not needed: Outlook, Exchange Online PowerShell, admin rights on the PC.
 
@@ -71,7 +74,7 @@ Free disk: about **twice** the size of the data. Not needed: Outlook, Exchange O
 |---|---|---|
 | **Me** (default) | The operator, with their own work account | Their own mailbox; shared mailboxes with Full Access, for export |
 | **The application** (certificate) | Nobody: a certificate on the operator's PC or server | Every mailbox, or only those an Exchange admin allows |
-| **Exchange Server** (on-premises) | The Windows account that runs the tool | The mailboxes its Impersonation or Full Access right covers |
+| **Exchange Server** (on-premises) | The Windows account that runs the tool | The mailboxes its Impersonation or Full Access right covers, to read or to write |
 
 The tool never gets more than the person, the certificate or the account is allowed. Details: [Setup guide, chapter 2](package/docs/MailboxTransfer-Setup.md#2-who-signs-in-and-what-it-can-reach).
 
@@ -175,6 +178,10 @@ Every task goes through the same five pages. One question per page, the safe cho
     <td width="50%" valign="top"><a href="package/docs/images/console-from-browse-light.png"><img alt="The From page browsing a mailbox: the places to look, the folders and the messages with their checkboxes" src="package/docs/images/console-from-browse-light.png"></a><br><sub><b>From</b> &middot; browse the mailbox, tick folders or messages</sub></td>
     <td width="50%" valign="top"><a href="package/docs/images/console-verify-export-light.png"><img alt="The Verify page of an export: the checks, what will be done, the time as a range, the command line" src="package/docs/images/console-verify-export-light.png"></a><br><sub><b>Verify</b> &middot; the checks, the plan, the time as a range</sub></td>
   </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-from-exchange-server-light.png"><img alt="The From page of an export with a mailbox on an Exchange Server: the card Exchange Server (server, mailbox, account, how the tool may open it), Connected, the folders and the messages" src="package/docs/images/console-from-exchange-server-light.png"></a><br><sub><b>From</b> &middot; a mailbox of an Exchange Server, connected</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-copy-to-exchange-server-source-light.png"><img alt="The To page of a copy read from an Exchange Server into Microsoft 365: where the mailbox that receives is, the sign-in of the application for it, and where each part goes" src="package/docs/images/console-copy-to-exchange-server-source-light.png"></a><br><sub><b>To</b> &middot; a copy from an Exchange Server into Microsoft 365</sub></td>
+  </tr>
 </table>
 </details>
 
@@ -214,6 +221,8 @@ cd C:\Tools\MailboxTransfer
 .\Invoke-MailboxTransfer.ps1 -Mode Export -Mailbox Archive -StorePath D:\store -OutputPst D:\pst\adele.pst
 .\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\old\archive.pst -TargetRoot Imported/archive -WhatIf   # the plan
 .\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\old\archive.pst -TargetServer mail.contoso.com -MailboxId alex@contoso.com -TargetRoot Imported/archive   # into an Exchange Server
+.\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -StorePath D:\store -OutputPst D:\pst\alex.pst   # from an Exchange Server
+.\Invoke-MailboxTransfer.ps1 -Mode Copy -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -UserPrincipalName alex@contoso.com -WhatIf   # Exchange Server to Microsoft 365: the plan
 .\Invoke-MailboxTransfer.ps1 -Mode CheckPst  -Path D:\pst\mail.pst                           # read only
 .\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\pst\mail.pst -Destination D:\pst\mail.repaired.pst
 ```
@@ -261,7 +270,7 @@ The HTML guides are single files with a light and a dark theme, pictures include
 
 ## Data handling
 
-An export store and PST files contain **complete mail**: protect them like the mailbox. The sign-in is cached per user under `%LOCALAPPDATA%\MailboxTransfer`, encrypted with DPAPI. An Exchange Server is reached with the Windows account; a password typed with `-TargetCredential` is never written to disk. No telemetry: the tool contacts only Microsoft, or your Exchange Server, and only for the tasks that need a mailbox.
+An export store and PST files contain **complete mail**: protect them like the mailbox. The sign-in is cached per user under `%LOCALAPPDATA%\MailboxTransfer`, encrypted with DPAPI. An Exchange Server is reached with the Windows account; a password typed with `-SourceCredential` or `-TargetCredential`, or in the console, is never written to disk. No telemetry: the tool contacts only Microsoft, or your Exchange Server, and only for the tasks that need a mailbox.
 
 ## License
 

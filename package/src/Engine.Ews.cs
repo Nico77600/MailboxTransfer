@@ -1,7 +1,8 @@
 // =============================================================================
 //  Mailbox Transfer - engine: Exchange Server (on-premises) through Exchange Web Services
 // -----------------------------------------------------------------------------
-//  The import target can be a mailbox of an Exchange Server organisation (2016, 2019, Subscription Edition) instead of Exchange Online.
+//  The source of an export or a copy, and the target of an import, can be mailboxes of an Exchange Server organisation (2016, 2019, Subscription
+//  Edition) instead of Exchange Online.
 //  Exchange Server has no Microsoft Graph: the same operations go through EWS, the SOAP service of the Client Access front end
 //  (https://<server>/EWS/Exchange.asmx). The Graph mailbox import-export API is the EWS model brought to Graph: an item exported by
 //  Graph (exportItems) is the same opaque FastTransfer stream as an item exported by EWS (ExportItems), and EWS UploadItems takes it.
@@ -22,6 +23,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -47,6 +49,8 @@ namespace MailboxTransfer
         public int BusyAttempts = 8;
         /// <summary>Items asked per page of a FindItem / FindFolder.</summary>
         public int PageSize = 500;
+        /// <summary>The parameters of the command line that choose the account and the way to the mailbox, as the messages name them (-TargetAccess for a target, -SourceAccess for a source).</summary>
+        public string AccessParameter = "-TargetAccess", CredentialParameter = "-TargetCredential";
 
         /// <summary>"mail.contoso.com", "https://mail.contoso.com" or the whole URL: the URL of the EWS endpoint.</summary>
         public static string NormalizeUrl(string server)
@@ -92,6 +96,68 @@ namespace MailboxTransfer
 
         /// <summary>The distinguished folder at the top of the folders a user sees.</summary>
         public static string RootName(string id) { return IsArchive(id) ? "archivemsgfolderroot" : "msgfolderroot"; }
+
+        /// <summary>The distinguished folder of Recoverable Items (what was deleted from Deleted Items, purged, held, versions).</summary>
+        public static string RecoverableRootName(string id) { return IsArchive(id) ? "archiverecoverableitemsroot" : "recoverableitemsroot"; }
+    }
+
+    /// <summary>
+    /// The account a process without a credential signs in with. A process started by runas /netonly (a NewCredentials logon session) keeps the local identity of its
+    /// starter and reaches the network with the account given to runas, which Windows does not tell: the messages must not name the local account as the one Exchange sees.
+    /// Any failure of the check means "not a NewCredentials session".
+    /// </summary>
+    public static class WindowsLogon
+    {
+        const uint TokenQuery = 0x0008;
+        const int TokenStatistics = 10;
+        const uint NewCredentials = 9;
+
+        [StructLayout(LayoutKind.Sequential)] struct Luid { public uint LowPart; public int HighPart; }
+        [StructLayout(LayoutKind.Sequential)] struct LsaString { public ushort Length, MaximumLength; public IntPtr Buffer; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LogonSessionData { public uint Size; public Luid LogonId; public LsaString UserName, LogonDomain, AuthenticationPackage; public uint LogonType; }
+
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, byte[] info, int length, out int returned);
+        [DllImport("secur32.dll")] static extern int LsaGetLogonSessionData(ref Luid logonId, out IntPtr data);
+        [DllImport("secur32.dll")] static extern int LsaFreeReturnBuffer(IntPtr buffer);
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+        static readonly Lazy<bool> Detected = new Lazy<bool>(Detect);
+
+        /// <summary>True when this process runs in a NewCredentials logon session (runas /netonly).</summary>
+        public static bool IsNetworkOnly { get { return Detected.Value; } }
+
+        static bool Detect()
+        {
+            IntPtr token = IntPtr.Zero, data = IntPtr.Zero;
+            try
+            {
+                if (!OperatingSystem.IsWindows() || !OpenProcessToken(GetCurrentProcess(), TokenQuery, out token)) return false;
+                var statistics = new byte[256];
+                int returned;
+                if (!GetTokenInformation(token, TokenStatistics, statistics, statistics.Length, out returned)) return false;
+                // TOKEN_STATISTICS: TokenId (LUID), then AuthenticationId (LUID)
+                var logon = new Luid { LowPart = BitConverter.ToUInt32(statistics, 8), HighPart = BitConverter.ToInt32(statistics, 12) };
+                if (LsaGetLogonSessionData(ref logon, out data) != 0 || data == IntPtr.Zero) return false;
+                return Marshal.PtrToStructure<LogonSessionData>(data).LogonType == NewCredentials;
+            }
+            catch { return false; }
+            finally
+            {
+                if (data != IntPtr.Zero) { try { LsaFreeReturnBuffer(data); } catch { } }
+                if (token != IntPtr.Zero) CloseHandle(token);
+            }
+        }
+
+        /// <summary>The account of the process for a message: with the local name in full, or short for a line that already says what it is about.</summary>
+        public static string RunningAccount(bool full)
+        {
+            string local = Environment.UserDomainName + "\\" + Environment.UserName;
+            if (IsNetworkOnly) return "the network account of this process (runas /netonly" + (full ? "; local session " + local : "") + ")";
+            return full ? "the Windows account running the tool (" + local + ")" : "the account running the tool";
+        }
     }
 
     /// <summary>The calls of EWS the tool makes. Every error comes out as a GraphException, with a status that says what the jobs must do.</summary>
@@ -108,7 +174,7 @@ namespace MailboxTransfer
         public EwsOptions Options { get; }
         /// <summary>Retries, the shared wait after a refusal, the counters and the observers of the jobs.</summary>
         public GraphClient Transport { get; }
-        /// <summary>Who signs in, for the messages ("CONTOSO\svc-mbt", or "the Windows account running the tool").</summary>
+        /// <summary>Who signs in, for the messages ("CONTOSO\svc-mbt", "the Windows account running the tool" or, under runas /netonly, "the network account of this process").</summary>
         public string AccountText { get; }
 
         public EwsClient(EwsOptions options, GraphOptions graphOptions = null, HttpMessageHandler handler = null)
@@ -116,7 +182,7 @@ namespace MailboxTransfer
             if (options == null) throw new ArgumentNullException("options");
             Options = options;
             Options.Url = EwsOptions.NormalizeUrl(options.Url);
-            AccountText = options.Credential == null ? "the Windows account running the tool (" + Environment.UserDomainName + "\\" + Environment.UserName + ")"
+            AccountText = options.Credential == null ? WindowsLogon.RunningAccount(true)
                 : (string.IsNullOrEmpty(options.Credential.Domain) ? options.Credential.UserName : options.Credential.Domain + "\\" + options.Credential.UserName);
             Transport = new GraphClient(() => null, graphOptions, handler ?? new SocketsHttpHandler
             {
@@ -160,7 +226,10 @@ namespace MailboxTransfer
 
         string FolderRef(string mailboxId, string folderId)
         {
-            return string.IsNullOrEmpty(folderId) ? Distinguished(EwsMailbox.RootName(mailboxId), mailboxId) : "<t:FolderId Id=\"" + X(folderId) + "\"/>";
+            if (string.IsNullOrEmpty(folderId)) return Distinguished(EwsMailbox.RootName(mailboxId), mailboxId);
+            // the well-known name of Recoverable Items is a distinguished folder here, the one of the archive for the archive
+            if (string.Equals(folderId, RecoverableItems.RootWellKnown, StringComparison.OrdinalIgnoreCase)) return Distinguished(EwsMailbox.RecoverableRootName(mailboxId), mailboxId);
+            return "<t:FolderId Id=\"" + X(folderId) + "\"/>";
         }
 
         Dictionary<string, string> Headers(string mailboxId)
@@ -240,7 +309,7 @@ namespace MailboxTransfer
         {
             string who = mailboxId == null ? "" : " (mailbox " + EwsMailbox.Address(mailboxId) + ")";
             if (ex.StatusCode == 401)
-                return new GraphException(401, "EwsUnauthorized", "Exchange refused the sign-in of " + AccountText + " at " + Options.Url + who + ": the account, its password or the authentication of the EWS virtual directory (Windows authentication, Negotiate or NTLM) is not right. " + ex.Message, ex.Url);
+                return new GraphException(401, "EwsUnauthorized", "Exchange refused the sign-in of " + AccountText + " at " + Options.Url + who + ": the account, its password or the authentication of the EWS virtual directory (Windows authentication, Negotiate or NTLM) is not right (" + Options.CredentialParameter + " gives another account). " + ex.Message, ex.Url);
             if (ex.ErrorCode == "ServerLocatorError" || ex.ErrorCode == "MailboxDatabaseOffline" || ex.ErrorCode == "DatabaseNotFound")
                 // the front end did not reach a mailbox server: nothing was done
                 return new GraphException(503, ex.ErrorCode, "Exchange cannot reach the server of " + (mailboxId == null ? "the mailbox" : EwsMailbox.Address(mailboxId)) + " (" + ex.ErrorCode + "): its mailbox database is not mounted, the server is down, or the address is not a mailbox of this organisation. Check Get-MailboxDatabase -Status and the address, then run again. " + ex.Message, ex.Url);
@@ -260,11 +329,11 @@ namespace MailboxTransfer
             switch (code)
             {
                 case "ErrorImpersonateUserDenied": case "ErrorImpersonationDenied": case "ErrorImpersonationFailed":
-                    return AccountText + " may not impersonate " + box + ": give it the ApplicationImpersonation role with a management scope that holds this mailbox (New-ManagementRoleAssignment -Role ApplicationImpersonation -User <account> -CustomRecipientWriteScope <scope>), or use -TargetAccess FullAccess with FullAccess on the mailbox. " + message;
+                    return AccountText + " may not impersonate " + box + ": give it the ApplicationImpersonation role with a management scope that holds this mailbox (New-ManagementRoleAssignment -Role ApplicationImpersonation -User <account> -CustomRecipientWriteScope <scope>), or use " + Options.AccessParameter + " FullAccess with FullAccess on the mailbox. " + message;
                 case "ErrorNonExistentMailbox": case "ErrorMailboxNotFound": case "ErrorInvalidSmtpAddress":
                     return "Exchange has no mailbox " + box + ": give its primary SMTP address (Get-Mailbox <name> | Select PrimarySmtpAddress). " + message;
                 case "ErrorAccessDenied": case "ErrorMailboxLogonFailed":
-                    return AccountText + " cannot open " + box + (Options.Impersonate ? "" : ": with -TargetAccess FullAccess it needs FullAccess on the mailbox (Add-MailboxPermission <mailbox> -User <account> -AccessRights FullAccess)") + ". " + message;
+                    return AccountText + " cannot open " + box + (Options.Impersonate ? "" : ": with " + Options.AccessParameter + " FullAccess it needs FullAccess on the mailbox (Add-MailboxPermission <mailbox> -User <account> -AccessRights FullAccess)") + ". " + message;
                 case "ErrorFolderNotFound":
                     return mailboxId != null && EwsMailbox.IsArchive(mailboxId)
                         ? "The archive of " + box + " cannot be found: the mailbox may have no archive (Get-Mailbox <name> | Select ArchiveStatus, ArchiveDatabase; Enable-Mailbox <name> -Archive; an archive enabled in the last hours can stay unseen by EWS until its application pool, MSExchangeServicesAppPool, is recycled), or the folder was removed. " + message
@@ -304,7 +373,23 @@ namespace MailboxTransfer
 
         const string FolderShape = "<m:FolderShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>"
             + "<t:FieldURI FieldURI=\"folder:DisplayName\"/><t:FieldURI FieldURI=\"folder:ParentFolderId\"/><t:FieldURI FieldURI=\"folder:FolderClass\"/>"
-            + "<t:FieldURI FieldURI=\"folder:ChildFolderCount\"/><t:FieldURI FieldURI=\"folder:TotalCount\"/></t:AdditionalProperties></m:FolderShape>";
+            + "<t:FieldURI FieldURI=\"folder:ChildFolderCount\"/><t:FieldURI FieldURI=\"folder:TotalCount\"/>"
+            + "<t:ExtendedFieldURI PropertyTag=\"0x0E08\" PropertyType=\"Long\"/></t:AdditionalProperties></m:FolderShape>";
+
+        /// <summary>PR_MESSAGE_SIZE_EXTENDED of a folder: the size of the messages it holds, in bytes (-1 when the answer has none).</summary>
+        static long FolderSize(XElement f)
+        {
+            foreach (XElement p in f.Elements(T + "ExtendedProperty"))
+            {
+                XElement uri = p.Element(T + "ExtendedFieldURI");
+                string tag = uri == null ? null : (string)uri.Attribute("PropertyTag");
+                int n;
+                if (tag == null || !tag.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || !int.TryParse(tag.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n) || n != 0x0E08) continue;
+                long size;
+                if (long.TryParse((string)p.Element(T + "Value"), NumberStyles.Integer, CultureInfo.InvariantCulture, out size) && size >= 0) return size;
+            }
+            return -1;
+        }
 
         static FolderInfo ParseFolder(XElement f)
         {
@@ -320,7 +405,7 @@ namespace MailboxTransfer
                 Id = id == null ? null : (string)id.Attribute("Id"),
                 ParentFolderId = parent == null ? null : (string)parent.Attribute("Id"),
                 DisplayName = (string)f.Element(T + "DisplayName"),
-                Type = cls, ChildFolderCount = children, TotalItemCount = total
+                Type = cls, ChildFolderCount = children, TotalItemCount = total, TotalSize = FolderSize(f)
             };
         }
 
@@ -431,7 +516,7 @@ namespace MailboxTransfer
                 ct.ThrowIfCancellationRequested();
                 string op = "<m:FindItem Traversal=\"Shallow\"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>"
                     + "<t:FieldURI FieldURI=\"item:ItemClass\"/><t:FieldURI FieldURI=\"item:Size\"/><t:FieldURI FieldURI=\"item:DateTimeCreated\"/><t:FieldURI FieldURI=\"item:LastModifiedTime\"/>"
-                    + "</t:AdditionalProperties></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned=\"" + size + "\" Offset=\"" + offset + "\" BasePoint=\"Beginning\"/>"
+                    + "<t:FieldURI FieldURI=\"item:DateTimeReceived\"/></t:AdditionalProperties></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned=\"" + size + "\" Offset=\"" + offset + "\" BasePoint=\"Beginning\"/>"
                     + "<m:ParentFolderIds>" + FolderRef(mailboxId, folderId) + "</m:ParentFolderIds></m:FindItem>";
                 XElement msg = Single(Call(mailboxId, op, true, ct), "FindItem", mailboxId);
                 XElement root = msg.Element(M + "RootFolder");
@@ -452,7 +537,8 @@ namespace MailboxTransfer
                             Type = (string)it.Element(T + "ItemClass"),
                             Size = bytes,
                             Created = Date((string)it.Element(T + "DateTimeCreated")),
-                            Modified = Date((string)it.Element(T + "LastModifiedTime"))
+                            Modified = Date((string)it.Element(T + "LastModifiedTime")),
+                            Received = Date((string)it.Element(T + "DateTimeReceived"))
                         });
                     }
                 foreach (ItemInfo i in page) yield return i;
@@ -493,7 +579,7 @@ namespace MailboxTransfer
                         if (r.NodeType != XmlNodeType.Element) { r.Read(); continue; }
                         if (r.LocalName == "ResponseCode") { string code = r.ReadElementContentAsString(); if (error) entry.ErrorCode = code; continue; }
                         if (r.LocalName == "MessageText") { string text = r.ReadElementContentAsString(); if (error) entry.ErrorMessage = text; continue; }
-                        if (r.LocalName == "ItemId") { entry.ItemId = r.GetAttribute("Id") ?? entry.ItemId; entry.ChangeKey = r.GetAttribute("ChangeKey"); r.Read(); continue; }
+                        if (r.LocalName == "ItemId") { entry.ItemId = r.GetAttribute("Id") ?? entry.ItemId; r.Read(); continue; }
                         if (r.LocalName != "Data" || r.IsEmptyElement) { r.Read(); continue; }
                         {
                             string path = Path.Combine(directory, ExportResponseReader.SafeName(entry.Index, entry.ItemId ?? "item"));
@@ -549,6 +635,185 @@ namespace MailboxTransfer
             };
         }
 
+        // ---------------------------------------------------------------------------------------------
+        //  Browse: the rows of a folder and the preview of an item
+        // ---------------------------------------------------------------------------------------------
+
+        const string RowProperties = "<t:FieldURI FieldURI=\"item:ItemClass\"/><t:FieldURI FieldURI=\"item:Subject\"/><t:FieldURI FieldURI=\"item:DateTimeReceived\"/><t:FieldURI FieldURI=\"item:DateTimeSent\"/>"
+            + "<t:FieldURI FieldURI=\"item:DateTimeCreated\"/><t:FieldURI FieldURI=\"item:LastModifiedTime\"/><t:FieldURI FieldURI=\"item:Size\"/><t:FieldURI FieldURI=\"item:HasAttachments\"/>"
+            + "<t:FieldURI FieldURI=\"item:Importance\"/><t:FieldURI FieldURI=\"item:Sensitivity\"/><t:FieldURI FieldURI=\"item:Categories\"/><t:FieldURI FieldURI=\"item:IsDraft\"/>"
+            + "<t:FieldURI FieldURI=\"item:ConversationId\"/><t:FieldURI FieldURI=\"item:Flag\"/><t:FieldURI FieldURI=\"message:From\"/><t:FieldURI FieldURI=\"message:IsRead\"/>"
+            + "<t:FieldURI FieldURI=\"message:InternetMessageId\"/>";
+
+        static string Camel(string s) { return string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s.Substring(1); }
+
+        static bool? Flag(XElement parent, string name)
+        {
+            string v = (string)parent.Element(T + name);
+            return v == null ? (bool?)null : string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static BrowseRecipient Recipient(XElement mailbox)
+        {
+            if (mailbox == null) return null;
+            return new BrowseRecipient { Name = (string)mailbox.Element(T + "Name"), Address = (string)mailbox.Element(T + "EmailAddress") };
+        }
+
+        static List<BrowseRecipient> Recipients(XElement item, string name)
+        {
+            var list = new List<BrowseRecipient>();
+            XElement holder = item.Element(T + name);
+            if (holder != null) foreach (XElement m in holder.Elements(T + "Mailbox")) { BrowseRecipient r = Recipient(m); if (r != null) list.Add(r); }
+            return list;
+        }
+
+        /// <summary>The names EWS gives a list of recipients as one text ("Adele Vance; Alex Wilber"): how many there are.</summary>
+        static int NameCount(string display)
+        {
+            return string.IsNullOrWhiteSpace(display) ? 0 : display.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Length;
+        }
+
+        static BrowseItem ParseRow(XElement it, string folderId)
+        {
+            XElement id = it.Element(T + "ItemId");
+            long size;
+            if (!long.TryParse((string)it.Element(T + "Size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out size)) size = -1;
+            var row = new BrowseItem
+            {
+                Id = id == null ? null : (string)id.Attribute("Id"), ChangeKey = id == null ? null : (string)id.Attribute("ChangeKey"), FolderId = folderId, Source = MailboxBrowser.EwsApi,
+                ItemClass = (string)it.Element(T + "ItemClass"), Subject = (string)it.Element(T + "Subject"),
+                Received = Date((string)it.Element(T + "DateTimeReceived")), Sent = Date((string)it.Element(T + "DateTimeSent")),
+                Created = Date((string)it.Element(T + "DateTimeCreated")), Modified = Date((string)it.Element(T + "LastModifiedTime")),
+                Size = size, HasAttachments = Flag(it, "HasAttachments"), IsRead = Flag(it, "IsRead"), IsDraft = Flag(it, "IsDraft"),
+                Importance = Camel((string)it.Element(T + "Importance")), Sensitivity = Camel((string)it.Element(T + "Sensitivity")),
+                InternetMessageId = (string)it.Element(T + "InternetMessageId")
+            };
+            XElement conversation = it.Element(T + "ConversationId");
+            if (conversation != null) row.ConversationId = (string)conversation.Attribute("Id");
+            XElement flag = it.Element(T + "Flag");
+            if (flag != null) row.FlagStatus = Camel((string)flag.Element(T + "FlagStatus"));
+            XElement categories = it.Element(T + "Categories");
+            if (categories != null) row.Categories = categories.Elements(T + "String").Select(x => (string)x).Where(x => x != null).ToArray();
+            XElement from = it.Element(T + "From");
+            BrowseRecipient sender = from == null ? null : Recipient(from.Element(T + "Mailbox"));
+            if (sender != null) { row.FromName = sender.Name; row.FromAddress = sender.Address; }
+            string to = (string)it.Element(T + "DisplayTo"), cc = (string)it.Element(T + "DisplayCc");
+            if (to != null || cc != null) { row.ToCount = NameCount(to); row.CcCount = NameCount(cc); }
+            return row;
+        }
+
+        static string SortFieldOf(BrowseSort sort, out bool descending)
+        {
+            descending = sort == BrowseSort.ReceivedDescending || sort == BrowseSort.SentDescending || sort == BrowseSort.SubjectDescending;
+            switch (sort)
+            {
+                case BrowseSort.SentAscending: case BrowseSort.SentDescending: return "item:DateTimeSent";
+                case BrowseSort.SubjectAscending: case BrowseSort.SubjectDescending: return "item:Subject";
+                default: return "item:DateTimeReceived";
+            }
+        }
+
+        /// <summary>
+        /// One page of the rows of a folder for the browse view, in the order asked (FindItem with a sort order): subject, sender, dates, size, flags. The number of recipients comes from the names
+        /// the folder listing gives (DisplayTo, DisplayCc). <paramref name="next"/> is the offset of the next page, -1 after the last one.
+        /// </summary>
+        public List<BrowseItem> ListRows(string mailboxId, string folderId, int offset, int pageSize, BrowseSort sort, bool recipients, out int next, CancellationToken ct)
+        {
+            bool descending;
+            string field = SortFieldOf(sort, out descending);
+            string op = "<m:FindItem Traversal=\"Shallow\"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>" + RowProperties
+                + (recipients ? "<t:FieldURI FieldURI=\"item:DisplayTo\"/><t:FieldURI FieldURI=\"item:DisplayCc\"/>" : "")
+                + "</t:AdditionalProperties></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned=\"" + pageSize + "\" Offset=\"" + offset + "\" BasePoint=\"Beginning\"/>"
+                + "<m:SortOrder><t:FieldOrder Order=\"" + (descending ? "Descending" : "Ascending") + "\"><t:FieldURI FieldURI=\"" + field + "\"/></t:FieldOrder></m:SortOrder>"
+                + "<m:ParentFolderIds>" + FolderRef(mailboxId, folderId) + "</m:ParentFolderIds></m:FindItem>";
+            XElement msg = Single(Call(mailboxId, op, true, ct), "FindItem", mailboxId);
+            XElement root = msg.Element(M + "RootFolder");
+            var rows = new List<BrowseItem>();
+            next = -1;
+            if (root == null) return rows;
+            XElement items = root.Element(T + "Items");
+            if (items != null) foreach (XElement it in items.Elements()) rows.Add(ParseRow(it, folderId));
+            bool last = string.Equals((string)root.Attribute("IncludesLastItemInRange"), "true", StringComparison.OrdinalIgnoreCase);
+            int paged;
+            if (!last && rows.Count > 0) next = int.TryParse((string)root.Attribute("IndexedPagingOffset"), NumberStyles.Integer, CultureInfo.InvariantCulture, out paged) && paged > offset ? paged : offset + rows.Count;
+            return rows;
+        }
+
+        /// <summary>
+        /// The header fields, an excerpt of the text body and the attachments of one item (GetItem). The attached items are listed by name: reading them takes one more request each, which
+        /// the preview of a store does after the export.
+        /// </summary>
+        public BrowsePreview GetPreview(string mailboxId, BrowseItem row, BrowsePreviewOptions options, CancellationToken ct)
+        {
+            string op = "<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>false</t:IncludeMimeContent>" + (options.BodyChars > 0 ? "<t:BodyType>Text</t:BodyType>" : "")
+                + "<t:AdditionalProperties>" + RowProperties + "<t:FieldURI FieldURI=\"item:Preview\"/>"
+                + "<t:FieldURI FieldURI=\"message:ToRecipients\"/><t:FieldURI FieldURI=\"message:CcRecipients\"/><t:FieldURI FieldURI=\"message:BccRecipients\"/><t:FieldURI FieldURI=\"message:ReplyTo\"/>"
+                + (options.BodyChars > 0 ? "<t:FieldURI FieldURI=\"item:Body\"/>" : "") + (options.Attachments ? "<t:FieldURI FieldURI=\"item:Attachments\"/>" : "")
+                + "</t:AdditionalProperties></m:ItemShape><m:ItemIds><t:ItemId Id=\"" + X(row.Id) + "\"/></m:ItemIds></m:GetItem>";
+            XElement msg = Single(Call(mailboxId, op, true, ct), "GetItem", mailboxId);
+            XElement it = msg.Element(M + "Items")?.Elements().FirstOrDefault();
+            if (it == null) throw new GraphException(404, "ErrorItemNotFound", "GetItem: Exchange answered without the item.", Options.Url);
+            BrowseItem full = ParseRow(it, row.FolderId);
+            if (full.Size < 0) full.Size = row.Size;
+            var preview = new BrowsePreview { Header = full, Source = MailboxBrowser.EwsApi };
+            preview.To = Recipients(it, "ToRecipients"); preview.Cc = Recipients(it, "CcRecipients"); preview.Bcc = Recipients(it, "BccRecipients"); preview.ReplyTo = Recipients(it, "ReplyTo");
+            full.ToCount = preview.To.Count; full.CcCount = preview.Cc.Count;
+            preview.BodyPreview = (string)it.Element(T + "Preview");
+            if (options.BodyChars > 0)
+            {
+                string text = ((string)it.Element(T + "Body") ?? "").Replace("\r\n", "\n").Trim();
+                if (text.Length > options.BodyChars) { text = text.Substring(0, options.BodyChars); preview.BodyTrimmed = true; }
+                preview.BodyText = text;
+            }
+            XElement attachments = it.Element(T + "Attachments");
+            if (options.Attachments && attachments != null)
+                foreach (XElement a in attachments.Elements())
+                {
+                    long size;
+                    long.TryParse((string)a.Element(T + "Size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
+                    string kind = a.Name.LocalName == "ItemAttachment" ? "item" : a.Name.LocalName == "ReferenceAttachment" ? "reference" : "file";
+                    XElement aid = a.Element(T + "AttachmentId");
+                    preview.Attachments.Add(new BrowseAttachment
+                    {
+                        Id = aid == null ? null : (string)aid.Attribute("Id"), Name = (string)a.Element(T + "Name"), ContentType = (string)a.Element(T + "ContentType"), Size = size,
+                        IsInline = string.Equals((string)a.Element(T + "IsInline"), "true", StringComparison.OrdinalIgnoreCase), Kind = kind
+                    });
+                }
+            return preview;
+        }
+
+        /// <summary>The MIME of a message (GetItem with IncludeMimeContent) written to <paramref name="dest"/> as it is read from the answer: the memory used does not depend on the size of the message.</summary>
+        public void WriteMime(string mailboxId, string itemId, Stream dest, CancellationToken ct)
+        {
+            string envelope = Head(mailboxId) + "<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent></m:ItemShape>"
+                + "<m:ItemIds><t:ItemId Id=\"" + X(itemId) + "\"/></m:ItemIds></m:GetItem>" + Tail;
+            string code = null, text = null;
+            bool written = false;
+            using (HttpResponseMessage resp = Send(mailboxId, () => new StringContent(envelope, Encoding.UTF8, "text/xml"), true, ct, HttpCompletionOption.ResponseHeadersRead))
+            using (Stream s = Transport.ReadBody(resp, ct))
+            using (XmlReader r = XmlReader.Create(s, new XmlReaderSettings { IgnoreWhitespace = true, DtdProcessing = DtdProcessing.Prohibit }))
+            {
+                r.Read();
+                while (!r.EOF)
+                {
+                    if (r.NodeType == XmlNodeType.Element && r.LocalName == "ResponseCode") { code = r.ReadElementContentAsString(); continue; }
+                    if (r.NodeType == XmlNodeType.Element && r.LocalName == "MessageText") { text = r.ReadElementContentAsString(); continue; }
+                    if (r.NodeType == XmlNodeType.Element && r.LocalName == "MimeContent" && !r.IsEmptyElement)
+                    {
+                        var buffer = new byte[48 * 1024];
+                        int n;
+                        while ((n = r.ReadElementContentAsBase64(buffer, 0, buffer.Length)) > 0) dest.Write(buffer, 0, n);
+                        written = true;
+                        break;
+                    }
+                    r.Read();
+                }
+            }
+            if (written) return;
+            if (code != null && code != "NoError") throw new GraphException(StatusFor(code), code, "GetItem -> " + code + ": " + Explain(code, text ?? code, mailboxId), Options.Url);
+            throw new GraphException(0, "EwsAnswerUnreadable", "GetItem: Exchange answered without the MIME content of the message.", Options.Url);
+        }
+
         /// <summary>Signs in and opens the top of the mailbox: the account, the way to the mailbox and the mailbox itself are right. Returns the folder at the top.</summary>
         public FolderInfo Check(string mailboxId, CancellationToken ct = default(CancellationToken))
         {
@@ -556,7 +821,7 @@ namespace MailboxTransfer
             catch (GraphException ex) when (!Options.Impersonate && !EwsMailbox.IsArchive(mailboxId) && (ex.ErrorCode == "ErrorItemNotFound" || ex.ErrorCode == "ErrorFolderNotFound"))
             {
                 // without FullAccess, Exchange answers that the root folder of another mailbox does not exist
-                throw new GraphException(403, ex.ErrorCode, AccountText + " cannot open the mailbox " + EwsMailbox.Address(mailboxId) + ": with -TargetAccess FullAccess it needs FullAccess on it "
+                throw new GraphException(403, ex.ErrorCode, AccountText + " cannot open the mailbox " + EwsMailbox.Address(mailboxId) + ": with " + Options.AccessParameter + " FullAccess it needs FullAccess on it "
                     + "(Add-MailboxPermission <mailbox> -User <account> -AccessRights FullAccess -AutoMapping $false; it can take some minutes to apply), or use impersonation. " + ex.Message, ex.Url);
             }
         }

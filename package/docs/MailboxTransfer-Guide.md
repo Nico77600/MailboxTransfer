@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: Reference guide
-version: 1.5.2
+version: 1.6.0
 author: Nicolas Fabert
-updated: 2026-12-08
+updated: 2026-12-11
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---
@@ -44,10 +44,10 @@ The engine has its own Graph client, store, PST writer, reader, checker and repa
 | Module | `Microsoft.Graph.Authentication` (only its MSAL.NET sign-in is used) |
 | Rights on the PC | None. Write access to the work folder. |
 | Disk | About twice the data (store + PST). A repair needs room for one more PST. |
-| Network | HTTPS to `graph.microsoft.com` and `outlook.office365.com`. Global cloud only. Not needed for file tasks. An Exchange Server target: HTTPS to its EWS address. |
+| Network | HTTPS to `graph.microsoft.com` and `outlook.office365.com`. Global cloud only. Not needed for file tasks. An Exchange Server (source or target): HTTPS to its EWS address. |
 | Not needed | Outlook, Exchange Online PowerShell, SCANPST, any third-party PST tool |
 | In Entra ID, once | An app registration, and a certificate for app-only. See the [Setup guide](MailboxTransfer-Setup.md). |
-| Exchange Server target, once | A Windows account with impersonation or Full Access. See the [Setup guide, chapter 12](MailboxTransfer-Setup.md#12-import-into-an-exchange-server-on-premises). |
+| Exchange Server source or target, once | A Windows account with impersonation or Full Access, to read or to write. No app registration for that side. See the [Setup guide, chapter 12](MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing). |
 
 ### The console and the command line
 
@@ -67,6 +67,7 @@ The console never does anything the entry script cannot do. Every long job is on
 | **Sign in as: The application (certificate)** | `Auth.AppTenantId`, `Auth.AppClientId`, `Auth.CertificateThumbprint` |
 | Setup › Expert: **Primary / Archive mailbox id** (Me only) | `-PrimaryMailboxId`, `-ArchiveMailboxId` |
 | **Where to look**: Primary, Archive, deleted items, a shared mailbox | `-Mailbox Primary\|Archive\|All`, `-IncludeRecoverableItems`, `-MailboxId <address>` |
+| **From › Where is the mailbox? › On an Exchange Server**: Exchange Server, Mailbox to read, Sign in as, How the tool may open it | `-SourceServer`, `-MailboxId <SMTP address>`, `-SourceCredential` (Another account), `-SourceAccess Impersonation\|FullAccess` |
 | **Everything (recommended)** | No selection file (ticks are kept but ignored) |
 | **Only what I tick** | `-SelectionFile <work folder>\selections\…` |
 | **Period** | `-ReceivedFrom`, `-ReceivedTo` |
@@ -80,7 +81,8 @@ The console never does anything the entry script cannot do. Every long job is on
 - **Change for this run** on Setup replaces a value for the current window only.
 - Mailbox ids typed on Setup win over the file. An archive id typed in **Where to look** wins over them. They are checked with `ConvertTo-MbtMailboxId` (bare guid or `MBX:<guid>@<tenant>`, any case).
 - **The same from the command line** on Verify leaves out values equal to the script default (`-Concurrency 4`, `-MaxAttempts 3`, `-PstMaxSizeGB 50`).
-- As **Me**, the console offers import into the signed-in mailbox only and hides **Copy to another mailbox**. A copy job in the Continue list says *This job needs the application sign-in*.
+- **An Exchange Server as the source.** On the **From** page of an export and of a copy, the first card *Where is the mailbox?* chooses *In Microsoft 365 (Exchange Online)* (the usual **Sign in** card) or *On an Exchange Server of your organisation (on-premises)*. The card **Exchange Server** has *Exchange Server* (`mail.contoso.com`), *Mailbox to read* (its SMTP address), *Sign in as* (*The Windows account running this console*, or *Another account*: `DOMAIN\account` and a password kept in memory only) and *How the tool may open it* (Impersonation, or Full Access on this mailbox), then **Connect to the Exchange Server**. When no side is Exchange Online (export from an Exchange Server, copy from an Exchange Server into an Exchange Server), Setup and Verify ask for no Microsoft 365 sign-in. A copy from an Exchange Server into an Exchange Server never asks for it; a copy from an Exchange Server into Microsoft 365 asks for the sign-in on the **To** page (as **Me** it writes into your own mailbox, with the application into the mailbox you type); a copy that reads Microsoft 365 needs the application sign-in chosen in Setup, as before. Verify shows `Exchange Server mail.contoso.com: CONTOSO\svc-mailboxtransfer opens alex@contoso.com (impersonation)` in place of the sign-in line, and the command with `-SourceServer`. A job names its source *Exchange Server mail.contoso.com*; the console asks for the password again when you continue a job started with *Another account*.
+- As **Me**, the console offers import into the signed-in mailbox only. **Copy to another mailbox** stays on the card, with a note: the **From** page says *Needs the application sign-in* for a mailbox of Microsoft 365 and goes no further, while a mailbox read on an Exchange Server needs none. A copy job of the application in the Continue list says *This job needs the application sign-in*.
 - The import **Start** button stays grey until a confirmation box is ticked. The tick clears when the mailbox, source, target folder or any plan setting changes (not on a change of case only).
 
 <!-- icon: lightbulb -->
@@ -162,7 +164,7 @@ The hidden part of a mailbox where Exchange keeps deleted, purged and changed it
 
 | Topic | Rule |
 |---|---|
-| Date used | `receivedDateTime` of the Mail API: the date a mail client shows. |
+| Date used | `receivedDateTime` of the Mail API: the date a mail client shows. With `-SourceServer`: the received date (`DateTimeReceived`) the Exchange Server gives in the listing of each folder; a message without one, and an item that is not a message, use the arrival date in the mailbox. |
 | Permission | `Mail.Read` or `Mail.ReadBasic`. Without it, the arrival date is used, and the run says so. |
 | Format | ISO: `2026-03-31` (a whole local day) or `2026-03-31T18:30` (as is; seconds, `Z`, `+hh:mm` allowed). |
 | Bounds | Both included; either may be left out. |
@@ -245,6 +247,7 @@ The import-export API is an **Outlook service** resource. Limits per application
 | `RepairPst` | A repaired copy of a PST. | — | — |
 
 - `-MailboxCsv` turns `Export`, `Import`, `ImportPst`, `ImportEml` and `Copy` into a **batch** (chapter 7).
+- `-SourceServer` makes `Export` (also with `-OutputPst`), `ExportEml` (`-EmlSource Live`), `Browse` and `Copy` read an **Exchange Server** (on-premises) instead of Exchange Online, and signs in to nothing in Microsoft 365 unless a copy writes into Exchange Online. `-Mode ExportPst` and `-Mode Status` refuse it (see *Parameters: Exchange Server source*).
 - `Status` without a store: the jobs (chapter 10), then version, configuration and whether the engine compiles.
 - `Status -StorePath`: trees, counts, packs, import jobs. `-Locations` lists the locations. `-Unknown` lists Unknown rows; `-Check` looks for each in the target. `-ResolveUnknown <key> -As Imported|NotImported` settles one. `-ResolveAbsent` settles every row with no match (back to Pending; rows with candidates stay Unknown).
 - `ImportEml -ResolveEml` needs no sign-in and sends nothing.
@@ -281,6 +284,13 @@ The import-export API is an **Outlook service** resource. Limits per application
 .\Invoke-MailboxTransfer.ps1 -Mode Copy -MailboxId projects@contoso.com -TargetRoot 'Copy of projects' -WhatIf
 .\Invoke-MailboxTransfer.ps1 -Mode Copy -AppOnly -UserPrincipalName alex@contoso.com -Mailbox All -TargetMailboxId adele@contoso.com -TargetRoot 'Mail of Alex' -TargetArchiveRoot 'Archive of Alex'
 
+# from an Exchange Server (on-premises): no Microsoft 365 sign-in
+.\Invoke-MailboxTransfer.ps1 -Mode Browse -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Folder Inbox -Top 10
+.\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -StorePath D:\stores\alex -OutputPst D:\pst\alex.pst -ReceivedFrom 2025-01-01
+.\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -SourceCredential (Get-Credential) -SourceAccess FullAccess -MailboxId alex@contoso.com -StorePath D:\stores\alex
+.\Invoke-MailboxTransfer.ps1 -Mode Copy -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -UserPrincipalName alex@contoso.com -TargetLayout Mirror -WhatIf
+.\Invoke-MailboxTransfer.ps1 -Mode Copy -SourceServer mail.contoso.com -MailboxId alex@contoso.com -TargetServer mail2.contoso.com -TargetMailboxId alex@contoso.com -TargetRoot 'From the old server'
+
 # files, no sign-in
 .\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\pst\mail.pst
 .\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\pst\mail.pst -Destination D:\pst\mail.repaired.pst -Level Automatic
@@ -315,8 +325,8 @@ The import-export API is an **Outlook service** resource. Limits per application
 
 | Parameter | Modes | Meaning |
 |---|---|---|
-| `-Mailbox` | most | `Primary` (default), `Archive`, `AuxArchive`, `All`. |
-| `-MailboxId` | most | `MBX:<guid>@<tenant>`, a bare guid, or the address of a shared or other mailbox. |
+| `-Mailbox` | most | `Primary` (default), `Archive`, `AuxArchive`, `All`. With `-SourceServer`: `Primary`, `Archive` or `All`. |
+| `-MailboxId` | most | `MBX:<guid>@<tenant>`, a bare guid, or the address of a shared or other mailbox. With `-SourceServer`: the SMTP address of the mailbox on the Exchange Server. |
 | `-PrimaryMailboxId`, `-ArchiveMailboxId`, `-LocationsFile` | ids | Where the ids come from (chapter 4). |
 | `-StorePath` | store modes, Copy | The store folder. One writer at a time. |
 | `-SourceMailbox` | Import | `Primary` or `Archive` of the store. Refused for a copy. |
@@ -340,7 +350,22 @@ The import-export API is an **Outlook service** resource. Limits per application
 
 - The target mailbox is named by its **SMTP address**: `-MailboxId` (imports) or `-TargetMailboxId` (Copy). `-Mailbox Archive` / `-TargetMailbox Archive` for its In-Place archive.
 - Refused with it: `-Mailbox AuxArchive`, `-PrimaryMailboxId`, `-ArchiveMailboxId`, `-LocationsFile`, `-TargetArchiveMailboxId`, `-MimeConversion Exchange` (Exchange Online only).
-- A copy reads its source in Exchange Online (Microsoft Graph, sign-in as usual) and writes with EWS. Details: chapter 4, *Exchange Server target*.
+- A copy reads its source in Exchange Online (Microsoft Graph, sign-in as usual), or in an Exchange Server with `-SourceServer`, and writes with EWS. Details: chapter 4, *Exchange Server target*.
+
+### Parameters: Exchange Server source
+
+| Parameter | Modes | Meaning |
+|---|---|---|
+| `-SourceServer` | Export, ExportEml (live), Browse, Copy | The Exchange Server (2016, 2019 or Subscription Edition) to read: `mail.contoso.com` or the full EWS URL. https only. |
+| `-SourceCredential` | same | The Windows account (`Get-Credential`). Default: the account running the tool (Kerberos, else NTLM). Never written to disk. Not in a batch. |
+| `-SourceAccess` | same | `Impersonation` (default: the `ApplicationImpersonation` role, limited by a management scope) or `FullAccess` (the account has FullAccess on the mailbox). |
+
+- The mailbox is named by its **SMTP address**: `-MailboxId alex@contoso.com` (`-UserPrincipalName` is accepted for an export, a browse and an EML export). `-Mailbox Primary` (default), `Archive` or `All` (the Primary and the Archive).
+- Works with: `-Mode Export` (also with `-OutputPst`), `-Mode ExportEml` with `-EmlSource Live`, `-Mode Browse`, `-Mode Copy` (into Exchange Online, or into an Exchange Server with `-TargetServer`), alone or in a batch (`-MailboxCsv`). Every combination of source and target works: Exchange Server to Microsoft 365 (the migration case), Exchange Server to Exchange Server, Microsoft 365 to Exchange Server, Microsoft 365 to Microsoft 365.
+- **No Microsoft 365 sign-in** and no app registration for that side. The only sign-in is the one of a copy that writes into Exchange Online. Microsoft 365 sign-in options (`-AppOnly`, `-DeviceCode`, `-CertificateThumbprint`, `-CertificatePath`, `-CertificatePassword`, `-TenantId`, `-ClientId`) are refused when nothing is written into Exchange Online.
+- **Refused with it:** `-Mailbox AuxArchive`; `-PrimaryMailboxId`, `-ArchiveMailboxId` and `-LocationsFile` (Exchange Online only: an Exchange Server mailbox has no such id); `-Mode ExportPst` and `-Mode Status` (the store records the server it was filled from); `-SourceCredential` in a batch; `-SourceCredential` or `-SourceAccess` without `-SourceServer`.
+- A selection file made by `-Mode Browse -SourceServer ...` is read with `-SourceServer`, and only then.
+- Chapter 4, *Exchange Server source*, has the table of what works and the limits.
 
 `-StorePath` defaults: `<Output.Root>\transfer\store`; for a copy `<work folder>\stores\copy-<source>-<location>-<8 digits>`; for a batch `<work folder>\stores\<batch>` (one store per mailbox).
 
@@ -416,7 +441,7 @@ With `-MailboxCsv`, `-OutputPst` is a folder (one `<address>.pst` each) or a `.p
 
 - A batch checks the whole file first and signs in once; a mailbox never prompts. `-ResumeBatch` keeps the first run's options unless given again.
 - A batch name uses letters, digits, space, dot, dash, underscore. A batch keeps its mailboxes for ever: another list needs another name.
-- **Export CSV:** `UserPrincipalName` (required), `Location` (`Primary`, `Archive`, `Both`), `OutputPst`, `SelectionFile`, `Notes`. Headers not case sensitive; comma or semicolon; UTF-8; paths relative to the CSV. Import and copy CSV: chapter 7.
+- **Export CSV:** `UserPrincipalName` (required), `Location` (`Primary`, `Archive`, `Both`), `OutputPst`, `SelectionFile`, `Notes`. Headers not case sensitive; comma or semicolon; UTF-8; paths relative to the CSV. Import and copy CSV: chapter 7. With `-SourceServer`, `UserPrincipalName` is the SMTP address of the mailbox on the Exchange Server and `Location` (`Primary`, `Archive`, `Both`) is not matched with any Microsoft 365 account.
 - With `-MailboxCsv`, `-StopFile` stops the batch; `-EventsFile` and `-JobId` belong to one mailbox.
 - `-Sort`: `ReceivedDescending` (default), `ReceivedAscending`, `SentDescending`, `SentAscending`, `SubjectAscending`, `SubjectDescending`.
 
@@ -618,6 +643,54 @@ With `-TargetServer`, the target side does not use Microsoft Graph. The tool cal
 - **Errors:** `ErrorImpersonateUserDenied`, `ErrorAccessDenied`, `ErrorQuotaExceeded` stop the job (403). `ErrorServerBusy` waits its `BackOffMilliseconds` and is counted as throttling. `ErrorMessageSizeExceeded` refuses the item (413). An `Error*` code answered for one item means it was not created; an internal error or a timeout may have created it (Unknown, then the automatic check).
 - **Never twice:** the journal, the resume and the automatic check work as with Exchange Online. On Exchange Server an item created by `UploadItems` has the import time as created and modified time, which the check uses.
 - **Not available:** auxiliary archives (an Exchange Online feature), the Exchange conversion of `.eml` files.
+
+### Exchange Server source
+
+With `-SourceServer`, the source side does not use Microsoft Graph either. The tool calls the same **Exchange Web Services** (`/EWS/Exchange.asmx`) with Windows authentication (Kerberos, else NTLM): the Windows account that runs the tool, or `-SourceCredential`. There is **no app registration and no Microsoft 365 sign-in** for that side. The source and the target are two separate connections: `-SourceServer` and `-TargetServer` may be one server or two, with one account or two.
+
+| What the tool does | EWS operation | Right needed |
+|---|---|---|
+| Opens the mailbox (checked once, before any plan or read) | `GetFolder` of `msgfolderroot` / `archivemsgfolderroot` | Impersonation or Full Access. No write right. |
+| Reads the folder tree, with the count and the size of each folder | `FindFolder` (deep), `GetFolder` | same |
+| Lists the items of a folder (inventory, period, rows of the browse) | `FindItem` | same |
+| Previews an item (header, text of the body, attachments by name) | `GetItem` | same |
+| Reads an item for the store | `ExportItems` (the same FastTransfer stream as Graph's `exportItems`) | same |
+| Reads a message for an `.eml` file | `GetItem` with the MIME content | same |
+
+- **Impersonation (default):** `-SourceAccess Impersonation`. The request carries `ExchangeImpersonation` with the address. Role `ApplicationImpersonation`, limited by a management scope that holds the mailboxes to read.
+- **Full Access:** `-SourceAccess FullAccess`. `FullAccess` on the mailbox.
+- **The same account can read and write.** Reading needs no write right; the role and the scope of chapter 12 of the [Setup guide](MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing) serve both directions.
+- **Which account:** without `-SourceCredential`, the account running the tool. To run under another account: `-SourceCredential (Get-Credential)`, `runas /netonly /user:CONTOSO\svc-mailboxtransfer "pwsh ..."`, or a scheduled task under that account (the way for a batch). A password is never written to disk and never goes into a batch file or its CSV.
+- **The mailbox** is named by its primary **SMTP address** (`-MailboxId alex@contoso.com`); the Archive is `-Mailbox Archive`, and `-Mailbox All` is the Primary and the Archive. An Exchange Online id (`MBX:...`) is refused.
+- **Errors** are named in Exchange words and with the parameters of the source: an account that may not impersonate is told to give `-SourceAccess FullAccess` or the role; an account without FullAccess is told the right it needs; a mailbox without an archive is said to have none.
+
+**What works with an Exchange Server source**
+
+| What | Works | How | Note |
+|---|:-:|---|---|
+| Export to a store | ✓ | `-Mode Export -SourceServer ... -MailboxId <address>` | The store records the server it was filled from. |
+| Export to PST | ✓ | `-Mode Export ... -OutputPst` | `-Mode ExportPst` alone refuses `-SourceServer`: it only converts a store or a PST. |
+| Export to EML | ✓ | `-Mode ExportEml -SourceServer ... -EmlSource Live` | Live mailbox only. A store or a PST is read from its own file, without `-SourceServer`. |
+| Browse | ✓ | `-Mode Browse -SourceServer ...` | Tree, rows, preview, saved selection. A selection made on the server is exported with `-SourceServer`, and only then. |
+| Copy into Exchange Online | ✓ | `-Mode Copy -SourceServer ...`, the usual Microsoft 365 sign-in | Read with EWS, written with Graph. With Me, only into the signed-in account's own mailbox; with the certificate, any mailbox in its scope. This is the only case that signs in to Microsoft 365. |
+| Copy into an Exchange Server | ✓ | `-Mode Copy -SourceServer ... -TargetServer ...` | No Microsoft 365 sign-in. The same mailbox on the same server is refused; the same address on another server is allowed. |
+| Batch | ✓ | `-MailboxCsv` (export or copy) | No `-SourceCredential`: run the batch under the right account. |
+| Period | ✓ | `-ReceivedFrom`, `-ReceivedTo` | Uses the real **received date** the server gives, applied while the items are listed. An item with no received date (a calendar item, a contact, a draft) uses its arrival date. |
+| Recoverable Items | ✓ | `-IncludeRecoverableItems` | Read from the server too (`recoverableitemsroot`; `archiverecoverableitemsroot` for the Archive). |
+| Archive | ✓ | `-Mailbox Archive` or `All` | The In-Place archive of the mailbox. |
+| Auxiliary archive | — | | `-Mailbox AuxArchive` is refused. The operator sees one Archive. |
+| `-Mode ExportPst`, `-Mode Status` | — | | Refused with `-SourceServer`. Continue a store with the same `-SourceServer`; `-Mode Status -StorePath` shows the server the store was filled from. |
+
+**Limits**
+
+- **No auxiliary archive.** An auto-expanding archive is an Exchange Online feature; a mailbox of an Exchange Server has a Primary and an Archive.
+- **Exchange Online ids and files do not apply:** `-PrimaryMailboxId`, `-ArchiveMailboxId` and `-LocationsFile` are Exchange Online only.
+- **`-Mode ExportPst` and `-Mode Status` refuse `-SourceServer`.** The store records the server it was filled from (the address of its EWS and how it was reached, never an account or a password). A run that names another server, or a store that holds Exchange Online mailboxes, is refused so that two sources never end up in one store. To continue, give the same `-SourceServer`; `-ResumeJob` and the same command again read the same server.
+- **To and Cc come from display names.** The listing of an Exchange Server gives the names of the recipients, not their addresses: in the browse rows the recipients are counted from those names, and the addresses of recipients can be display names. The preview of one item reads the recipients of that item.
+- **A job started with `-SourceCredential` cannot be continued by `-ResumeJob`:** the password is never saved. Run the command again with it.
+- **A batch cannot take `-SourceCredential`:** each mailbox is a child process and none is handed a password.
+- **The period is the received date the server gives** in the listing of each folder (chapter 2, *Period of an export*). No Microsoft Graph permission is involved.
+- **An item the server cannot export** is a failed item of the run; the others are kept, as with Exchange Online.
 
 ### To confirm in your tenant
 
@@ -910,7 +983,7 @@ Batch exit codes: 0 every line complete; 1 the file has problems, or a line fail
 
 | Side | Given as | Parameters |
 |---|---|---|
-| Source | as for an export | `-UserPrincipalName`, `-Mailbox Primary|Archive|All`, `-MailboxId`, `-Folder` or `-SelectionFile`, `-ReceivedFrom`/`-ReceivedTo`, `-IncludeRecoverableItems` |
+| Source | as for an export | `-UserPrincipalName`, `-Mailbox Primary|Archive|All`, `-MailboxId`, `-Folder` or `-SelectionFile`, `-ReceivedFrom`/`-ReceivedTo`, `-IncludeRecoverableItems`. From an Exchange Server: `-SourceServer`, `-MailboxId <SMTP address>`, `-SourceAccess`, `-SourceCredential` |
 | Target | as for an import | `-TargetMailbox` (default `Primary`), `-TargetMailboxId`, `-TargetRoot`, `-MappingFile` |
 | Both places | `-Mailbox All`, or a selection of Primary and Archive | `-TargetLayout`, `-TargetArchiveRoot`, `-TargetArchiveMailboxId` |
 
@@ -926,6 +999,16 @@ Batch exit codes: 0 every line complete; 1 the file has problems, or a line fail
 - With Me, another `-TargetMailboxId` is refused up front; the service would refuse the write only after the whole source was read.
 - With the certificate, `-TargetMailboxId` is **required**; `-UserPrincipalName` or `-MailboxId` is the mailbox read.
 - The target is resolved and its tree read right after sign-in: an unreachable target is refused **before the source is read**.
+
+**An Exchange Server as the source** (`-SourceServer`). The source is read with EWS by a Windows account (chapter 4, *Exchange Server source*); the target is any of the two kinds.
+
+| Target | Sign-in | Note |
+|---|---|---|
+| Exchange Online (the migration case) | The usual one, for the target only: Me writes into its own mailbox, the certificate into any mailbox of its scope. `-UserPrincipalName` is the signed-in account (Me), or the target mailbox with `-AppOnly` (with `-TargetMailboxId`). | The same address in Exchange Server and in Exchange Online are two mailboxes: a copy between them is the point. |
+| An Exchange Server (`-TargetServer`) | None for Microsoft 365. `-TargetMailboxId` names the target by its address. | The same server and the same mailbox location are refused; the same address on another server is allowed. |
+
+- The mailbox to read is named by `-MailboxId <SMTP address>`, never assumed from the Microsoft 365 configuration. `-Mailbox All` reads the Primary and the Archive; the copy store records the server it was read from.
+- The banner and the plan name the server and the account of each side: `Exchange Server mail.contoso.com (Impersonation, as CONTOSO\svc-mailboxtransfer)`.
 
 <details><summary>Both places: parts, layout, folders</summary>
 
@@ -994,6 +1077,7 @@ Copy exit codes (whole job): 0 complete; 1 an error, or a refused request (nothi
 - Store: `<-StorePath or <work folder>\stores\<batch>>\copy-<source>-<location>-<8 digits>`: a source copied into two targets is read once.
 - Child, Me: `-Mode Copy -UserPrincipalName <signed-in account> [-MailboxId <source>] -Mailbox <SourceLocation> -TargetMailbox <TargetLocation> [-TargetRoot <root>] -StorePath <store>`. Certificate: `-UserPrincipalName <source> -TargetMailboxId <target> ...`. A selection replaces `-MailboxId` and `-Mailbox`.
 - Passed on: `-Folder`, `-ReceivedFrom`, `-ReceivedTo`, `-IncludeRecoverableItems`, `-MappingFile`, `-Force`, `-NoAutoReconcile`, tuning.
+- **Exchange Server source:** `-SourceServer` and `-SourceAccess` are given to every line (never a password: `-SourceCredential` is refused in a batch; run the batch under the account that may read, as a scheduled task or with `runas`). `SourceAddress` is the SMTP address of the mailbox on the Exchange Server; the child command is `-Mode Copy -SourceServer <server> -MailboxId <SourceAddress> -Mailbox <SourceLocation> ...`. With a target in Exchange Online, `TargetAddress` must be the signed-in account (Me), or any mailbox in the scope (`-AppOnly`). With `-TargetServer` too, nothing is signed in to in Microsoft 365. The account is checked on the first line that is not complete, before any child starts.
 - Counts: **read** (`exported`), **copied** (`done`), **failed**, **uncertain**.
 
 </details>
@@ -1165,6 +1249,7 @@ The default places of stores and journals are **not moved**: they stay relative 
 - **`batch.json`:** version, name, `mode`, CSV file, options (no secret), and per mailbox: address, `location`, `selection`, `output`, `store` (import: `source`, `targetRoot`, `sourceMailbox`, `key`, `journal`), `state` (pending, running, complete, partial, failed), `job` folder, tries, exit code, reason, counts.
 - **`batch.log`**, **`batch.lock`** (held while a command runs it), **`report.html`** (`Write-MbtBatchReport`). `Get-MbtBatchList -WorkFolder <dir>` lists batches.
 - Each mailbox is an ordinary job with a `request.json`, so **Continue** works on it.
+- A batch with an Exchange Server source keeps the server and the access in its options (never a password), so `-ResumeBatch` reads the same server.
 
 ### Job retention
 
@@ -1195,7 +1280,7 @@ The default places of stores and journals are **not moved**: they stay relative 
 - **Status** lists jobs when given none of `-StorePath`, `-Unknown`, `-Locations`, `-ResolveUnknown`, `-ResolveAbsent`. Per job: folder, title, why and when it stopped, step reached, `continue: -ResumeJob <name>`.
 - **`<name>`** is the folder name or job id, not case sensitive.
 - **ResumeJob** reruns the recorded parameters in `WorkingDirectory` (`Push-Location`), passing on this run's `-WorkFolder`, `-StopFile`, `-LogFolder`, `-NoPrompt`, `-KeepAwake`, `-WhatIf`. A console job runs its `Commands` in turn. Exit code: that of the command that ran.
-- It refuses a job whose folder is gone, or one started with a certificate password (never saved).
+- It refuses a job whose folder is gone, or one started with a password (`-CertificatePassword`, `-TargetCredential` or `-SourceCredential`: never saved). The message says to run the command again with it.
 - An unfinished run's **Next steps** card prints `Continue this job: .\Invoke-MailboxTransfer.ps1 -ResumeJob <name>`.
 
 <details><summary>-RemoveJob and -RemoveCopyStore in detail</summary>
@@ -1220,6 +1305,7 @@ The default places of stores and journals are **not moved**: they stay relative 
 | `ExportEml` | Files **Exported** in the manifest and still in place. | Items listed again; a missing file is rewritten. `-NoResume` turns this off. | Its only step, *Write the .eml files*. |
 | `Copy` | Export part: items **Exported**. Import part: when `copy.export` is recorded, the source is not read again; rows **Done** are not resent. | Export part as `Export`, import part as `Import`. `-Force` reads the source again. | The part where it stopped: step 5 of 9 (*Verify the export store*) if the export is complete, else step 1 of 9. |
 
+- **An Exchange Server source:** the job records its server (`-SourceServer`) and how it reached it (`-SourceAccess`), and the store records the server it was filled from. `-ResumeJob` and the same command again read the same server; another server for the same store is refused. A job started with `-SourceCredential` is run again with it (the console asks for the password again).
 - A resume never uses `-Force`. Unknown rows are looked up after `-ReconcileDelaySeconds` (found: Done; not found: resent; several: you decide).
 - A rerun job first writes a step `resume` (*Resume: reading what is already done*) in its `plan`; it ends when the first real step begins.
 
@@ -1347,7 +1433,7 @@ Parameters win over the file. `Graph.MaxAttempts` is not `-MaxAttempts` (tries p
 | 404 `ErrorItemNotFound` listing a shared mailbox | No right on that mailbox. | Grant FullAccess; allow 60 minutes. |
 | 403 `ErrorAccessDenied` with an application token, naming `Test-ServicePrincipalAuthorization` | Mailbox outside the management scope, or RBAC not applied yet. | Check the scope; allow up to two hours. |
 | *The mailbox MBX:… cannot be reached by the mailbox import-export API* | Soft-deleted or inactive mailbox (bare 500, or 404 `ErrorInvalidUser`). | See below. |
-| Exchange Server target: sign-in, impersonation, Full Access, mailbox, database, archive, certificate | The message names it in Exchange words. | [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails). |
+| Exchange Server source or target: sign-in, impersonation, Full Access, mailbox, database, archive, certificate | The message names it in Exchange words, with `-SourceAccess` / `-SourceCredential` for a source and `-TargetAccess` / `-TargetCredential` for a target. | [Setup guide, 12.5](MailboxTransfer-Setup.md#125-if-it-fails). |
 
 ### Engine, files, options
 

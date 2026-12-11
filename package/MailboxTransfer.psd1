@@ -8,7 +8,7 @@
 #
 @{
     RootModule        = 'MailboxTransfer.psm1'
-    ModuleVersion     = '1.5.2'
+    ModuleVersion     = '1.6.0'
     GUID              = 'e3b6a1f4-5d0c-4a8e-9b2f-7c41d8a05e63'
     Author            = 'Nicolas Fabert'
     Description       = 'Mailbox Transfer: exports Exchange Online mailboxes (primary and archive) to local storage and imports them into another mailbox with the Microsoft Graph mailbox import and export API. Phase 0: feasibility (folder tree, exportItems, FastTransfer reader, importItem).'
@@ -19,11 +19,11 @@
         'Write-MbtStep', 'Write-MbtItem', 'Write-MbtDetail', 'Write-MbtBanner', 'Write-MbtSummary', 'Write-MbtLog', 'Start-MbtLog', 'Stop-MbtLog', 'Get-MbtLogPath', 'Format-MbtBytes', 'Format-MbtNumber', 'Format-MbtDuration', 'Format-MbtRate'
         'Import-MbtConfiguration', 'Initialize-MbtEngine', 'Initialize-MbtAuthEngine', 'Find-MbtMsal', 'Get-MbtWindowsSignIn', 'Get-MbtWorkFolderStatus'
         'Connect-MbtGraph', 'Get-MbtAccessToken', 'Disconnect-MbtGraph', 'Get-MbtSession', 'Set-MbtSession', 'Get-MbtTokenInfo', 'Get-MbtCertificate', 'Get-MbtAppPermission', 'Get-MbtMissingAppPermission', 'Test-MbtAppOnly', 'Get-MbtSessionUser', 'Get-MbtExchangeSettingsPath'
-        'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi'
+        'Connect-MbtExchangeServer', 'Disconnect-MbtExchangeServer', 'Get-MbtExchangeServer', 'ConvertTo-MbtExchangeMailboxId', 'Test-MbtExchangeMailboxId', 'Get-MbtMailboxApi', 'Get-MbtReadSession'
         'Test-MbtMailboxId', 'ConvertTo-MbtMailboxId', 'Get-MbtPrimaryMailboxId', 'Test-MbtMailboxAddress', 'Resolve-MbtMailboxAddress', 'Get-MbtAccessHint', 'Get-MbtMailboxLocation', 'Read-MbtMailboxLocationFile', 'Get-MbtGraphException', 'Get-MbtMailboxTree', 'Resolve-MbtFolder', 'Get-MbtFolderItems', 'New-MbtFolderPath'
         'Export-MbtItems', 'Open-MbtExportStore', 'Save-MbtFolderTree', 'Save-MbtItemList', 'Export-MbtItemsToStore', 'Get-MbtStoreItems', 'Import-MbtStoreItem'
         'Read-MbtFxStream', 'Show-MbtFxReport', 'Import-MbtItem'
-        'Resolve-MbtMailboxId', 'Wait-MbtTransferJob', 'ConvertTo-MbtArrivalPeriod', 'Get-MbtReceivedDateAvailability', 'Get-MbtPeriodDateNote', 'Export-MbtMailbox', 'Import-MbtMapping', 'Import-MbtMailbox', 'Import-MbtPst', 'Export-MbtPstImportReport', 'Show-MbtPstImportPlan', 'Get-MbtImportUnknown', 'Resolve-MbtImportUnknown', 'Get-MbtStoreStatus', 'Show-MbtStoreStatus'
+        'Resolve-MbtMailboxId', 'Wait-MbtTransferJob', 'ConvertTo-MbtArrivalPeriod', 'Get-MbtReceivedDateAvailability', 'Get-MbtPeriodDateNote', 'Export-MbtMailbox', 'Import-MbtMapping', 'Import-MbtMailbox', 'Import-MbtPst', 'Export-MbtPstImportReport', 'Show-MbtPstImportPlan', 'Get-MbtImportUnknown', 'Resolve-MbtImportUnknown', 'Get-MbtStoreStatus', 'Get-MbtStoreSourceServer', 'Show-MbtStoreStatus'
         'Get-MbtCopyChoiceKey', 'Get-MbtCopyStorePath', 'Get-MbtCopyJobName', 'Set-MbtCopyStoreKey', 'Get-MbtCopyEstimate', 'Format-MbtCopyDuration', 'Show-MbtCopyPlan'
         'New-MbtBrowseLocation', 'Get-MbtBrowseLocation', 'Get-MbtBrowser', 'Get-MbtBrowseFolder', 'Find-MbtBrowseFolder', 'Get-MbtBrowseItem', 'Get-MbtBrowsePreview'
         'New-MbtBrowseSelection', 'Add-MbtBrowseSelection', 'Save-MbtBrowseSelection', 'Read-MbtBrowseSelection', 'Save-MbtBrowseSelectionSet', 'Read-MbtBrowseSelectionSet', 'Resolve-MbtBrowsePlan', 'Add-MbtBrowseMoveInfo', 'Format-MbtBrowseTotals'
@@ -45,8 +45,8 @@
 # SIG # Begin signature block
 # MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCjEkG6AGu32hX4
-# s7bFcpUcuUTLvZTkUhDxYY6zjgJp+KCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDMjVF188YP9QUM
+# eUXhAiQAPyp/4xNAxJStUaZ1NUKkRKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -123,23 +123,23 @@
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBC6BSWtPyl
-# 14o14XYAbk3MuCTg/Puc+JHbZ/O3Tzeh0DANBgkqhkiG9w0BAQEFAASCAgAOAu8q
-# CTodObvticNmVKeSXxbwgeFgpF9Vwte0e7F3qJRZGjERNNmhrfkRudvssa8YNX1y
-# lSWxrSO4syQLlD3lpwCCoCeU1vLQIyhNPfPn/w5kURuyws9/sCexGDzla7KZKGLF
-# ULGWugg/eEBCa0rmJiJtzHZhcfz3j8/p+2sLFbEynrR+9gbT+lz13IlMzWN3iBcQ
-# uY2sNBM+ZNEUQyHLb2Cr6xiYiyfEbltv0zz6HVg+cXoT7t0uuan2wNqXaYSDafwW
-# 6w+ZhICiL05DPy15koB7KX47SWKnKnISW2TdjAHmpdsp+Ctb1Iwexei5NVLR25QL
-# ZfumMxZI+iB6mb2Du8R4K37SFl7Y+slu4qdDs8UyRmE1jARIpjzTq5/vLDd/y2c7
-# 2VdLxBqIMMZFGH8vO0+Sq4yXd5R9mRSNEYz0isaXXse1TyDba2C9ucUnljrrzpzI
-# 0kj+pCqHeM7klQ+8mokNDkOtFjjW19jAj8zuGe+5c4gnZgUWvn+E1B0eMNd2bbU6
-# aw2/eoJUwsqSEtJVwkZ4ob0BRpjCinTSQtUDEzZFoqTGnmSetx5hhR0jr5e5o9r8
-# wVTxlHbT6okym1cYU6onAtTIXF1+lpHfFtBSGWhcdp6abFsBc8oZXi6uvKOBI5c+
-# GyYD5hmEvAkCS9ryhFjFM4agAIliuYAJU+j8rKGCFLwwghS4BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAHTBASAzPv
+# Lk4oiwbG8H0Fm+jMINZHfSkQ1McBfkCpijANBgkqhkiG9w0BAQEFAASCAgAz4DAE
+# jR0uLQgzVH9c0YRbviCJJJ6aphPcvTDvmlSy0qcyjHvsUfb/8ZcgPBB3mqYgwnhk
+# wrWyAFMsZa6WH1XaF+ZFordHJ6FNa6uvP4afAkG2CNbngC8Mhy5Wxf0YGNzo+UNK
+# RCt7nsSup6hzhoo14zkqOlZ4gs+E4RlTRPzUxXgQxFxWoxsajuZOmg142zV6UiEd
+# vpOsupHoOsYJk8QI095B55cny+3l7X5d6B308JV7QTNtGehQaPV6ngPKXoCix66A
+# mze9W6r8kg/tNO3YantO0uNlOMnJUslnb911rkfsFdp53BW1TqvvOrYX77mR2/En
+# I5qgv+zj7o9vMvJlGtxy6s8mgFhDp2KN5ULJ5WIpHsBMXuUdMZkLWcWJqo6urnMm
+# Kl17xkWFmIanRWP1yhQ7RNBeGgTaToSpIaUdFyxYnB2NfX5smLbqkofPZ/pMYBaW
+# fCjxDS5c9C68uBkb7I6DudkYoOC281Jew2ZmE/D+02zF3kxZef5TA2edpKGwlfNy
+# zWR/x9l9te1AKGGNm8h0lzrWfbopetQvWFyjjBT9p13hMD76VHxjRnpMzs8vQEri
+# xeh+f9ta+ZrPvYQW0PqlWMmkvKDs0IxYG2tQXUlJuZG3xS6aYGeCS9YXi9Ds8kGC
+# 20KUGjz9XK6SAJnOazeIuP1Zi4Rw22sO6bKhl6GCFLwwghS4BgorBgEEAYI3AwMB
 # MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgB0qxXhGrQ0gWW9SCZRniQEiQ4N0Gc0TfLqP5NPK0MOkCCGiyrzwkNtFZ
-# GA8yMDI2MTIxMDIwMTkxOVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgzkmu/5Ysd3Q536EvMHuGVjSJEPEcHQ9Lz3PsSGih+2ACCAgm3EiqyrDx
+# GA8yMDI2MTIxMTA3MjQxN1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -238,13 +238,13 @@
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjEwMjAxOTE5WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgpIkUguDC6vHTqH0qcrob3KsTL0rP
-# ZV56caY04DGJVyswgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDE3WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgDu4vTVV71vEmeiSdmo/FWJ5xGkLb
+# hgCQvmIqDFI7V0UwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCVX+H+M8Tp
-# ao5gIQqx4t5NyMoMJiLU4wohDXJvC0EiiQIhAPft8ecMZj8SVeHd4jr2NgHITpK/
-# vO0AOKcSIQG4HkYr
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQDjEFvJ1rbq
+# 5Yv0YjG1rOtwWk/CLSAvBRzOsOptOgMUxQIhAMP6vNTMt0aGlO2K5Dtfe9MC5udx
+# CTWoiL1oCW41sAum
 # SIG # End signature block

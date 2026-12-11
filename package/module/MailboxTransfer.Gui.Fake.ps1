@@ -152,7 +152,7 @@ function New-MbtGuiFakeEngine {
         Name = 'Fake'
         Worker = [pscustomobject]@{ Inline = $true }
         Capability = $cap
-        State = @{ Signed = $false }
+        State = @{ Signed = $false; ExchangeError = ''; ExchangeArchive = 'Known' }
     }
     $engine.Readiness = { $work = $script:Gui.S.WorkFolder; [pscustomobject]@{ Lights = @(
                 @{ Name = 'PowerShell 7.6 or later'; Detail = '7.6.10'; Ok = $true },
@@ -195,7 +195,7 @@ function New-MbtGuiFakeEngine {
         $all = Get-MbtGuiFakeTree -Recoverable:([bool]$IncludeRecoverable)
         $keep = @($all | Where-Object { $r = $_; @($Locations | Where-Object { $_.Root -eq $r.Id }).Count -gt 0 })
         # the roots carry the name of the mailbox that is open (another mailbox, or the one the task reads), as the real adapter names them
-        $owner = if ($script:Gui.S.Shared) { [string]$script:Gui.S.Shared } else { [string]$script:Gui.S.Mailbox }
+        $owner = Get-MbtGuiSourceMailbox
         foreach ($root in $keep) {
             if ($root.Kind -ne 'primary' -and -not $script:Gui.S.Shared) { continue }
             $loc = @($Locations | Where-Object { $_.Root -eq $root.Id })[0]
@@ -203,6 +203,14 @@ function New-MbtGuiFakeEngine {
             if ($root.Kind -eq 'primary') { $root.Sub = $owner }
         }
         & $OnDone $keep }
+    # An Exchange Server (on-premises) as the source: State.ExchangeError makes the connection fail with that message, State.ExchangeArchive None gives a mailbox without archive
+    $engine.ExchangeConnect = { param($Server, $Address, $Access, $User, $Password, $OnDone, $OnError)
+        if ([string]$engine.State.ExchangeError) { & $OnError ([string]$engine.State.ExchangeError); return }
+        $hasArchive = ([string]$engine.State.ExchangeArchive -ne 'None')
+        $locs = @([pscustomobject]@{ Kind = 'Primary'; Label = 'Primary mailbox'; Hint = 'Counts appear as you open folders.'; Root = 'r-p'; MailboxId = "EWS:$Address"; Filling = $false })
+        if ($hasArchive) { $locs += [pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive. Counts appear as you open folders.'; Root = 'r-a'; MailboxId = "EWS:$Address#archive"; Filling = $false } }
+        & $OnDone ([pscustomobject]@{ Account = $(if ($User) { $User } else { Get-MbtGuiWindowsAccount }); Url = "https://$(Get-MbtGuiServerHost $Server)/EWS/Exchange.asmx"; Locations = $locs; Archive = [pscustomobject]@{ State = $(if ($hasArchive) { 'Known' } else { 'None' }); Detail = '' } }) }.GetNewClosure()
+    $engine.ExchangeDisconnect = { }
     $engine.Children = { param($Node, $OnDone, $OnError) & $OnDone @() }
     $engine.Items = { param($Node, $Token, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Rows = (Get-MbtGuiFakeItems $Node); Next = $null; Total = $Node.Count; Note = $null }) }
     $engine.Preview = { param($Row, $Node, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakePreview $Row $Node) }
@@ -320,10 +328,10 @@ function New-MbtGuiFakeEngine {
 }
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBmYGIXjTVROo8w
-# BWFqKnkfcyBKB8f57Mnk2ZoMr0v0tKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAxgFmV/CCaY5Hr
+# dU7fko0Bv90NymymNRBWxzEat5iO36CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -395,28 +403,28 @@ function New-MbtGuiFakeEngine {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAP582yv3l7
-# TkA7lg766BT1fsvLTGG4axHSUtVA9TluCzANBgkqhkiG9w0BAQEFAASCAgBBNnE3
-# WYGa5nK7rdf3rA/cQEC4rpMnXAvaPgMPjylHtt8KxTv9x6D4Ai0iLI7xyI9c8hi1
-# 4coFUfUWDKWUaHzrCylY1589EtJ4Oo29CGkyACUtaJnL/vgZG3SnJWjZB7sZu9Ul
-# rcfy7q/1i5ATR+Pl0QeXpn+CsK38YxryZl4Qc2xYAohnthoN0d6S/ulcCHkDi4ko
-# hUGyQl4TDfoNYp4uDdFiAljkeQFh1FYPDJzEMWD8MzWdb1J5iuZIN+ZKbH8WOwrJ
-# OK0zRs6oIyiWICus6/du66Ghnwo/ywnGhVMntrQu5J3ic909pHN8h3m1GzyTmD4A
-# FetMKL5l09EHFGyxCVEa/j3cRNb+TcjciE1CRbSTKjj4tT8b72fo+OFK355CJ+Sg
-# H5utl4tOYRfl7VWW1KWgDU8C9/zS/R3e62edpfzHTZI5UV66iec78rym5ltyVvQw
-# bDbUza455yDdN9kmU8kK/LZXpkVWBkqfNyf28IGh1pATyj5cSrfrhlU2Xt5DZDyY
-# 9YBYROPPiB8coUxSE8pSvH8Bk6/yaBOdC9ek1XHRt/NQVudIOv5wOSQrcp0Apc+u
-# ocGhZCLtx/7/kqqOsASb++micdx8ob6G/jxCT3ZtgKkw5asI1I/w1L2ggDaP3zH5
-# K3UJvKHJEVTijCcdujZAOTiJtzszDT1LqHorVKGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCr77lGWDPI
+# +lP2I27ZH7IhKuRTZF19xTe2wN6jksKevjANBgkqhkiG9w0BAQEFAASCAgBkLzse
+# zAAkbHnF7Cvx5YQslNrYHx77V6uyTOS7a0r4XwZpdsw4FqoM8oFnioXVaXsSV7f/
+# 1EdaPlmTBYequJRIeWBIRtcTuboFDLaf7+Iq06P9vchAiwx3zs3g2kAh493VJTv4
+# yPMOcf45UPAyDIHqiDLHRtaLaBdt/LTqQQ+LS4kpQ4LqXcIJMSYfsp+A8KdpXb62
+# HdUHtFTTJeC6Eq4QkxvK5NbsaPEP6FzsA0UxdR9vrUpUqX68NVa5uZVc1QqvsFk8
+# 7SFzhRnuWGZZu11LMXukXSe4enmpNE85L6GBE7oJew0RGdgHqgdxCPiE/tm2U0im
+# 77p3x1ZGXd7A39JqBjMj+ZsEt7t/nCoxSauu20mCJW3LWTYeoGA1ewCb2q8FnC/h
+# RXSABpjpJZqj+ZMNJ7lpK/DKxomhm+4SzPcV8LbqEtKkp/+87E6b5aa7mp11dk0b
+# FMzQ4M4wwXzWnQHdcFIeuFEWg0QzHAGxy1hCEane2LbzGoD5m9ZQ9f2Qxzv6trSf
+# M4If2ygNJLz9kRFsBCuViB14x7UIFyajJXhmsCTUtK0Ja7BoaonSoAVifLHm4+2/
+# J7nZKIPHE9VpvkHZ21eYnWaJAZEUZjjg9kx8fIaGXPJrdK7Vunhi935y1crdD8HY
+# Du06yC/xMC3oMKGo7QlMxIaaRcLB2TTs4OL1qqGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgMoy3UOAMpQly43jD0vENKJNKWX2iuhSNaV+8E1y1wUsCCHus9pMy3GVU
-# GA8yMDI2MTIwOTEyMzQyMlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgngoUs0j/SYpRc7Zt7+7RFXOaO3Alo92fGteyT7vS0sECCDhwpCq7lWN4
+# GA8yMDI2MTIxMTA3MjQyMFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -510,18 +518,18 @@ function New-MbtGuiFakeEngine {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDIyWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgH/86hE+WG3sqR3qfPorloo7YILP1
-# HuDI6KS4aQ34hnkwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgqMKJ9UY82BegpDPEHttNrAxqp0KT
+# rzqGll2a5cHzYrgwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCpBlcs4cvf
-# Tg2wOZ6klXLoqkSz0o5KFheC5Ess4GDvWAIgegMtN+RKI1h5MpmYtNG25dIrDFJ0
-# Ae8hhOvgILaKqAI=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIAZLJ21nwKVd
+# 4LPniQAhCfV7kBITGbOkXmluHe+YtzoZAiBb3/ItsL5NG7PFTNuwivCPYMqqgSM/
+# eAlbG6z6hW/l1A==
 # SIG # End signature block

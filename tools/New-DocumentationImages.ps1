@@ -91,6 +91,7 @@ $screens = [ordered]@{
     StartJobs = 'console-jobs'; ResumeImport = 'console-resume-import'; ResumeCopy = 'console-resume-copy'; ResumeExport = 'console-resume-export'; RunExportResumed = 'console-run-export-resumed'
     JobDelete = 'console-delete-job'; JobDeleteUnfinished = 'console-delete-job-unfinished'
     ImportToExchangeServer = 'console-import-to-exchange-server'
+    ExportFromExchangeServerConnect = 'console-from-exchange-server-connect'; ExportFromExchangeServer = 'console-from-exchange-server'; CopyMailboxToFromExchangeServer = 'console-copy-to-exchange-server-source'; ExportPlanExchangeServer = 'console-verify-export-exchange-server'
     RunCopyMailboxReading = 'console-run-copy-reading'; RunCopyMailbox = 'console-run-copy'; DoneCopyMailbox = 'console-done-copy-complete'; DoneCopyMailboxPartial = 'console-done-copy-partial'
     SetupExpert = 'console-setup-expert'; StartApplication = 'console-task-application'; StartJobsMe = 'console-jobs-me'; ExportFromEverything = 'console-from-everything'; ExportFromOtherMailboxApp = 'console-from-other-mailbox-app'; ExportFromOtherMailboxArchiveUnknown = 'console-from-other-mailbox-archive-unknown'; ExportFromOtherMailboxDelegated = 'console-from-other-mailbox-me'; ExportPlanEverything = 'console-verify-export-everything'; ImportToMe = 'console-import-to-me'
     CopyMailboxFromBoth = 'console-copy-from-both'; CopyMailboxToBoth = 'console-copy-to-both'; CopyMailboxToBothNoArchive = 'console-copy-to-both-noarchive'; CopyMailboxToBothArchiveUnknown = 'console-copy-to-both-archive-unknown'
@@ -101,9 +102,13 @@ $callouts = @{
     Setup = @(@(1, 16, 240), @(2, 592, 240), @(3, 16, 506), @(4, 1252, 913))
     SetupApplication = @(@(1, 16, 240), @(2, 592, 240), @(3, 16, 506), @(4, 1252, 913))
     TaskWhat = @(@(1, 50, 116), @(2, 16, 214), @(3, 16, 396), @(4, 866, 396))
-    ExportFromSignedOut = @(@(1, 16, 190), @(2, 30, 263), @(3, 30, 415))
-    ExportFromCode = @(@(1, 16, 190), @(2, 16, 330))
-    ExportFrom = @(@(1, 16, 190), @(2, 16, 432), @(3, 460, 270), @(4, 1194, 270), @(5, 16, 617), @(6, 440, 838), @(7, 446, 234))
+    ExportFromSignedOut = @(@(1, 16, 442), @(2, 30, 515), @(3, 30, 667))
+    ExportFromCode = @(@(1, 16, 442), @(2, 16, 582))
+    ExportFrom = @(@(1, 16, 442), @(2, 16, 684), @(3, 460, 270), @(4, 1194, 270), @(5, 16, 830), @(6, 440, 838), @(7, 446, 234))
+    ExportFromExchangeServerConnect = @(@(1, 16, 278), @(2, 16, 448), @(3, 16, 643))
+    ExportFromExchangeServer = @(@(1, 16, 200), @(2, 16, 452), @(3, 16, 721), @(4, 460, 270), @(5, 1194, 270))
+    CopyMailboxToFromExchangeServer = @(@(1, 16, 239), @(2, 16, 427), @(3, 466, 316))
+    ExportPlanExchangeServer = @(@(1, 16, 272), @(2, 16, 411), @(3, 16, 678))
     ExportFromPeriodOpen = @(@(1, 440, 730), @(2, 1075, 767), @(3, 440, 835))
     ExportPlanPeriod = @(@(1, 16, 190), @(2, 30, 561), @(3, 566, 449), @(4, 30, 776), @(5, 1252, 913))
     ExportTo = @(@(1, 16, 190), @(2, 460, 190), @(3, 1252, 913))
@@ -116,7 +121,7 @@ $callouts = @{
     RepairTo = @(,@(1, 16, 226))
     ImportPlan = @(@(1, 16, 190), @(2, 566, 262), @(3, 566, 446), @(4, 1090, 913))
     DoneExportComplete = @(@(1, 16, 190), @(2, 16, 424), @(3, 16, 556))
-    CopyMailboxFrom = @(@(1, 16, 200), @(2, 16, 515), @(3, 450, 198), @(4, 440, 838), @(5, 446, 234))
+    CopyMailboxFrom = @(@(1, 16, 452), @(2, 16, 767), @(3, 450, 198), @(4, 440, 838), @(5, 446, 234))
     CopyMailboxTo = @(@(1, 16, 239), @(2, 442, 274), @(3, 442, 358), @(4, 442, 472))
     CopyMailboxPlan = @(@(1, 16, 200), @(2, 16, 439), @(3, 566, 240), @(4, 566, 481), @(5, 1090, 913))
     DoneRepair = @(,@(1, 16, 178))
@@ -560,12 +565,12 @@ $drawings['guide-continue'] = @{ W = 1280; H = 380; Draw = {
 # checked for privacy like every picture text, and measured so that a line cannot run into the stat cards (a 12 % margin for a reader without Segoe UI).
 $hero = [ordered]@{
     Title    = 'Mailbox Transfer'
-    Eyebrow  = 'EXCHANGE ONLINE / MAILBOXES AND PST FILES'
-    Sub      = 'Export and import Exchange Online mailboxes.'
+    Eyebrow  = 'EXCHANGE ONLINE AND EXCHANGE SERVER / MAILBOXES AND PST FILES'
+    Sub      = 'Export from and import into Exchange Online and Exchange Server.'
     Lines    = @('Verified and resumable, with a guided Windows console.', 'Checks and repairs PST files, without Outlook.')
     Pills    = @("$Version release", 'PowerShell 7.6+', 'No Outlook needed')
     Footer   = 'Nicolas Fabert / MIT license'
-    Desc     = 'Exchange Online mailbox export and import to a verified store or to PST files, with a guided Windows console and PST check and repair.'
+    Desc     = 'Mailbox export, import and copy for Exchange Online and Exchange Server, to a verified store or to PST files, with a guided Windows console and PST check and repair.'
     Stats    = @(
         @{ N = '5'; Label = 'Tasks in one console'; Sub = 'Export, import, copy, PST, open' }
         @{ N = '50'; Label = 'GB per PST part'; Sub = 'Each part checked when written' }

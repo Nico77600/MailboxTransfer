@@ -122,16 +122,23 @@ function New-MbtGuiSelectionCard {
 #region Start ----------------------------------------------------------------------------------------
 
 function Get-MbtGuiTaskKeys {
-    <# The tasks the What page shows. "Copy to another mailbox" is shown with a delegated sign-in (Me) too, but cannot be chosen: Test-MbtGuiTaskOpen says why. #>
+    <# The tasks the What page shows. "Copy to another mailbox" is shown with a delegated sign-in (Me) too: the From and To pages decide what it needs (Get-MbtGuiCopyCloudRequirement). #>
     return @($script:Tasks.Keys | Where-Object { -not (Get-MbtGuiProp $script:Tasks[$_] 'Hidden') })
 }
 
-function Get-MbtGuiTaskBlocker {
-    <# Why a task cannot be chosen with the setup as it is, in plain words, with what to change; empty when it can. A delegated sign-in (Me) writes only into its own mailbox. #>
+function Get-MbtGuiTaskNote {
+    <# What to know about a task with the sign-in chosen in Setup, in plain words; empty when there is nothing. A delegated sign-in (Me) writes only into its own mailbox: a copy that reads Microsoft 365 needs the application, a copy that reads an Exchange Server does not. #>
     param([Parameter(Mandatory)][string]$Key)
     $s = $script:Gui.S
-    if ($Key -eq 'mailcopy' -and $s.AuthMode -ne 'app') { return 'Needs the application sign-in: signed in as you, the tool may write only into your own mailbox. An administrator sets up the application once; then choose it on the Setup page.' }
+    if ($Key -eq 'mailcopy' -and $s.AuthMode -ne 'app') { return 'Signed in as you, a copy that reads Microsoft 365 needs the application sign-in (Setup). A copy that reads an Exchange Server does not.' }
     return ''
+}
+
+function Get-MbtGuiCopyCloudRequirement {
+    <# Why a copy cannot read a mailbox of Microsoft 365 with the sign-in chosen in Setup, in plain words; empty when it can, or when the mailbox is read on an Exchange Server (nothing is signed in to in Microsoft 365 for it). #>
+    $s = $script:Gui.S
+    if ($s.Task -ne 'mailcopy' -or $s.AuthMode -eq 'app' -or (Get-MbtGuiProp $s 'SrcKind' 'cloud') -eq 'onprem') { return '' }
+    return '**Needs the application sign-in.** Signed in as you, the tool may write only into your own mailbox, so it cannot copy a mailbox of Microsoft 365 to another one. An administrator sets up the application once; then choose it on the Setup page. To copy from an Exchange Server, choose it above.'
 }
 
 function Get-MbtGuiTaskView {
@@ -176,13 +183,10 @@ function New-MbtGuiTaskCard {
     $titles.Children.Add($eb) | Out-Null; $titles.Children.Add($ti) | Out-Null
     $head.Children.Add($tile) | Out-Null; $head.Children.Add($titles) | Out-Null
     $desc = New-GuiText $t.Text 'Muted'; $desc.FontSize = 13; $desc.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-    $blocker = Get-MbtGuiTaskBlocker -Key $Key
-    $col = if ($blocker) {
-        # shown, so that the reader knows the task exists, but greyed: the line under it says what is missing
-        $btn.IsEnabled = $false; $btn.Opacity = 0.75
-        $why = New-GuiText ("**Not available now.** " + $blocker) 'Small'; $why.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-        [Windows.Automation.AutomationProperties]::SetHelpText($btn, $blocker)
-        New-GuiStack @($head, $desc, $why)
+    $note = Get-MbtGuiTaskNote -Key $Key
+    $col = if ($note) {
+        $about = New-GuiText $note 'Small'; $about.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+        New-GuiStack @($head, $desc, $about)
     } else { New-GuiStack @($head, $desc) }
     $g.Children.Add($col) | Out-Null
     $tick = [Windows.Controls.Border]::new(); $tick.Width = 22; $tick.Height = 22; $tick.CornerRadius = [Windows.CornerRadius]::new(11); $tick.HorizontalAlignment = 'Right'; $tick.VerticalAlignment = 'Top'
@@ -212,7 +216,7 @@ function New-MbtGuiJobRow {
     if ($why) { $txt.Children.Add((New-GuiText $why 'Small')) | Out-Null }
     $progress = [string](Get-MbtGuiProp $Job 'Sub2' '')
     if ($progress) { $txt.Children.Add((New-GuiText $progress 'Small')) | Out-Null }
-    if ((Get-MbtGuiProp $Job 'Task' '') -eq 'mailcopy' -and $script:Gui.S.AuthMode -ne 'app') {
+    if ((Get-MbtGuiProp $Job 'Task' '') -eq 'mailcopy' -and $script:Gui.S.AuthMode -ne 'app' -and [bool](Get-MbtGuiProp $Job 'NeedsApplication' $true)) {
         $needs = New-GuiText 'This job needs the application sign-in: copying to another mailbox is not offered to a delegated sign-in. Choose the application in Setup, then continue it.' 'Small'
         Set-MbtGuiResource $needs ([Windows.Controls.TextBlock]::ForegroundProperty) 'MbtCautionInk'
         $txt.Children.Add($needs) | Out-Null
@@ -391,6 +395,7 @@ function New-MbtGuiSigninSetupCard {
     $box.Child = (New-GuiStack $inner.ToArray())
     $content.Add($box)
     if (-not $app) { $content.Add((New-MbtGuiSetupIdsFold)) }
+    $content.Add((New-GuiText 'A mailbox on an Exchange Server (on-premises) needs none of this: a Windows account signs in to the server, and nothing is signed in to in Microsoft 365 unless the mailbox that receives a copy is there.' 'Hint'))
     $content.Add((New-MbtGuiTerms -Terms 'Sign-in as you', 'Application sign-in', 'Exchange Server' -Summary 'Which one do I need?'))
     return (New-GuiCard -Title 'Sign-in' -Right (New-GuiPill $(if ($app) { 'Application' } else { 'You' }) '') -Content $content.ToArray())
 }
@@ -434,7 +439,6 @@ function Build-MbtGuiSetupPage {
 function Build-MbtGuiStartPage {
     $g = $script:Gui; $s = $g.S; $engine = $g.Engine
     $sel = $s.Sel
-    if ($sel -eq 'mailcopy' -and $s.AuthMode -ne 'app') { $s.Sel = $null; $sel = $null }
     $keys = @(Get-MbtGuiTaskKeys)
     $grid = [Windows.Controls.Primitives.UniformGrid]::new(); $grid.Columns = $keys.Count
     foreach ($k in $keys) {
@@ -454,7 +458,7 @@ function Build-MbtGuiStartPage {
     $cols = New-GuiGrid -Children @($left, $right) -Widths @('1.4*', '1*')
     $stack = New-GuiStack @((New-GuiText 'What do you want to do?' 'H2'), $grid, (New-GuiStack @($cols) -Margin '0,12,0,0'))
     $footer = if ($sel) { "You chose **$($script:Tasks[$sel].Title)**." } else { 'Pick what you want to do. The console guides you from there.' }
-    if ($s.AuthMode -ne 'app') { $footer += ' Signed in as you (Me): copying to another mailbox needs the application sign-in (Setup).' }
+    if ($s.AuthMode -ne 'app') { $footer += ' Signed in as you (Me): copying a mailbox of Microsoft 365 to another mailbox needs the application sign-in (Setup); copying from an Exchange Server does not.' }
     Set-MbtGuiActions -Footer $footer -Label 'Continue' -Enabled ([bool]$sel) -OnClick {
         $s = $script:Gui.S
         $s.Task = $s.Sel
@@ -482,8 +486,8 @@ function Initialize-MbtGuiTask {
 # SIG # Begin signature block
 # MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD48mcX+4eIGjwA
-# 59+UYZOVCMSfb8T+On6neiVnpJcbv6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCBb4CEKkan8oXR
+# 0odHodOHFD3vxxsJG0p8dkNhCHVniqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -560,23 +564,23 @@ function Initialize-MbtGuiTask {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAOUzNsQS8F
-# XntUIHsmjHC3s071a+f37vPlBhCqps+GhTANBgkqhkiG9w0BAQEFAASCAgCmfCrX
-# cxO5dpI0KZesiX5upZ7G44czDzQDlH5eHEpjt9E+5JJSkGxLatODExfDCp/JSosH
-# rXF4sBt2GBVGlyI5kyW5yZQ9TdKNgqLK4uAYpcQqBpelMgwBmYvWoyVwTVv/QSRB
-# Pl9XXCVPUrm5l+cYDg0BtjjfI2n/qfcHXG1WSAcR0Cvewubwebk97/nMfpLbskwT
-# MF4hVCxGdcCnAsM8MSpcFyPuVrj2FTaZNRO9ndff/ENc3GavQuvfb1ECRhOWrBHp
-# DQxvMvc7XEfKvXYgxTeLqL1z6P039c/PW3y5NKheDCJPWZG13wHsz7pHBVcPa70F
-# xGJOvg3gbBMID3NdABDHJTg5YNh2TwbiYYMZZpHg1PaxnpJIZ7CMwsSK+s+p34oE
-# ZfwWMtmqITrw69fBU2iE59ygT7N4i905gV5pkJHI0fic5Hl9IyoL+Pzsn+1VnXr8
-# KHS1sloAdGvmYM5/OUQOyW+Rc3qd6STx87hraHC8z6URVsdIq+TVA3x/INoIhlv7
-# +ctVNK+5S9zNgDXI8gzTKLGQcXJcBuN84idOZlOiS989WOnoCYFYKVV2kv9Iu4e4
-# MyWLB1k+p06KOrw8wZwUctdb6XCNE90J4bvYXoTByQ8tfqIsLOlbVelNsQzCnfEz
-# BADhhLMuTWdoh1U8a0ohPkRK9qfX1VbiLhEH7qGCFLswghS3BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAp40TDARyF
+# Z5z+6MeqkRA0pYYCgFlJC+MwWKLRC8Q3zzANBgkqhkiG9w0BAQEFAASCAgAmy6sL
+# U4Yr3iD3gDYZqgDdA8yMqlrMsCKJz7NWf7vu7binAF4JW7SN86qS/zejcRVGpwZ3
+# 1cpw36H0BeYhNzwGlfuQ1JJ5pxDECq9vFuMZDlkftDf7rgkk9jB4DdRJ6cVEa35K
+# H3QQjIyFGzxMuAaF9NSlEQnI5YzcGCiEJxvtPKTwoBoP4OQwgv7H1d/HAGge44Rp
+# N6sioEMx6Wnh0QIOFcffTIwYE09EqUm6aAKrc7YvbpIHh2D0Ln/egn47eiUx+2b6
+# 45LAwHcgLpPm2x5RbLuISsVx7onFk0q9FnnhWqxxT8zHLIvik6xZ4P4PQHYcUkuO
+# Bs9ubxTvYY3Hqm63AX3ULjAoGdZhAFNbaL+Pb2VmHT5BnNC1ahtTeI6KkHmdsGZK
+# ply/FRpfl2EWJJeJWzhutrM/iU2OyxJgvV5c80t6gni4DIuY9HSMUrZKmzQOCtrJ
+# GEQUwvAcf3YKSkmO6UQACx2eT2x/XNgY+vvNi1NPCioCcoxwXYnho9pGrFba7Z8R
+# VEf7ntUC7IlbngRwVNsiA7tiNKvyJh4J9o1/gax7ijRnx72bMPrv1ZIukSpi6bCp
+# U9cciiLGYnapxAc1n5s8kMpg1FKgpnn84FSnpiGuCz9rz12Z391ITrOXvJ4RFKRQ
+# Z2mnyu46qqdIUdHTQscCIC6wosyHFTkUIbdZz6GCFLswghS3BgorBgEEAYI3AwMB
 # MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgY8046LjtAIUUikDOMgOhJOcfg7bdQs7lRuDTzgzkXQ0CCEugB9+hbbl/
-# GA8yMDI2MTIwOTEyMzQyNFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgEALq0nfdK6Z1tIgR4BKkokngswQa6idkpCnLSr2AlucCCHBf2xZbjWVa
+# GA8yMDI2MTIxMTA3MjQyMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -675,13 +679,13 @@ function Initialize-MbtGuiTask {
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDI0WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgC+paVZOgl4KZAmdq2vc83ESZ78kE
-# C2/FNkxv14PdWc8wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgpfyPBrk25dNmfn1lNX8CMU3vn4vg
+# jVOXoat3Azpn/N8wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQD9CaylgG4h
-# aGiz9uocuiweQ7+PTGVYWcgCwTVGCP/2dAIgHfEMi8ZbQucUjYZS8S3FatAfywOu
-# ImXYLWYDycr/2Do=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQDJESSMMQWy
+# u0qpqFOkWbuY2urQusDtGggOoOLAynbZzwIgRNCvK+ksfpRnFOf1f9BYvLGBZ7wP
+# A+L1kap//4qVaZM=
 # SIG # End signature block

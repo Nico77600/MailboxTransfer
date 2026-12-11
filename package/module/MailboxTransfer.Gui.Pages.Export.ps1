@@ -116,6 +116,7 @@ function Start-MbtGuiSignIn {
         if ($win -and -not $win.Available) { $UseCode = $true; $s.SignInNote = "The Windows sign-in window cannot be used on this PC ($($win.Reason)). A code is used instead." }
     }
     if ((Get-MbtGuiArchiveKey $s.Mailbox) -ne (Get-MbtGuiArchiveKey $addr)) { $s.ArchiveIds = @{}; $s.ArchiveState = $null; $s.ArchiveText = ''; $s.ArchiveProblem = '' }
+    if (Get-MbtGuiSourceOnPrem) { $s.McTarget = $addr }
     $s.Mailbox = $addr; $s.SigningIn = $true; $s.SignInError = ''; $s.CodeShown = $UseCode; $s.Code = $null; $s.SwitchToCode = $false
     $s.SignInCts = [Threading.CancellationTokenSource]::new()
     $codeFile = Get-MbtGuiDeviceCodeFile
@@ -124,7 +125,9 @@ function Start-MbtGuiSignIn {
     & $g.Engine.SignIn $addr $UseCode $codeFile {
         param($info)
         $s.SigningIn = $false; $s.Signed = $true; $s.Token = $info; $s.Account = $info.Account; $s.CodeShown = $false; $s.SignInCts = $null
-        Read-MbtGuiLocations
+        # a copy that reads an Exchange Server signs in to Microsoft 365 for the mailbox that receives it: the folders on screen are the ones of the Exchange Server
+        if (Get-MbtGuiSourceOnPrem) { $g.McTargetArchive = $null; $s.PlanState = 'idle'; if ($s.Task -eq 'mailcopy' -and $s.AuthMode -eq 'app') { Start-MbtGuiTargetArchiveLookup } }
+        else { Read-MbtGuiLocations }
         Show-MbtGuiPage
     }.GetNewClosure() {
         param($msg)
@@ -189,11 +192,11 @@ function Sync-MbtGuiLocationRoots {
 
 function New-MbtGuiSignInCard {
     <# Sign in (not yet), or Mailbox (signed in). Wording is generic on purpose: who may sign in for another mailbox depends on the rights the account has. #>
-    param([string]$Use = 'export')
+    param([ValidateSet('export', 'import', 'copyto')][string]$Use = 'export')
     $g = $script:Gui; $s = $g.S
     if ($s.Signed) {
         $box = New-GuiTextBox -Text $s.Mailbox -ReadOnly -Automation 'Mailbox address'
-        $out = New-GuiButton -Text 'Sign out' -OnClick { & $g.Engine.SignOut; $s.Signed = $false; $s.Shared = ''; $s.ImShared = ''; $s.Locations = @(); $s.ArchiveState = $null; $s.ArchiveIds = @{}; $s.ArchiveText = ''; $s.ArchiveProblem = ''; $s.Code = $null; if ($g.Browsers.ContainsKey('export')) { Set-MbtGuiBrowserRoots -Browser $g.Browsers['export'] -Roots @() }; Show-MbtGuiPage }
+        $out = New-GuiButton -Text 'Sign out' -OnClick { if ($Use -eq 'copyto') { & $g.Engine.SignOut; $s.Signed = $false; $g.McTargetArchive = $null; $s.PlanState = 'idle'; Show-MbtGuiPage; return }; & $g.Engine.SignOut; $s.Signed = $false; $s.Shared = ''; $s.ImShared = ''; $s.Locations = @(); $s.ArchiveState = $null; $s.ArchiveIds = @{}; $s.ArchiveText = ''; $s.ArchiveProblem = ''; $s.Code = $null; if ($g.Browsers.ContainsKey('export')) { Set-MbtGuiBrowserRoots -Browser $g.Browsers['export'] -Roots @() }; Show-MbtGuiPage }
         $out.Margin = [Windows.Thickness]::new(0)
         $row = New-GuiRow -Box $box -Button $out
         $tok = $s.Token
@@ -206,12 +209,12 @@ function New-MbtGuiSignInCard {
         return (New-GuiCard -Title 'Mailbox' -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
     }
     $app = ($s.AuthMode -eq 'app') -and (Get-MbtGuiCapability 'AppOnly')
-    $box = New-GuiTextBox -Text $s.Mailbox -Automation 'Mailbox address' -OnChange { param($x, $e) $s.Mailbox = $x.Text }
+    $box = New-GuiTextBox -Text $s.Mailbox -Automation 'Mailbox address' -OnChange { param($x, $e) $s.Mailbox = $x.Text; if ($Use -eq 'copyto') { $s.McTarget = $x.Text.Trim() } }
     $eff = Get-MbtGuiEffectiveSignIn -S $s
     $content = @()
-    $content += New-GuiText $(if ($app) { 'Mailbox the application works on' } else { 'Mailbox to look at' }) 'Label'
+    $content += New-GuiText $(if ($Use -eq 'copyto') { 'Mailbox that receives the copy' } elseif ($app) { 'Mailbox the application works on' } else { 'Mailbox to look at' }) 'Label'
     $content += $box
-    $content += New-GuiText $(if ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
+    $content += New-GuiText $(if ($Use -eq 'copyto' -and $app) { 'Required: the application has no mailbox of its own. It signs in for the mailbox that receives the copy, which must be in the scope of the application.' } elseif ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
     $change = New-GuiLink 'Change in Setup' { Open-MbtGuiSetup }; $change.FontSize = 12; $change.HorizontalAlignment = 'Left'; $change.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
     $facts = New-GuiFacts @(@('Sign in as', $(if ($app) { 'The application (certificate)' } else { 'Me (delegated)' })), @('Tenant', $(if ($eff.Tenant) { $eff.Tenant } else { 'not set (open Setup)' })))
     $content += $facts
@@ -389,7 +392,9 @@ function New-MbtGuiLocationsCard {
         $opt = New-GuiOption -Type Check -Title $l.Label -Hint $l.Hint -Checked ([bool]$s.LocationChecked[$kind]) -OnChange { param($x, $e) $s.LocationChecked[$kind] = [bool]$x.IsChecked; Sync-MbtGuiLocationRoots }.GetNewClosure()
         $items += $opt
     }
-    if (-not $s.Reading) { $items += @(New-MbtGuiArchiveLookupItem) }
+    $onprem = Get-MbtGuiSourceOnPrem
+    if (-not $s.Reading -and -not $onprem) { $items += @(New-MbtGuiArchiveLookupItem) }
+    if ($onprem -and -not @($s.Locations | Where-Object { $_.Kind -eq 'Archive' }).Count) { $items += New-GuiText 'This mailbox has no archive (In-Place archive).' 'Muted' -Margin '0,8,0,0' }
     if (-not @($s.Locations).Count) { $items += New-GuiText $(if ($s.Reading) { 'Reading the locations...' } else { 'No location found.' }) 'Hint' }
     else {
         $items += New-GuiOption -Type Check -Title 'Include deleted items (Recoverable Items)' -Margin '0,10,0,0' -Checked ([bool]$s.RecoverableItems) `
@@ -409,6 +414,7 @@ function New-MbtGuiLocationsCard {
     if (@($s.Locations | Where-Object { $_.PSObject.Properties['Filling'] -and $_.Filling }).Count) {
         $items += New-GuiText 'Some folders of the archive may not be ready yet: Microsoft is still moving them. The tool tries them again later and lists them; nothing is exported as empty.' 'Hint'
     }
+    if ($onprem) { return (New-GuiCard -Title 'Where to look' -Info "$(Format-MbtGuiQuantity @($s.Locations | Where-Object { $_.Kind -ne 'AuxArchive' }).Count 'location') found" -Content $items) }
     $pick = New-GuiButton -Text 'Load a locations file...' -Small -Icon open -OnClick {
         $f = Select-MbtGuiFile -Title 'Locations file (Get-MailboxLocation output)' -Filter 'Locations (*.csv;*.json;*.txt)|*.csv;*.json;*.txt|All files (*.*)|*.*'
         if ($f) { $s.LocationsFile = $f; Read-MbtGuiLocations; Show-MbtGuiPage }
@@ -537,7 +543,8 @@ function Update-MbtGuiExportFromFooter {
     $period = Get-MbtGuiPeriod $g.S
     $problem = $period.Problem
     $empty = Test-MbtGuiSelectionEmpty $sel
-    Update-MbtGuiPrimary -Enabled ($g.S.Signed -and -not $empty -and -not $problem) -Footer $(if ($problem -and -not $empty) { $problem } else { Format-MbtGuiSelectionFooter $sel $g.S.Signed -Period $period })
+    $ready = Get-MbtGuiSourceReady
+    Update-MbtGuiPrimary -Enabled ($ready -and -not $empty -and -not $problem) -Footer $(if ($problem -and -not $empty) { $problem } elseif (Get-MbtGuiCopyCloudRequirement) { 'Choose the application in Setup, or an Exchange Server above.' } elseif (-not $ready -and (Get-MbtGuiSourceOnPrem)) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period $period })
     $g.ExportSelection = $sel
 }
 
@@ -547,19 +554,23 @@ function Build-MbtGuiExportFromPage {
     Update-MbtGuiModeRow $browser
     $sel = Get-MbtGuiExportSelection
     $g.ExportSelection = $sel
-    $left = New-GuiStack @((New-MbtGuiSignInCard 'export'))
+    $ready = Get-MbtGuiSourceReady
+    $onprem = Get-MbtGuiSourceOnPrem
+    $requirement = Get-MbtGuiCopyCloudRequirement
+    $second = if ($onprem) { New-MbtGuiExchangeSourceCard } elseif ($requirement) { New-GuiCard -Title 'Sign in' -Content @((New-GuiMessage -Kind warn -Icon shield -Text $requirement)) } else { New-MbtGuiSignInCard 'export' }
+    $left = New-GuiStack @((New-MbtGuiSourceKindCard), $second)
     if ($s.Task -eq 'mailcopy') { $left.Children.Add((New-GuiMessage -Kind info -Icon send -Text '**Copy to another mailbox.** Choose Everything, or tick what to copy: in the Primary mailbox, in the Archive, or in both. This mailbox is only read. The next page asks which mailbox receives the copy and where each part goes.')) | Out-Null }
-    if ($s.Signed) { $left.Children.Add((New-MbtGuiLocationsCard)) | Out-Null; $left.Children.Add((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s))) | Out-Null }
+    if ($ready) { $left.Children.Add((New-MbtGuiLocationsCard)) | Out-Null; $left.Children.Add((New-MbtGuiSelectionCard $sel -Period (Get-MbtGuiPeriod $s))) | Out-Null }
     else { $left.Children.Add((New-MbtGuiSelectionCard $sel)) | Out-Null }
-    if ($s.Signed) {
+    if ($ready) {
         $right = [Windows.Controls.Grid]::new()
         Place-MbtGuiBrowser $browser $right
         Update-MbtGuiPeriodRow $browser
         Update-MbtGuiPeriodDetail
     } else {
         $ico = New-GuiIcon mail 22 'MbtBrandText'; $ico.HorizontalAlignment = 'Center'
-        $t1 = New-GuiText 'Sign in to look inside the mailbox.' 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-        $t2 = New-GuiText 'Nothing is read before you sign in.' 'Hint'; $t2.TextAlignment = 'Center'
+        $t1 = New-GuiText $(if ($onprem) { 'Connect to the Exchange Server to look inside the mailbox.' } elseif ($requirement) { 'Choose the application in Setup, or read from an Exchange Server.' } else { 'Sign in to look inside the mailbox.' }) 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+        $t2 = New-GuiText $(if ($onprem) { 'Nothing is read before you connect.' } else { 'Nothing is read before you sign in.' }) 'Hint'; $t2.TextAlignment = 'Center'
         $body = New-GuiStack @($ico, $t1, $t2); $body.Margin = [Windows.Thickness]::new(10, 60, 10, 60)
         $right = New-GuiCard -Title 'Browse' -Content @($body)
     }
@@ -568,7 +579,7 @@ function Build-MbtGuiExportFromPage {
     $copy = ($s.Task -eq 'mailcopy')
     $problem = $periodProblem
     $empty = Test-MbtGuiSelectionEmpty $sel
-    Set-MbtGuiActions -Footer $(if ($problem -and -not $empty) { $problem } else { Format-MbtGuiSelectionFooter $sel $s.Signed -Period (Get-MbtGuiPeriod $s) }) -Label $(if ($copy) { 'Continue to the mailbox that receives' } else { 'Continue to destination' }) -Enabled ($s.Signed -and -not $empty -and -not $problem) -OnClick { Move-MbtGuiStep 1 }
+    Set-MbtGuiActions -Footer $(if ($problem -and -not $empty) { $problem } elseif ($requirement) { 'Choose the application in Setup, or an Exchange Server above.' } elseif (-not $ready -and $onprem) { 'Connect to the Exchange Server first.' } else { Format-MbtGuiSelectionFooter $sel $ready -Period (Get-MbtGuiPeriod $s) }) -Label $(if ($copy) { 'Continue to the mailbox that receives' } else { 'Continue to destination' }) -Enabled ($ready -and -not $empty -and -not $problem) -OnClick { Move-MbtGuiStep 1 }
     return (New-GuiFillPage -Columns (New-GuiTwoColumns -Left $left -Right $right -Fill))
 }
 
@@ -600,7 +611,7 @@ function Test-MbtGuiExportDestination {
 function Build-MbtGuiExportToPage {
     $g = $script:Gui; $s = $g.S
     $sel = $g.ExportSelection
-    if (-not $s.OutName) { $stem = ($s.Mailbox -split '@')[0] -replace '[^\w\.\-]', '-'; $s.OutName = "$stem.pst" }
+    if (-not $s.OutName) { $stem = ((Get-MbtGuiSourceMailbox) -split '@')[0] -replace '[^\w\.\-]', '-'; $s.OutName = "$stem.pst" }
     $emlOn = Get-MbtGuiCapability 'EmlExport'
     $options = @(
         (New-GuiOption -Type Radio -Group dest -Title 'PST files' -Hint 'Open them in Outlook. Big mailboxes are split into several files.' -Checked ($s.Dest -eq 'pst') -OnChange { $s.Dest = 'pst'; Show-MbtGuiPage })
@@ -888,6 +899,12 @@ function New-MbtGuiDiskCheckRow {
 }
 
 function New-MbtGuiSignInCheckRow {
+    <# The line of the source on Verify: the Exchange Server that is read (checked with the plan), or the sign-in to Microsoft 365. #>
+    if (Get-MbtGuiSourceOnPrem) { return (New-MbtGuiExchangeSourceCheckRow) }
+    return (New-MbtGuiCloudSignInCheckRow)
+}
+
+function New-MbtGuiCloudSignInCheckRow {
     $s = $script:Gui.S
     if ($s.Signed) { return (New-MbtGuiCheckRow -State ok -Text 'Sign-in is valid' -Detail $(if ($s.AuthMode -eq 'app') { "the application, working on $($s.Account)" } else { "$($s.Account), delegated" })) }
     return (New-MbtGuiCheckRow -State bad -Text 'Not signed in' -Detail 'go back to From and sign in')
@@ -914,6 +931,7 @@ function New-MbtGuiExportPlanWhat {
     $eta = Get-MbtGuiPlanEta -Task export -Bytes $sel.Bytes
     $etaText = if ($sel.Bytes -le 0 -and $sel.UnknownSize) { 'cannot be estimated yet: Microsoft does not give the size of calendar, contact and task folders in advance. It shows once the export runs.' } elseif ($sel.UnknownSize) { "**$($eta.Text)** for the folders whose size is known; the others add to it" } else { "**$($eta.Text)** (Microsoft may slow it; we refine as it runs)" }
     $shared = @(); if ($s.Shared) { $shared = @(, @('Mailbox', "$($s.Shared) (shared, opened as $($s.Mailbox))")) }
+    if (Get-MbtGuiSourceOnPrem) { $shared = @(, @('Mailbox', "$(Get-MbtGuiSourceTitle) $([char]0x00B7) only read")) }
     $periodFact = @(); if ($period.Active) { $periodFact = @(, @('Period', "items $($period.Text) $([char]0x00B7) the exact numbers come when the items are listed")) }
     $facts = New-GuiFacts ($shared + $periodFact + @(@('Saved to', "$($s.OutFolder) ($(if ($pst) { 'PST files + working store' } elseif ($s.Dest -eq 'eml') { 'EML files + working store' } else { 'export store' }))"),
         @('Size', "$(if ($sel.PSObject.Properties['Everything'] -and $sel.Everything) { 'Everything: ' })$(Format-MbtGuiSelectionItems $sel -WithNoun -AtMost:($period.Active)) $([char]0x00B7) $(if ($period.Active) { 'at most ' })$(Format-MbtGuiSelectionSize $sel)"), @('Time', (New-GuiText $(if ($period.Active) { $etaText.TrimEnd('.', ' ') + '. It can be shorter: only the items of the period are downloaded.' } else { $etaText }) 'Body'))))
@@ -937,7 +955,8 @@ function Build-MbtGuiExportPlanPage {
     $g.PlanTableHolder = [Windows.Controls.ContentControl]::new(); $g.PlanTableHolder.Content = New-MbtGuiPlanTable (Get-MbtGuiPlanSelection)
     $g.PlanHolder = [Windows.Controls.ContentControl]::new(); $g.PlanHolder.Content = New-MbtGuiPlanStateMessage
     $destRow = New-MbtGuiCheckRow -State $(if (Test-MbtGuiExportDestination $s) { 'bad' } else { 'ok' }) -Text 'Nothing is overwritten' -Detail $(if ($pst) { "$($s.OutName) does not exist yet" } else { 'the destination is free' })
-    $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, (New-MbtGuiSignInCheckRow), $g.PlanDiskHolder, $destRow)
+    $sourceRow = if (Get-MbtGuiSourceOnPrem) { $g.SourceHolder = [Windows.Controls.ContentControl]::new(); $g.SourceHolder.Content = New-MbtGuiExchangeSourceCheckRow; $g.SourceHolder } else { New-MbtGuiSignInCheckRow }
+    $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, $sourceRow, $g.PlanDiskHolder, $destRow)
     $left = New-GuiStack @($checks, $g.PlanWhatHolder)
     $inItContent = [Collections.Generic.List[object]]::new()
     $inItContent.Add($g.PlanTableHolder)
@@ -956,10 +975,10 @@ function Build-MbtGuiExportPlanPage {
 #endregion
 
 # SIG # Begin signature block
-# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBXYz5gpuYEh04B
-# ezW2vFvAFHBaHA8xDWTtO5RRc1+4NaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBltram/xux8Anj
+# abq3xdSGuYUzwW1G0yUBtCoRmt4KG6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1031,28 +1050,28 @@ function Build-MbtGuiExportPlanPage {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBT/khtwS5h
-# fq8Q3yLEvmNTB1mlB8Z/oKnRex53GlzNEDANBgkqhkiG9w0BAQEFAASCAgCbdNrX
-# N7sgq1t30Qh9JNKie/WaPecw/7+QxyCpRtAJWYmEc/QXT8ihOvZG81CAqSInyN3p
-# nWI9s9U934yIaxysSZu9RLtH4tjF4NMRtw+S4rEmG4TXKqky0hKi4I5CXQyBxA+c
-# xhk/3f3oFiDFC0R2b9Pa0qe7YzoC9lq/2L+IKZozbCmGl35VN695hr9asvvQZjaD
-# YvIn3OWdOUyWewwV+WZV/AseTztherIH2iWx9km7FmdgQVa/PVrmNRMfVmczcX02
-# p6Yl9Eo7CcnTm7iuDRSUqnq+9nl/12KoHj1iPtKDV2EtJJhc7O/uF2enl0wY78HJ
-# HLHJB3Z0kdbKEkdwKuH/zFbp5PSgJg200qDmIKjbytX4BNVfsV5yOkzfVU7hehkU
-# U0aEJdZLxLK8x+USL3anfpE+h16W9LQ+QYgVySht8nZhjxWH2mSCFisr/w7EGeGW
-# XMPDZfOfZ52nqNOd/q/X6kKU8pEd9VwWnsMguGIix8oXF3qW5Vj3YozF42qqrzH/
-# yGxl0XeLu+EBV9shNTIrf72XH/0PqI8rkBTXDlWk+DHMsC1k0w62tTeqg55oAqW+
-# FwcD+SuYqUfCyddv/bHlteQ2AIUe1rGA1VDYJfsewyYV1R8EHTnszvwXhUBXMtbJ
-# 0TZcLOUqj+Vlm3jhyC1SsY6N9fbLBWJ2vgtz+aGCFLwwghS4BgorBgEEAYI3AwMB
-# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDu69U6uM48
+# cQD4WiQq/lRQMNrvXe3hreaI4Y27TJI9yTANBgkqhkiG9w0BAQEFAASCAgA2QBTZ
+# BV6YLN47mUnT9usCpezTiS9vvL3g6Zycfh66LLyahFXvT/BQDKOjGv61jqcj1EH8
+# ESg0KSlTOViSP8Zm6jlhzeoz5voHYjRQO3lajfu45pwIhgDoTqZNv83XSMumxSMS
+# Qz+n481i+0EldjIb6WxkF5fO0A/bGRh0HtvPFUt/zONoWsOiWJWOUJxyyW2NydPD
+# vIR+dLS3SLl0ecQXw7U4pq+X7Felu6ZCDe+FRW1XvA0qZ0JxHt0swaUX2ktNEECp
+# X0Zi8NbiWyzlu1Tq/RZD8jQAwm0G6dwAStT5TXE1ccuwmnW2meXy6fG0xlhsKY77
+# s2DEWnqpYTo6QQ8222p1WLfMYjeGqJFLCiKFWEXUGITWN0VHl5G0sqEBlbf5Kr6/
+# EJQkuT7Otr/ycmHMag2C3GO7yxcwGLxQHM+gbAZBFGeGtuKVrqg1ikNwUblI0R9F
+# 0LFUyTQC6SGFektZYNAN8Bt85LBHK766T8/j1/Nz3xGUZIO3RsKEVmyx/RGWkUy2
+# LvOYiQqJ4HhP6RFrnFyR6xZqCUCPl6GaU2kDRYQ8K3645zrwLnVTNCg+r4VxK7y+
+# 9aIZ9ifpM5pfn2wTtSXKAWmJVm7XiEjIcAk0WIT0dkFQysHDZsohOz20pneb6iQO
+# 0KKrqDv1liPGLv4/mus1QX4eU5rVTEUKhzoqa6GCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgNa5N2th1Js0BPYt/YnssgqptkXXLaep1ZM/xUeNYafgCCFr7qrOm7MJf
-# GA8yMDI2MTIwOTEyMzQyM1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg3rIHyd5O9R9YMkDCveBMmXxooHlH01O6G5jfa/3YQzwCCAJUu/Ma4vtZ
+# GA8yMDI2MTIxMTA3MjQyMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1146,18 +1165,18 @@ function Build-MbtGuiExportPlanPage {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDIzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgoSXEhJ5ahP15EniaF6yStllKNJTi
-# sTQdErPQepvW6GEwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjExMDcyNDIxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg7rDVWL2+q8ZELoIHZzRyWeyMI4DQ
+# LbyzazfrdBlJ9gowgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCuUZIH5/Dv
-# e2jq3ljlps7kPrXJGVFidElcH/o8WvaYnQIhAKHmh5y6jOZzEbWnhhHALbWKW04E
-# QRuy0ejGcvK5iMQC
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCAzDGrsfmW
+# auHqf4Q3mt6mnQSo/FWnF09xCcQwKJxoXAIgM7Lk7BEzKiYIgX7001umPMGMYtFH
+# Zula5SMv1R3hl/Y=
 # SIG # End signature block
