@@ -630,7 +630,7 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 **If not:** an amber line *the file has errors* means the file is damaged. Repair it first (chapter 6), or import anyway: unreadable items are listed and skipped.
 
 > [!TIP]
-> **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. Nothing ticked still means everything.
+> **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. In an export store you can also tick single messages, in the Primary or in the Archive, one of them at a time. Nothing ticked still means everything.
 
 ### 5.2 Choose the destination
 

@@ -8,6 +8,8 @@ All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow
 - **Console**: ticking **Include deleted items (Recoverable Items)** did not show the folder in the list. It now comes first, in the Primary and in the Archive, and can be opened, read and ticked.
 - **Recoverable Items of an Exchange Online archive** can be browsed and exported: Exchange refused the way the tool asked for them.
 - **Console**: the messages of a PST file, an export store or a folder of `.eml` files are listed again.
+- **Import from an export store**: **Only what I tick** (`-SelectionFile` on the command line) imports only the folders and messages you chose. `-SelectionFile` is refused for a PST file or `.eml` files, which have `-IncludeFolder`.
+- **Signed in as the application**: folders ticked in the Archive can be exported and copied, alone or with folders of the Primary.
 - **Console**: before a copy into one place, the box **INTO** names the place and the folder you chose.
 - **Command line**: the title card is no longer cut, and a plan without any failure is no longer yellow.
 - Recoverable Items that cannot be read no longer stop an export: the rest is exported, and the result says what is missing.

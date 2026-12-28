@@ -158,6 +158,8 @@ The hidden part of a mailbox where Exchange keeps deleted, purged and changed it
 
 `-Mode Export -SelectionFile` reads both forms: one command exports every mailbox of the file into one store, and `-OutputPst` writes what was selected in all of them. `-Mode ExportPst -SelectionFile` converts only what the file selects.
 
+`-Mode Import -SelectionFile` imports only what the file selects in the store, from the mailbox the file names (`-SourceMailbox` when it names the Primary and the Archive). An entry the store does not hold: nothing is imported.
+
 ### Period of an export
 
 `-ReceivedFrom` and `-ReceivedTo` (aliases `-ArrivedFrom`, `-ArrivedTo`) keep only the messages **received** in a period. One period applies to the whole run: every folder, location and batch mailbox.
@@ -374,7 +376,7 @@ The import-export API is an **Outlook service** resource. Limits per application
 | Parameter | Modes | Meaning |
 |---|---|---|
 | `-Folder` | Export, Import, Copy, Browse | This folder and below. |
-| `-SelectionFile` | Export, ExportPst, Copy | A selection. |
+| `-SelectionFile` | Export, ExportPst, Import, Copy | A selection. Refused with `-Folder`, and for a PST file or `.eml` files (use `-IncludeFolder`). |
 | `-SaveSelection`, `-IncludeSubfolders`, `-ItemId` | Browse | Write a selection; include subfolders; preview one row. |
 | `-ReceivedFrom`, `-ReceivedTo` | Export, Copy, ExportEml live | The period. |
 | `-IncludeRecoverableItems`, `-RecoverableItemsFolders` | Export, Copy | Recoverable Items, and which folders. |
@@ -624,13 +626,6 @@ Test-ServicePrincipalAuthorization -Identity <application id> -Resource projects
 - A mailbox outside the scope answers 403 `ErrorAccessDenied`. The error names `Test-ServicePrincipalAuthorization` and the management scope.
 - An address that does not exist answers 404 or 500.
 
-<details><summary>What was tested with RBAC only</summary>
-
-- **Checked:** certificate sign-in; browse of a shared mailbox; folders and items imported into it, exported again with the same subjects and classes (Exchange adds its own properties, as with Me).
-- **Not checked:** a write outside the scope; archives with an application token; the Exchange conversion of `.eml`; an expired certificate; tenant-wide consent instead of RBAC.
-
-</details>
-
 ### Exchange Server target
 
 With `-TargetServer`, the target side does not use Microsoft Graph. The tool calls **Exchange Web Services** (`/EWS/Exchange.asmx`, `RequestServerVersion Exchange2013_SP1`) with Windows authentication (Kerberos, else NTLM). The source of a copy still uses Graph.
@@ -842,7 +837,7 @@ Run the same command after an interruption:
 - A PST is rewritten, never patched in place: the disk must hold both files.
 - A single value: 4 GiB less one byte.
 - Memory does not depend on item size (a value above 64 KiB stays a source).
-- The repair was tested on the tool's own output and on synthetic damage. No damaged file written by Outlook was available. Old page versions in the free space of a real file are the main untested risk of `Salvage`.
+- Real damage can differ from what the repair expects. `Salvage` also reads the free space of the file: it can bring back old versions of a message. Keep the original, and look at the result before you use it.
 
 <!-- icon: upload -->
 ## 7. Import, batches and copies
@@ -922,11 +917,9 @@ Unicode strings are accepted. Exchange adds recipient record keys, entry ids and
 
 ### What Exchange keeps, changes and drops
 
-Measured: 23 items imported (15 messages, 5 calendar items, 3 contacts), exported again, compared property by property.
-
 | | Properties |
 |---|---|
-| **Kept exactly (23 of 23)** | Subject, bodies, class, sender and sent-representing fields, `ClientSubmitTime`, **`MessageDeliveryTime`**, flags, importance, sensitivity, categories, follow-up flag, every recipient, every attachment (name, type, inline flags, bytes), embedded messages (two levels), extended properties, custom headers, appointment and contact fields |
+| **Kept exactly** | Subject, bodies, class, sender and sent-representing fields, `ClientSubmitTime`, **`MessageDeliveryTime`**, flags, importance, sensitivity, categories, follow-up flag, every recipient, every attachment (name, type, inline flags, bytes), embedded messages (two levels), extended properties, custom headers, appointment and contact fields |
 | **Changed** | Creation and last-modification times (import time), folder name property, `PidTagAttachSize`, change tracking and search keys, indexing, classification and calendar-assistant properties |
 | **Dropped** | What a PST computes and Exchange does not store: `DisplayTo`, `DisplayCc`, `DisplayBcc`, `MessageSize`, `MessageStatus`, the empty object marker of an embedded message |
 | **Added** | Recipient record key, entry id and object type, `PidTagMid` of embedded messages |
@@ -1358,8 +1351,8 @@ In a batch, 1 comes before 2 because a failure needs a look. An import line that
 | What | Value | Source |
 |---|---|---|
 | Items per `exportItems` request | 20 at most | the API |
-| Import speed into one mailbox | **about 4 GiB/h**; more workers do not help | measured (3.4 to 4 GiB/h), consistent with the service limits |
-| Export speed | **30 to about 150 GiB/h**, with Microsoft's load | measured |
+| Import speed into one mailbox | **about 4 GiB/h**; more workers do not help | typical value; follows the service limits below |
+| Export speed | **30 to about 150 GiB/h**, with Microsoft's load | typical value |
 | PST write, check, repair | local disk speed | |
 | Outlook service limits (per app and mailbox) | 10,000 requests / 10 min, 4 concurrent, 150 MB upload / 5 min | Microsoft documentation |
 | Workers | 1 to 4, lowered by throttling; up to 16 with an Exchange Server (Setup guide, chapter 12) | |

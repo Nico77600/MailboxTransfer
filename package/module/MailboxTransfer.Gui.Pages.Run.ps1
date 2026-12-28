@@ -26,6 +26,12 @@ function Get-MbtGuiTaskSelection {
     return $null
 }
 
+function Test-MbtGuiSelectionFile {
+    <# True when what is ticked goes to the engine as a selection file: folders and messages of a mailbox (export, copy) or of an export store (import). The ticks of a PST or of .eml files go as lists (Write-MbtGuiChoiceFiles). #>
+    param([Parameter(Mandatory)][string]$Task, $Selection)
+    return [bool]($Selection -and @($Selection.Entries).Count -and ($Task -in 'export', 'mailcopy' -or ($Task -eq 'import' -and $script:Gui.S.ImSrc -eq 'store')))
+}
+
 function Write-MbtGuiChoiceFiles {
     <# The folders (and messages) ticked in a PST or in .eml files, written in the job folder for the entry script (folders.txt, items.txt). #>
     param([Parameter(Mandatory)][hashtable]$Job, $Selection)
@@ -184,7 +190,7 @@ function New-MbtGuiPreviewJob {
     $sel = Get-MbtGuiTaskSelection
     $hasSel = [bool]($sel -and @($sel.Entries).Count)
     $files = @(); $folderFile = $null; $itemsFile = $null
-    if ($hasSel -and ($Task -in 'export', 'mailcopy' -or ($Task -eq 'import' -and $s.ImSrc -eq 'store'))) { $files = @("$base.json") }
+    if (Test-MbtGuiSelectionFile -Task $Task -Selection $sel) { $files = @("$base.json") }
     $source = if ($Task -eq 'copy') { 'pst' } elseif ($Task -eq 'import' -and $s.ImSrc -in 'pst', 'eml') { $s.ImSrc } else { $null }
     if ($hasSel -and $source) {
         $choice = Get-MbtGuiFolderChoice -Selection $sel -Source $source
@@ -227,7 +233,7 @@ function Start-MbtGuiPlanCheck {
         $g.PlanRun = New-MbtGuiRun -Task $s.Task; $g.PlanJob = $job
         $null = Start-MbtGuiProcess -Job $job
     }.GetNewClosure()
-    if ($sel -and $sel.Entries.Count -and $s.Task -in 'export', 'mailcopy') { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError $fail }
+    if (Test-MbtGuiSelectionFile -Task $s.Task -Selection $sel) { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError $fail }
     else { & $begin @() }
 }
 
@@ -271,9 +277,7 @@ function Start-MbtGuiRun {
         Move-MbtGuiStep 1
     }.GetNewClosure()
     $sel = Get-MbtGuiTaskSelection
-    # ticks choose folders of a mailbox (export) or of an export store (import); the folders ticked in a PST or in .eml files go to the engine as a list of folders (Write-MbtGuiChoiceFiles)
-    $needsSel = $s.Task -in 'export', 'mailcopy' -or ($s.Task -eq 'import' -and $s.ImSrc -eq 'store' -and $sel -and $sel.Entries.Count)
-    if ($needsSel) { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError { param($m) Set-MbtGuiPlanState error ((ConvertTo-MbtGuiMessage $m).Text); Show-MbtGuiPage } }
+    if (Test-MbtGuiSelectionFile -Task $s.Task -Selection $sel) { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError { param($m) Set-MbtGuiPlanState error ((ConvertTo-MbtGuiMessage $m).Text); Show-MbtGuiPage } }
     else { & $begin @() }
 }
 

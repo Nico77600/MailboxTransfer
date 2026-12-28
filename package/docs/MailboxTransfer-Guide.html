@@ -464,6 +464,7 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <div class="code"><div class="code-head"><span>JSON</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code>{ &quot;Version&quot;: 1, &quot;Selections&quot;: [ { &quot;Location&quot;: { }, &quot;Entries&quot;: [ ] }, { &quot;Location&quot;: { }, &quot;Entries&quot;: [ ] } ] }
 </code></pre></div>
 <p><code>-Mode Export -SelectionFile</code> reads both forms: one command exports every mailbox of the file into one store, and <code>-OutputPst</code> writes what was selected in all of them. <code>-Mode ExportPst -SelectionFile</code> converts only what the file selects.</p>
+<p><code>-Mode Import -SelectionFile</code> imports only what the file selects in the store, from the mailbox the file names (<code>-SourceMailbox</code> when it names the Primary and the Archive). An entry the store does not hold: nothing is imported.</p>
 <h3 id="period-of-an-export">Period of an export</h3>
 <p><code>-ReceivedFrom</code> and <code>-ReceivedTo</code> (aliases <code>-ArrivedFrom</code>, <code>-ArrivedTo</code>) keep only the messages <strong>received</strong> in a period. One period applies to the whole run: every folder, location and batch mailbox.</p>
 <div class="table-wrap"><table>
@@ -917,8 +918,8 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 </tr>
 <tr>
 <td><code>-SelectionFile</code></td>
-<td>Export, ExportPst, Copy</td>
-<td>A selection.</td>
+<td>Export, ExportPst, Import, Copy</td>
+<td>A selection. Refused with <code>-Folder</code>, and for a PST file or <code>.eml</code> files (use <code>-IncludeFolder</code>).</td>
 </tr>
 <tr>
 <td><code>-SaveSelection</code>, <code>-IncludeSubfolders</code>, <code>-ItemId</code></td>
@@ -1555,12 +1556,6 @@ Test-ServicePrincipalAuthorization -Identity &lt;application id&gt; -Resource pr
 <li>A mailbox outside the scope answers 403 <code>ErrorAccessDenied</code>. The error names <code>Test-ServicePrincipalAuthorization</code> and the management scope.</li>
 <li>An address that does not exist answers 404 or 500.</li>
 </ul>
-<details><summary>What was tested with RBAC only</summary>
-<ul>
-<li><strong>Checked:</strong> certificate sign-in; browse of a shared mailbox; folders and items imported into it, exported again with the same subjects and classes (Exchange adds its own properties, as with Me).</li>
-<li><strong>Not checked:</strong> a write outside the scope; archives with an application token; the Exchange conversion of <code>.eml</code>; an expired certificate; tenant-wide consent instead of RBAC.</li>
-</ul>
-</details>
 <h3 id="exchange-server-target">Exchange Server target</h3>
 <p>With <code>-TargetServer</code>, the target side does not use Microsoft Graph. The tool calls <strong>Exchange Web Services</strong> (<code>/EWS/Exchange.asmx</code>, <code>RequestServerVersion Exchange2013_SP1</code>) with Windows authentication (Kerberos, else NTLM). The source of a copy still uses Graph.</p>
 <div class="table-wrap"><table>
@@ -1975,7 +1970,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <li>A PST is rewritten, never patched in place: the disk must hold both files.</li>
 <li>A single value: 4 GiB less one byte.</li>
 <li>Memory does not depend on item size (a value above 64 KiB stays a source).</li>
-<li>The repair was tested on the tool's own output and on synthetic damage. No damaged file written by Outlook was available. Old page versions in the free space of a real file are the main untested risk of <code>Salvage</code>.</li>
+<li>Real damage can differ from what the repair expects. <code>Salvage</code> also reads the free space of the file: it can bring back old versions of a message. Keep the original, and look at the result before you use it.</li>
 </ul>
 </div></section><section class="section" id="import-batches-and-copies"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 4h16"/></svg></div><div><div class="section-eyebrow">Chapter 7</div><h2>Import, batches and copies</h2></div></div><div class="section-body">
 <p><strong>At a glance</strong></p>
@@ -2091,7 +2086,6 @@ D:\store\export.lock            held while the store is open for writing (one pr
 </table></div>
 <p>Unicode strings are accepted. Exchange adds recipient record keys, entry ids and object types.</p>
 <h3 id="what-exchange-keeps-changes-and-drops">What Exchange keeps, changes and drops</h3>
-<p>Measured: 23 items imported (15 messages, 5 calendar items, 3 contacts), exported again, compared property by property.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2101,7 +2095,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 </thead>
 <tbody>
 <tr>
-<td><strong>Kept exactly (23 of 23)</strong></td>
+<td><strong>Kept exactly</strong></td>
 <td>Subject, bodies, class, sender and sent-representing fields, <code>ClientSubmitTime</code>, <strong><code>MessageDeliveryTime</code></strong>, flags, importance, sensitivity, categories, follow-up flag, every recipient, every attachment (name, type, inline flags, bytes), embedded messages (two levels), extended properties, custom headers, appointment and contact fields</td>
 </tr>
 <tr>
@@ -2968,12 +2962,12 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <tr>
 <td>Import speed into one mailbox</td>
 <td><strong>about 4 GiB/h</strong>; more workers do not help</td>
-<td>measured (3.4 to 4 GiB/h), consistent with the service limits</td>
+<td>typical value; follows the service limits below</td>
 </tr>
 <tr>
 <td>Export speed</td>
 <td><strong>30 to about 150 GiB/h</strong>, with Microsoft's load</td>
-<td>measured</td>
+<td>typical value</td>
 </tr>
 <tr>
 <td>PST write, check, repair</td>
@@ -3408,7 +3402,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <hr />
 <p><strong>Back to</strong> the <a href="MailboxTransfer-UserGuide.html">User guide</a> · the <a href="MailboxTransfer-Setup.html">Setup guide</a> · the <a href="MailboxTransfer-Events.md">events contract</a>.</p>
 </div></section>
-<footer>Mailbox Transfer 1.6.2 &middot; Nicolas Fabert &middot; generated 2026-12-28 22:32 from MailboxTransfer-Guide.md</footer></main>
+<footer>Mailbox Transfer 1.6.2 &middot; Nicolas Fabert &middot; generated 2026-12-29 00:13 from MailboxTransfer-Guide.md</footer></main>
 <button type="button" id="to-top" title="Back to top"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>

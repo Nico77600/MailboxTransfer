@@ -366,6 +366,8 @@
     stops the run before anything is exported. With -WhatIf only the plan is printed. A file written by the console for several locations
     (the primary mailbox, the archive, an auxiliary archive) holds one selection per mailbox: one command exports all of them into the same store,
     and with -OutputPst the PST files hold what was selected in all of them. ExportPst takes the same file to convert only what it selects.
+    Import: only the folders and items of the file are imported from the store, from the mailbox the file names (-SourceMailbox when it names two). An entry the store does not hold stops the run before
+    anything is imported. The import continues the job of -JobName: what an earlier run of that job left undone is imported too. Give another -JobName to import nothing but the selection.
 
 .PARAMETER RetryWaitSeconds
     The wait before a failed request is tried again, in seconds (default: Graph.BaseBackoffSeconds of the configuration, 2; it doubles each time up to Graph.MaxBackoffSeconds).
@@ -1163,6 +1165,8 @@ if ($batchMode) {
 }
 elseif ($BatchName -or $PSBoundParameters.ContainsKey('ParallelMailboxes')) { throw '-BatchName and -ParallelMailboxes belong to -MailboxCsv (a batch of mailboxes).' }
 if ($PSBoundParameters.ContainsKey('SourceMailbox') -and $Mode -notin 'Import', 'Copy') { throw '-SourceMailbox chooses the Primary or the Archive of an export store: it belongs to -Mode Import. The mailbox to read is chosen with -Mailbox.' }
+if ($SelectionFile -and ($PstPath -or $Mode -notin 'Export', 'ExportPst', 'Import', 'Copy')) { throw '-SelectionFile names folders of a mailbox or of an export store: it belongs to -Mode Export, Copy, ExportPst and Import. For a PST file or a folder of .eml files, choose with -IncludeFolder and -ExcludeFolder.' }
+if ($SelectionFile -and $Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
 if ($OutputPst -and $Mode -notin 'Export', 'ExportPst') { throw '-OutputPst belongs to -Mode Export (export, then convert) and -Mode ExportPst (convert a store).' }
 if (($IncludeRecoverableItems -or $RecoverableItemsFolders) -and $Mode -notin 'Export', 'Browse', 'Copy') { throw '-IncludeRecoverableItems and -RecoverableItemsFolders belong to -Mode Export and -Mode Copy (and -Mode Browse, which has -RecoverableItems).' }
 if ($RecoverableItemsFolders) {
@@ -1200,7 +1204,6 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
         throw "-$notCopy is not for -Mode Copy: a copy reads a mailbox. Choose what to copy with -Folder or -SelectionFile."
     }
     if ($Mailbox -eq 'AuxArchive') { throw "-Mailbox AuxArchive is not for a copy: a copy reads Primary, Archive or both (-Mailbox All); the Archive already includes what Microsoft moved to other parts of it." }
-    if ($SelectionFile -and $Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
     Initialize-MbtEngine
     $copy = [ordered]@{ SourceKind = [string]$Mailbox; SourceId = ''; SourceAddress = ''; TargetKind = [string]$TargetMailbox; TargetId = ''; TargetAddress = ''; Both = $false; Layout = ''; Parts = @(); SourceIds = @{} }
     if ($SelectionFile) {
@@ -1533,8 +1536,8 @@ function Connect-AppOnlyForTransfer {
     # A token without roles is normal when the permissions are granted only through Exchange RBAC for Applications (Exchange decides, nothing to see in the token): not an error.
     if (-not @($t.Roles).Count) { Write-MbtItem INFO 'the token holds no application permission (no roles): fine if they are granted only through Exchange RBAC for Applications (check: Test-ServicePrincipalAuthorization -Identity <application id> -Resource <mailbox>); otherwise admin consent has not been granted yet.' }
     elseif ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + ' (ignore it if Exchange RBAC for Applications grants it). Otherwise an administrator adds the application permission to the app registration and grants admin consent (Setup guide, chapter 6); then sign in again.') }
-    # Primary mailbox of -UserPrincipalName with no id given: found by its address like a -MailboxId address (settings/exchange needs User.Read.All, which RBAC for Applications cannot grant; the import-export API answers for a mailbox in the scope)
-    if (-not $MailboxId -and -not $PrimaryMailboxId -and -not $LocationsFile -and $Mailbox -eq 'Primary') { $script:MailboxId = $UserPrincipalName }
+    # Primary mailbox of -UserPrincipalName with no id and no selection given: found by its address like a -MailboxId address (settings/exchange needs User.Read.All, which RBAC for Applications cannot grant; the import-export API answers for a mailbox in the scope)
+    if (-not $MailboxId -and -not $PrimaryMailboxId -and -not $LocationsFile -and -not ($SelectionFile -and $Mode -in 'Export', 'Copy') -and $Mailbox -eq 'Primary') { $script:MailboxId = $UserPrincipalName }
     # -MailboxId given as an address: resolved to its physical id (User.Read.All, else the import-export API); the Exchange RBAC for Applications scope must include the mailbox
     if ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) {
         $address = $MailboxId.Trim()
@@ -2186,13 +2189,12 @@ try {
                 $units = @([pscustomobject]@{ Plan = $null; Kind = $null; Id = $null })
                 if ($SelectionFile) {
                     # what the browse view selected: the mailbox is the one of the file (a file may hold several mailboxes); the entries are checked against the import-export API first
-                    if ($Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
                     $units = @()
                     foreach ($selection in @(Read-MbtBrowseSelectionSet -Path $SelectionFile)) {
                         if ($onPremSource -and -not (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of Exchange Online ($($selection.MailboxId)): with -SourceServer an export reads an Exchange Server mailbox (select it with -Mode Browse -SourceServer ...)." }
                         if (-not $onPremSource -and (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of an Exchange Server ($($selection.MailboxId)): give -SourceServer (and -SourceAccess, -SourceCredential) to read it." }
                         $selectedId = ConvertTo-MbtMailboxId -Value $selection.MailboxId -TenantId $TenantId
-                        if ($mailboxGiven -and $Mailbox -ne $selection.Kind) { throw "-Mailbox $Mailbox does not match the selection, which is of the $($selection.Kind) mailbox." }
+                        if ($mailboxGiven -and $Mailbox -notin 'All', $selection.Kind) { throw "-Mailbox $Mailbox does not match the selection, which is of the $($selection.Kind) mailbox." }
                         if ($onPremSource -and $onPremSourceAddress -and $onPremSourceAddress -ine [MailboxTransfer.EwsMailbox]::Address($selectedId)) { throw "-MailboxId $onPremSourceAddress is not the mailbox of the selection ($([MailboxTransfer.EwsMailbox]::Address($selectedId)))." }
                         if ($onPremSource) { Test-OnPremSourceMailbox $selectedId }
                         if ($MailboxId -and (ConvertTo-MbtMailboxId -Value $MailboxId -TenantId $TenantId) -ine $selectedId) { throw "-MailboxId $MailboxId is not the mailbox of the selection ($selectedId)." }
@@ -2630,10 +2632,18 @@ try {
                 if ($Mailbox -eq 'All') { throw '-Mailbox All is for Export. An import goes into one mailbox: Primary, Archive or AuxArchive (-MailboxId).' }
                 if (-not $store) { $store = Open-MbtExportStore -Path $StorePath }
                 $sourceKind = if ($SourceMailbox) { $SourceMailbox } else { $null }
+                # a copy imports its whole store: its selection was applied by the export half
+                $chosenFile = if ($Mode -eq 'Import') { $SelectionFile } else { '' }
+                if (-not $sourceKind -and $chosenFile) {
+                    $kinds = @(Read-MbtBrowseSelectionSet -Path $chosenFile | ForEach-Object { [string]$_.Kind })
+                    if ($kinds.Count -ne 1) { throw "The selection has folders of the $($kinds -join ' and the '): an import takes one of them at a time. Select folders of one, or choose with -SourceMailbox Primary|Archive." }
+                    if ($kinds[0] -eq 'AuxArchive') { throw 'The selection is of an auxiliary archive: an import takes the Primary or the Archive of a store.' }
+                    $sourceKind = $kinds[0]
+                }
                 if (-not $sourceKind) {
                     # the items of an auxiliary archive belong to the folders of the main archive: only Primary / Archive are sources
                     $kinds = @($store.GetMailboxes() | Where-Object { $_.Kind.ToString() -ne 'AuxArchive' } | ForEach-Object { $_.Kind.ToString() })
-                    if ($kinds.Count -ne 1) { throw "The store holds $($kinds.Count) mailboxes ($($kinds -join ', ')): choose with -SourceMailbox Primary|Archive." }
+                    if ($kinds.Count -ne 1) { throw "The store holds $($kinds.Count) mailboxes ($($kinds -join ', ')): choose with -SourceMailbox Primary|Archive, or select folders of one of them." }
                     $sourceKind = $kinds[0]
                 }
                 $sourceId = Get-StoreMailboxId $sourceKind
@@ -2654,8 +2664,8 @@ try {
                     # an auxiliary archive named by the operator is recorded as such (the import itself learns the others from the redirects)
                     $null = Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -AuxArchiveMailboxId $targetId -SkipGraph -Verbose:$false
                 }
-                Write-MbtItem INFO "importing the $sourceKind items of the store into the $targetKind mailbox $targetId$(if ($TargetRoot) { " below '$TargetRoot'" })"
-                $r = Import-MbtMailbox -Store $store -SourceMailboxId $sourceId -TargetMailboxId $targetId -TargetRoot $TargetRoot -MappingFile $MappingFile -SourceFolder $Folder `
+                Write-MbtItem INFO "importing the $(if ($chosenFile) { 'selected ' })$sourceKind items of the store into the $targetKind mailbox $targetId$(if ($TargetRoot) { " below '$TargetRoot'" })"
+                $r = Import-MbtMailbox -Store $store -SourceMailboxId $sourceId -TargetMailboxId $targetId -TargetRoot $TargetRoot -MappingFile $MappingFile -SourceFolder $Folder -SelectionFile $chosenFile `
                     -JobName $JobName -Concurrency $Concurrency -MaxAttempts $MaxAttempts -NoAutoReconcile:$NoAutoReconcile -ReconcileDelaySeconds $ReconcileDelaySeconds -ReconcileRounds $ReconcileRounds -IntervalSeconds $IntervalSeconds -WhatIf:$dryRun -Confirm:$false
                 if ($dryRun) { Write-MbtItem WARN 'WhatIf: nothing was created and nothing was sent.' }
                 elseif ($r.Error) { throw $r.Error.Message }

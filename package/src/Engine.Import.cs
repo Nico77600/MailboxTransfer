@@ -8,7 +8,7 @@
 //    folders   the folders of the source (paths of the store) are mapped to target paths (below TargetRoot, or at the same path,
 //              or through an explicit mapping by path prefix) and the missing ones are created, parents first. A folder is found
 //              by its name under its parent and never renamed, moved or deleted, so a second run creates nothing.
-//    plan      every Exported item of the source gets a row in the import job of the store (INSERT OR IGNORE: idempotent).
+//    plan      every Exported item of the source (or of the folders and items chosen) gets a row in the import job of the store (INSERT OR IGNORE: idempotent).
 //    import    workers take the Pending rows one by one (Pending -> InFlight), import them with one session per target mailbox
 //              (reused until it is about to expire) and mark them Done, Failed or Unknown:
 //                Failed   the service refused the request (4xx, 429, 503) or never received the whole body (nothing handed to the
@@ -60,6 +60,10 @@ namespace MailboxTransfer
         public int MaxAttempts = 3;
         /// <summary>Only the source folder of this path and the folders below it. Null: all.</summary>
         public string SourceFolderPath;
+        /// <summary>Only these folders of the store (folder keys, the folders below already in it); null with ItemKeys null: everything.</summary>
+        public HashSet<long> FolderKeys;
+        /// <summary>Only these items of the store (item keys), in addition to the folders of FolderKeys.</summary>
+        public HashSet<long> ItemKeys;
         /// <summary>An Unknown row is looked up in the target folder and settled by the run itself (see the header). False: Unknown rows stay Unknown until a person settles them.</summary>
         public bool AutoReconcile = true;
         /// <summary>Seconds between the end of the request that left a row Unknown and the lookup (the service may still be creating the item).</summary>
@@ -72,6 +76,8 @@ namespace MailboxTransfer
     {
         public long SourceFolderKey;
         public string SourcePath, SourceType, TargetPath, TargetFolderId;
+        /// <summary>Only these items of the folder (item keys); null: every item.</summary>
+        public HashSet<long> ItemKeys;
         public bool Exists;
         public long Items, Bytes;
         /// <summary>Items of the folder that are in the store but not Exported (Pending or Failed there): the import does not take them.</summary>
@@ -430,9 +436,13 @@ namespace MailboxTransfer
             var needed = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string filter = string.IsNullOrEmpty(o.SourceFolderPath) ? null : Norm(o.SourceFolderPath);
+            bool all = o.FolderKeys == null && o.ItemKeys == null;
+            ILookup<long, StoreItem> picked = (o.ItemKeys ?? new HashSet<long>()).Select(k => store.GetItem(k)).Where(i => i != null && i.FolderKey.HasValue).ToLookup(i => i.FolderKey.Value);
             foreach (StoreFolderNode n in Flatten(store.GetFolderTree(o.SourceMailboxId)).OrderBy(x => x.Path, StringComparer.OrdinalIgnoreCase))
             {
                 if (!InFilter(filter, n.Path)) continue;
+                bool whole = all || (o.FolderKeys != null && o.FolderKeys.Contains(n.FolderKey));
+                if (!whole && !picked.Contains(n.FolderKey)) continue;
                 string target = MapPath(o, n.Path);
                 FolderInfo found;
                 var fp = new ImportFolderPlan
@@ -440,6 +450,13 @@ namespace MailboxTransfer
                     SourceFolderKey = n.FolderKey, SourcePath = n.Path, SourceType = n.FolderType, TargetPath = target,
                     Items = n.Own.Exported, Bytes = n.Own.StoredBytes, NotExported = n.Own.Pending + n.Own.Failed
                 };
+                if (!whole)
+                {
+                    List<StoreItem> items = picked[n.FolderKey].ToList(), exported = items.Where(i => i.State == StoreItemState.Exported).ToList();
+                    fp.ItemKeys = new HashSet<long>(items.Select(i => i.Key));
+                    fp.Items = exported.Count; fp.Bytes = exported.Sum(i => i.Length ?? 0);
+                    fp.NotExported = items.Count(i => i.State == StoreItemState.Pending || i.State == StoreItemState.Failed);
+                }
                 if (existing.TryGetValue(target, out found)) { fp.Exists = true; fp.TargetFolderId = found.Id; plan.FoldersExisting++; }
                 plan.Folders.Add(fp);
                 plan.Items += fp.Items; plan.Bytes += fp.Bytes; plan.NotExported += fp.NotExported;
@@ -682,7 +699,7 @@ namespace MailboxTransfer
                 for (int page = 0; ; page++)
                 {
                     StoreItemPage p = _store.GetItems(fp.SourceFolderKey, page, pageSize, StoreItemSort.ReceivedDate, false, StoreItemState.Exported);
-                    planned += _store.AddImportItems(job.JobId, p.Items.Select(i => new StoreImportPlan { ItemKey = i.Key, TargetMailbox = target, TargetFolder = tf.Id }).ToList());
+                    planned += _store.AddImportItems(job.JobId, p.Items.Where(i => fp.ItemKeys == null || fp.ItemKeys.Contains(i.Key)).Select(i => new StoreImportPlan { ItemKey = i.Key, TargetMailbox = target, TargetFolder = tf.Id }).ToList());
                     if (page + 1 >= p.PageCount) break;
                 }
             }

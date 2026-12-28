@@ -1872,6 +1872,23 @@ function Read-MbtBrowseSelectionSet {
     } finally { $doc.Dispose() }
 }
 
+function Resolve-MbtStoreSelection {
+    <# What a selection file names, as folder keys and item keys of an export store (-Kind: only what it names of that mailbox). Problems says what the store does not hold. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Store, [Parameter(Mandatory)][string]$Path, [string]$Kind)
+    $chosen = [pscustomobject]@{
+        FolderKeys = [Collections.Generic.HashSet[long]]::new(); ItemKeys = [Collections.Generic.HashSet[long]]::new(); Entries = 0; Matched = 0
+        Problems = [Collections.Generic.List[string]]::new()
+    }
+    foreach ($selection in @(Read-MbtBrowseSelectionSet -Path $Path)) {
+        if ($Kind -and $selection.Kind -ne $Kind) { continue }
+        $part = [MailboxTransfer.StoreSelection]::Resolve($Store, $selection)
+        $chosen.FolderKeys.UnionWith($part.FolderKeys); $chosen.ItemKeys.UnionWith($part.ItemKeys); $chosen.Problems.AddRange($part.Problems)
+        $chosen.Entries += $selection.Entries.Count; $chosen.Matched += $part.EntriesMatched
+    }
+    return $chosen
+}
+
 function Resolve-MbtBrowsePlan {
     <#
     .SYNOPSIS
@@ -2764,6 +2781,7 @@ function Import-MbtMailbox {
         same paths, or following -MappingFile), then imports the items by up to 4 workers (16 into an Exchange Server) with one import session reused until it
         expires. States of the store: Pending -> InFlight -> Done / Failed / Unknown. Running again with the same -JobName resumes.
         With -WhatIf only the plan is shown: nothing is created, nothing is sent.
+        -SelectionFile imports only the folders and items it names of the source mailbox; when one of them is not in the store, nothing is imported.
         Automatic reconciliation (on by default, -NoAutoReconcile turns it off): an item whose answer is missing (timeout, 504, connection
         lost after the whole body was sent) does not stop the run. After -ReconcileDelaySeconds (default 300: the service may still be
         creating it) the target folder is listed and the item looked for (same size, not known as imported, created after the attempt began):
@@ -2779,6 +2797,7 @@ function Import-MbtMailbox {
         [string]$TargetRoot,
         [string]$MappingFile,
         [string]$SourceFolder,
+        [string]$SelectionFile,
         [string]$JobName = 'import',
         [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
@@ -2793,6 +2812,14 @@ function Import-MbtMailbox {
     $o.SourceMailboxId = $SourceMailboxId; $o.TargetMailboxId = $TargetMailboxId; $o.TargetRoot = if ($TargetRoot) { $TargetRoot }
     $o.Concurrency = $Concurrency; $o.JobName = $JobName; $o.MaxAttempts = $MaxAttempts; $o.SourceFolderPath = if ($SourceFolder) { $SourceFolder }
     if ($MappingFile) { $o.Mapping = Import-MbtMapping -Path $MappingFile }
+    if ($SelectionFile) {
+        $kind = [string]($Store.GetMailboxes() | Where-Object Id -EQ $SourceMailboxId).Kind
+        $chosen = Resolve-MbtStoreSelection -Store $Store -Path $SelectionFile -Kind $kind
+        foreach ($p in $chosen.Problems) { Write-MbtItem FAIL $p }
+        if ($chosen.Problems.Count) { throw "-SelectionFile: $($chosen.Problems.Count) problem(s), nothing was imported. Select what the store holds, and run again." }
+        if (-not $chosen.Entries) { throw "The selection $SelectionFile names nothing of the $kind mailbox." }
+        $o.FolderKeys = $chosen.FolderKeys; $o.ItemKeys = $chosen.ItemKeys
+    }
     $plan = [MailboxTransfer.ImportPlanner]::Build($Store, $o, $api.GetFolderTree($TargetMailboxId))
     Write-MbtItem INFO ("plan: {0} items ({1}) from {2} folders; {3} folders already exist in the target, {4} to create" -f $plan.Items, (Format-MbtBytes $plan.Bytes), $plan.Folders.Count, $plan.FoldersExisting, $plan.PathsToCreate.Count)
     foreach ($p in $plan.PathsToCreate | Select-Object -First 40) { Write-MbtDetail "would create folder: $p" }
@@ -3604,16 +3631,11 @@ function Export-MbtPst {
         $first = Resolve-MbtPstDestination -Destination $Destination -Store $st -Options $o
         $o.Destination = $first
         if ($SelectionFile) {
-            $folderKeys = [Collections.Generic.HashSet[long]]::new(); $itemKeys = [Collections.Generic.HashSet[long]]::new(); $entryCount = 0; $matched = 0
-            foreach ($sel in @(Read-MbtBrowseSelectionSet -Path $SelectionFile)) {
-                $r = [MailboxTransfer.PstExportSelection]::Resolve($st, $sel)
-                foreach ($p in $r.Problems) { Write-MbtItem WARN $p }
-                $entryCount += $sel.Entries.Count; $matched += $r.EntriesMatched
-                $folderKeys.UnionWith($r.FolderKeys); $itemKeys.UnionWith($r.ItemKeys)
-            }
-            if ($matched -eq 0) { throw "None of the $entryCount entr(ies) of the selection $SelectionFile is in the store." }
-            $o.FolderKeys = $folderKeys
-            if ($itemKeys.Count) { $o.ItemKeys = $itemKeys }
+            $chosen = Resolve-MbtStoreSelection -Store $st -Path $SelectionFile
+            foreach ($p in $chosen.Problems) { Write-MbtItem WARN $p }
+            if ($chosen.Matched -eq 0) { throw "None of the $($chosen.Entries) entr(ies) of the selection $SelectionFile is in the store." }
+            $o.FolderKeys = $chosen.FolderKeys
+            if ($chosen.ItemKeys.Count) { $o.ItemKeys = $chosen.ItemKeys }
         }
         try { $plan = [MailboxTransfer.PstExporter]::Plan($st, $o, $CancellationToken) }
         catch {

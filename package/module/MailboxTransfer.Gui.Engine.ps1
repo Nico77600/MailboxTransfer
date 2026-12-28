@@ -406,7 +406,13 @@ function New-MbtGuiRealEngine {
 
     # -Groups: one @{ Root; Entries } per location ticked; they are written as one selection file (one selection per mailbox)
     $e.SaveSelections = { param($Groups, $Path, $OnDone, $OnError)
-        $plain = @($Groups | ForEach-Object { @{ Location = $_.Root.Tag.Location; Entries = @($_.Entries | ForEach-Object { @{ Folder = $_.Node.Tag; Kind = $_.Kind; Items = @($_.Node.PickRows.Values) } }) } })
+        $plain = @($Groups | ForEach-Object {
+                # the nodes and the rows of a store carry the folder and the item of the selection next to their store key
+                $store = $_.Root.Kind -eq 'store'
+                @{ Location = $_.Root.Tag.Location; Entries = @($_.Entries | ForEach-Object {
+                            @{ Folder = $(if ($store) { $_.Node.Tag.Folder } else { $_.Node.Tag }); Kind = $_.Kind; Items = @($_.Node.PickRows.Values | ForEach-Object { if ($store) { $_.Item } else { $_ } }) }
+                        }) }
+            })
         Start-MbtGuiWork -Worker $worker -Arguments @($plain, $Path) -OnDone $OnDone -OnError $OnError -Script {
             param($groups, $path)
             $selections = foreach ($group in $groups) {
@@ -497,7 +503,7 @@ function Open-MbtGuiStoreSource {
         try {
             $mailboxes = foreach ($m in $store.GetMailboxes()) {
                 $folders = @($store.GetFolders($m.Id))
-                @{ Id = $m.Id; Kind = [string]$m.Kind; Folders = @($folders | ForEach-Object { @{ Key = $_.Key; Id = $_.FolderId; Parent = $_.ParentFolderId; Name = $_.DisplayName; Count = [long]$(if ($null -ne $_.SourceItemCount) { $_.SourceItemCount } else { 0 }); Size = [long]$(if ($null -ne $_.SourceSize) { $_.SourceSize } else { -1 }) } }) }
+                @{ Id = $m.Id; Kind = [string]$m.Kind; Location = (New-MbtBrowseLocation -Kind ([string]$m.Kind) -MailboxId $m.Id -Source 'Store'); Folders = @($folders | ForEach-Object { @{ Folder = [MailboxTransfer.BrowseFolder]@{ Id = $_.FolderId; Path = $_.Path }; Key = $_.Key; Id = $_.FolderId; Parent = $_.ParentFolderId; Name = $_.DisplayName; Count = [long]$(if ($null -ne $_.SourceItemCount) { $_.SourceItemCount } else { 0 }); Size = [long]$(if ($null -ne $_.SourceSize) { $_.SourceSize } else { -1 }) } }) }
             }
             $status = Get-MbtStoreStatus -Store $store
             [pscustomobject]@{ Mailboxes = @($mailboxes); Status = $status }
@@ -508,12 +514,12 @@ function Open-MbtGuiStoreSource {
         $roots = foreach ($m in $r.Mailboxes) {
             $root = [MailboxTransferGui.FolderNode]::new("store-$($m.Id)", $(if ($m.Kind -eq 'Archive') { 'Archive' } elseif ($m.Kind -eq 'Primary') { 'Primary mailbox' } else { 'Auxiliary archive' }), 0, -1)
             $root.IsRoot = $true; $root.Kind = 'store'; $root.Glyph = Get-MbtGlyph archive; $root.Sub = 'export store - read only'
-            $root.Tag = @{ Path = $Path; Kind = 'store' }
+            $root.Tag = @{ Path = $Path; Kind = 'store'; Location = $m.Location }
             $byParent = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
             $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             foreach ($f in $m.Folders) { $null = $ids.Add([string]$f.Id); $k = [string]$f.Parent; if (-not $byParent.ContainsKey($k)) { $byParent[$k] = [Collections.Generic.List[object]]::new() }; $byParent[$k].Add($f) }
             $mk = $null
-            $mk = { param($f) $n = [MailboxTransferGui.FolderNode]::new([string]$f.Id, [string]$f.Name, [long]$f.Count, [long]$f.Size); $n.Tag = @{ Key = [long]$f.Key; StorePath = $Path }; $kids = @(); if ($byParent.ContainsKey([string]$f.Id)) { $kids = @($byParent[[string]$f.Id] | ForEach-Object { & $mk $_ }) }; if ($kids.Count) { $n.SetChildren([MailboxTransferGui.FolderNode[]]$kids) }; $n }
+            $mk = { param($f) $n = [MailboxTransferGui.FolderNode]::new([string]$f.Id, [string]$f.Name, [long]$f.Count, [long]$f.Size); $n.Tag = @{ Key = [long]$f.Key; StorePath = $Path; Folder = $f.Folder }; $kids = @(); if ($byParent.ContainsKey([string]$f.Id)) { $kids = @($byParent[[string]$f.Id] | ForEach-Object { & $mk $_ }) }; if ($kids.Count) { $n.SetChildren([MailboxTransferGui.FolderNode[]]$kids) }; $n }
             $tops = @($m.Folders | Where-Object { -not $_.Parent -or -not $ids.Contains([string]$_.Parent) } | ForEach-Object { & $mk $_ })
             if ($tops.Count) { $root.SetChildren([MailboxTransferGui.FolderNode[]]$tops) }
             $root
@@ -585,14 +591,14 @@ function Read-MbtGuiSourceItems {
         Start-MbtGuiWork -Worker $g.Engine.Worker -Arguments @($Node.Tag.StorePath, [long]$Node.Tag.Key, $page) -OnError $OnError -Script {
             param($path, $key, $page)
             $store = Open-MbtExportStore -Path $path -ReadOnly
-            try { $p = $store.GetItems($key, $page, 50, [MailboxTransfer.StoreItemSort]::ReceivedDate, $true); @{ Items = @($p.Items | ForEach-Object { @{ Key = $_.Key; Subject = $_.Subject; Size = $_.Size; Received = $_.ReceivedUtc } }); Total = $p.Total; PageCount = $p.PageCount } } finally { $store.Dispose() }
+            try { $p = $store.GetItems($key, $page, 50, [MailboxTransfer.StoreItemSort]::ReceivedDate, $true); @{ Items = @($p.Items | ForEach-Object { @{ Key = $_.Key; Item = [MailboxTransfer.BrowseItem]@{ Id = $_.ItemId; Size = $_.Size }; Subject = $_.Subject; Size = $_.Size; Received = $_.ReceivedUtc } }); Total = $p.Total; PageCount = $p.PageCount } } finally { $store.Dispose() }
         } -OnDone {
             param($res)
             $r = @($res)[0]
             $rows = foreach ($i in $r.Items) {
                 $row = [MailboxTransferGui.MessageRow]::new(); $row.Id = [string]$i.Key; $row.Subject = if ($i.Subject) { [string]$i.Subject } else { '(no subject)' }; $row.From = ''
                 $row.SizeBytes = [long]$i.Size; $row.SizeText = Format-MbtGuiBytes $i.Size; $row.DateText = Format-MbtGuiLocalTime $i.Received
-                $row.Tag = @{ Key = [long]$i.Key; StorePath = $Node.Tag.StorePath }
+                $row.Tag = @{ Key = [long]$i.Key; StorePath = $Node.Tag.StorePath; Item = $i.Item }
                 $row
             }
             $next = if (($page + 1) -lt $r.PageCount) { [string]($page + 1) } else { $null }

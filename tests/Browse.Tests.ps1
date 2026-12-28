@@ -1516,6 +1516,106 @@ Describe 'Browse: module functions and the entry script' {
         $go | Should -Match 'export finished: 4 items exported'
     }
 
+    It 'signed in as the application, the selection names the mailboxes: <Name>' -ForEach @(
+        @{ Name = 'the Archive and the Primary, in this order'; Places = @('Archive', 'Primary'); Items = 12 }
+        @{ Name = 'the Archive only'; Places = @('Archive'); Items = 4 }
+        @{ Name = 'the Primary only'; Places = @('Primary'); Items = 8 }
+    ) {
+        Mock Connect-MbtGraph {
+            $session = Set-MbtSession -Graph (& $global:MbtEntryFactory)
+            $session.Token = [pscustomobject]@{
+                Account = ''; Name = ''; TenantId = '1a2b3c01-5e7f-4a1b-9c2d-3e4f5a6b7c8d'; AppId = '1a2b3c02-5e7f-4a1b-9c2d-3e4f5a6b7c8d'; Roles = @(); AppOnly = $true
+                Audience = 'https://graph.microsoft.com'; Scopes = @(); ExpiresOn = [DateTimeOffset]::UtcNow.AddHours(1)
+            }
+            return $session
+        }
+        Mock Resolve-MbtMailboxAddress { "MBX:11111111-2222-3333-4444-555555555555@$TenantId" }
+        $w = New-World
+        $files = @{ Primary = (Join-Path $script:Tmp 'app-primary.json'); Archive = (Join-Path $script:Tmp 'app-archive.json') }
+        $app = @{ CertificateThumbprint = ('AB' * 20); ClientId = '1a2b3c02-5e7f-4a1b-9c2d-3e4f5a6b7c8d'; TenantId = '1a2b3c01-5e7f-4a1b-9c2d-3e4f5a6b7c8d'; UserPrincipalName = 'adele.vance@contoso.com' }
+        $null = Invoke-Entry $w ($app + @{ Mode = 'Browse'; PrimaryMailboxId = $script:Src; Folder = 'Inbox'; IncludeSubfolders = $true; SaveSelection = $files.Primary; StorePath = (Join-Path $script:Tmp 'cli-none') })
+        $null = Invoke-Entry $w ($app + @{ Mode = 'Browse'; Mailbox = 'Archive'; ArchiveMailboxId = $script:Arch; Folder = 'Old Mail'; SaveSelection = $files.Archive; StorePath = (Join-Path $script:Tmp 'cli-none') })
+        $set = Save-MbtBrowseSelectionSet -Selection @($Places | ForEach-Object { Read-MbtBrowseSelection -Path $files[$_] }) -Path (Join-Path $script:Tmp "app-set-$($Places -join '-').json")
+        $store = Join-Path $script:Tmp "app-store-$($Places -join '-')"
+        $run = $app + @{ Mode = 'Export'; SelectionFile = $set; StorePath = $store; TempPath = (Join-Path $script:Tmp 'app-tmp') }
+        $dry = Invoke-Entry $w ($run + @{ WhatIf = $true })
+        $dry | Should -Match 'WhatIf: the selection is valid, nothing was exported'
+        foreach ($place in $Places) { $dry | Should -Match "for the $place mailbox MBX:" }
+        $go = Invoke-Entry $w ($run + @{ Concurrency = 2 })
+        $global:MbtEntryExit | Should -Be 0
+        foreach ($place in $Places) { $go | Should -Match "exporting the $place mailbox MBX:" }
+        $s = Open-MbtExportStore -Path $store -ReadOnly
+        try {
+            ($s.GetMailboxes() | ForEach-Object { $_.Kind.ToString() } | Sort-Object) -join ',' | Should -Be (($Places | Sort-Object) -join ',')
+            ($s.GetMailboxes() | ForEach-Object { ($s.GetItemStats($_.Id) | Where-Object State -EQ 'Exported').Count } | Measure-Object -Sum).Sum | Should -Be $Items
+        } finally { $s.Dispose() }
+    }
+
+    Context 'Import of a store with -SelectionFile' {
+        BeforeAll {
+            # the selection file of a folder (or of messages of it) of the Primary or of the Archive, as the browse view writes it
+            function New-SelectionOf([string]$Name, [string]$Kind, [string]$Folder, [hashtable]$More = @{}) {
+                $file = Join-Path $script:Tmp "import-$Name.json"
+                $id = if ($Kind -eq 'Archive') { $script:Arch } else { $script:Src }
+                $null = Invoke-Entry (New-World) (@{ Mode = 'Browse'; Mailbox = $Kind; MailboxId = $id; Folder = $Folder; SaveSelection = $file; StorePath = (Join-Path $script:Tmp 'cli-none') } + $More)
+                return $file
+            }
+            $script:ImportWorld = New-World
+            $script:ImportStore = Join-Path $script:Tmp 'import-store'
+        }
+        BeforeEach {
+            if (-not (Test-Path -LiteralPath $script:ImportStore)) {
+                foreach ($side in @{ PrimaryMailboxId = $script:Src }, @{ Mailbox = 'Archive'; ArchiveMailboxId = $script:Arch }) {
+                    $null = Invoke-Entry $script:ImportWorld ($side + @{ Mode = 'Export'; StorePath = $script:ImportStore; TempPath = (Join-Path $script:Tmp 'import-tmp'); Concurrency = 2 })
+                }
+            }
+            $script:ImportBase = @{ Mode = 'Import'; StorePath = $script:ImportStore; PrimaryMailboxId = $script:Aux1; ReconcileDelaySeconds = 0; IntervalSeconds = 1 }
+        }
+        It 'imports only <Name>, in the plan and in the run' -ForEach @(
+            @{ Name = 'the folder that is ticked'; Key = 'folder'; Kind = 'Primary'; Folder = 'Inbox/Projects'; More = @{}; Items = 3; Paths = 'folder|folder/Inbox|folder/Inbox/Projects' }
+            @{ Name = 'the folder and the folders below it'; Key = 'tree'; Kind = 'Primary'; Folder = 'Inbox'; More = @{ IncludeSubfolders = $true }; Items = 8; Paths = 'tree|tree/Inbox|tree/Inbox/Inbox Notes|tree/Inbox/Projects' }
+            @{ Name = 'the messages that are ticked'; Key = 'messages'; Kind = 'Primary'; Folder = 'Inbox'; More = @{ ItemId = @('M-I2', 'M-I4') }; Items = 2; Paths = 'messages|messages/Inbox' }
+            @{ Name = 'a folder of the Archive, the mailbox the selection names'; Key = 'archive'; Kind = 'Archive'; Folder = 'Old Mail'; More = @{}; Items = 4; Paths = 'archive|archive/Old Mail' }
+        ) {
+            $run = $script:ImportBase + @{ SelectionFile = (New-SelectionOf $Key $Kind $Folder $More); TargetRoot = $Key; JobName = $Key }
+            $target = $script:ImportWorld.Ie
+            $before = $target.ItemsOf($script:Aux1).Count
+            $dry = Invoke-Entry $script:ImportWorld ($run + @{ WhatIf = $true })
+            $dry | Should -Match "importing the selected $Kind items of the store"
+            $dry | Should -Match "plan: $Items items "
+            $target.ItemsOf($script:Aux1).Count | Should -Be $before
+            $null = Invoke-Entry $script:ImportWorld $run
+            $global:MbtEntryExit | Should -Be 0
+            $target.ItemsOf($script:Aux1).Count - $before | Should -Be $Items
+            $folders = $target.FoldersOf($script:Aux1); $byId = @{}; foreach ($f in $folders) { $byId[$f.Id] = $f }
+            $made = foreach ($f in $folders) { $path = $f.Name; $up = $f; while ($byId.ContainsKey([string]$up.ParentId)) { $up = $byId[$up.ParentId]; $path = "$($up.Name)/$path" }; $path }
+            (@($made | Where-Object { $_ -eq $Key -or $_ -like "$Key/*" } | Sort-Object) -join '|') | Should -Be $Paths
+        }
+        It 'takes one mailbox of a selection that names two: the one of -SourceMailbox, else it is refused' {
+            $parts = @((New-SelectionOf 'two-a' 'Archive' 'Old Mail'), (New-SelectionOf 'two-p' 'Primary' 'Sent Items')) | ForEach-Object { Read-MbtBrowseSelection -Path $_ }
+            $run = $script:ImportBase + @{ SelectionFile = (Save-MbtBrowseSelectionSet -Selection $parts -Path (Join-Path $script:Tmp 'import-two.json')); TargetRoot = 'Two'; WhatIf = $true }
+            { Invoke-Entry $script:ImportWorld $run } | Should -Throw '*folders of the Archive and the Primary*one of them at a time*'
+            Invoke-Entry $script:ImportWorld ($run + @{ SourceMailbox = 'Primary' }) | Should -Match 'plan: 3 items '
+            Invoke-Entry $script:ImportWorld ($run + @{ SourceMailbox = 'Archive' }) | Should -Match 'plan: 4 items '
+        }
+        It 'imports nothing when the store does not hold what the selection names' {
+            $file = New-SelectionOf 'gone' 'Primary' 'Inbox'
+            $selection = Read-MbtBrowseSelection -Path $file
+            $selection.Entries.Add([MailboxTransfer.SelectionEntry]@{ FolderId = 'F-GONE'; FolderPath = 'Gone' })
+            $file = Save-MbtBrowseSelection -Selection $selection -Path $file
+            $before = $script:ImportWorld.Ie.ItemsOf($script:Aux1).Count
+            { Invoke-Entry $script:ImportWorld ($script:ImportBase + @{ SelectionFile = $file; TargetRoot = 'Gone' }) } | Should -Throw '*problem(s), nothing was imported*'
+            $script:ImportWorld.Ie.ItemsOf($script:Aux1).Count | Should -Be $before
+        }
+        It 'is refused where it chooses nothing: with -Folder, for a PST file and for a folder of .eml files' {
+            $file = New-SelectionOf 'refused' 'Primary' 'Inbox'
+            { Invoke-Entry $script:ImportWorld ($script:ImportBase + @{ SelectionFile = $file; Folder = 'Inbox' }) } | Should -Throw '*exclusive*'
+            { Invoke-Entry $script:ImportWorld @{ Mode = 'ImportPst'; SelectionFile = $file; PstPath = 'D:\mail.pst'; TargetRoot = 'R' } } | Should -Throw '*-SelectionFile names folders of a mailbox or of an export store*'
+            { Invoke-Entry $script:ImportWorld @{ Mode = 'ImportEml'; SelectionFile = $file; EmlPath = 'D:\eml'; TargetRoot = 'R' } } | Should -Throw '*-SelectionFile names folders of a mailbox or of an export store*'
+            { Invoke-Entry $script:ImportWorld @{ Mode = 'ExportPst'; SelectionFile = $file; PstPath = 'D:\mail.pst'; OutputPst = 'D:\new.pst' } } | Should -Throw '*choose with -IncludeFolder*'
+        }
+    }
+
     It 'a selection file of several mailboxes (the console writes one for the locations it ticked): one Export command exports them all, a single mailbox is written as before' {
         $w = New-World
         $primary = Join-Path $script:Tmp 'set-primary.json'; $archive = Join-Path $script:Tmp 'set-archive.json'
