@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5g: MS-PST integrity checker (report only)
+//  Mailbox Transfer - engine: MS-PST integrity checker (report only)
 // -----------------------------------------------------------------------------
 //  PstChecker.Check(path, options) returns a PstCheckReport: findings (Info / Warning / Error) by layer
 //    NDB        header and CRCs, AMaps (and the allocation of every block and page against them), DList, BBT and NBT (page
@@ -1220,7 +1220,6 @@ namespace MailboxTransfer
 
         void CheckPcEntries(PstPcReader pc, uint nid, string where)
         {
-            var node = pc.Ltp.Node;
             foreach (PstPcReader.Entry en in pc.Entries)
             {
                 try

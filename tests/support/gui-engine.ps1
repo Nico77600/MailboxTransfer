@@ -107,7 +107,7 @@ Initialize-MbtGuiTypes
 
 # What the engine calls answer: the same parameters as the real functions (a parameter the real one has not is an error), a body that answers from $script:Stub.
 # Set after the engine is made: Import-Module -Force (New-MbtGuiRealEngine) puts the real functions in this scope again.
-$script:Stub = @{ Session = $null; Locations = @(); LocationsError = $null; ArchiveState = 'Unknown'; LocationParams = $null; ResolveFails = $false; Folders = @(); Page = $null; Preview = $null }
+$script:Stub = @{ Session = $null; Locations = @(); LocationsError = $null; ArchiveState = 'Unknown'; LocationParams = $null; ResolveFails = $false; Folders = @(); FolderNotes = @(); AskedRecoverable = $null; Page = $null; Preview = $null }
 function Set-Stub([string]$Name, [scriptblock]$Body) {
     $real = Get-Command -Name $Name -CommandType Function -Module MailboxTransfer
     $params = foreach ($p in $real.Parameters.Values) {
@@ -122,7 +122,7 @@ Set-Stub Connect-MbtGraph { param($p) & $script:Stub.Session }
 Set-Stub Get-MbtBrowseLocation { param($p) if ($script:Stub.LocationsError) { throw $script:Stub.LocationsError }; $script:Stub.LocationParams = $p; if ($p.ContainsKey('ArchiveStatus')) { $p.ArchiveStatus.Value = [pscustomobject]@{ State = $script:Stub.ArchiveState; Detail = '' } }; $script:Stub.Locations }
 Set-Stub Resolve-MbtMailboxAddress { param($p) if ($script:Stub.ResolveFails) { throw 'The address is not known.' } else { 'MBX:resolved@contoso' } }
 Set-Stub Get-MbtSession { param($p) [pscustomobject]@{ TenantId = 'contoso.onmicrosoft.com' } }
-Set-Stub Get-MbtBrowseFolder { param($p) $script:Stub.Folders }
+Set-Stub Get-MbtBrowseFolder { param($p) $script:Stub.AskedRecoverable = [bool]$p.RecoverableItems; foreach ($n in $script:Stub.FolderNotes) { $p.Notes.Add($n) }; $script:Stub.Folders }
 Set-Stub Get-MbtBrowseItem { param($p) $script:Stub.Page }
 Set-Stub Get-MbtBrowsePreview { param($p) $script:Stub.Preview }
 # the code of a device-code sign-in is not part of these checks
@@ -378,6 +378,27 @@ foreach ($count in 0, 1, 2) {
         $root.SetChildren([MailboxTransferGui.FolderNode[]]@($r.Got))
     }
 }
+Check 'children: the option "Include deleted items" of the console is what the module is asked for' {
+    $script:Stub.Folders = @(New-TestFolder 'f1' 'Inbox' -Count 5)
+    try {
+        foreach ($on in $true, $false) {
+            $script:Gui.S.RecoverableItems = $on
+            $r = Invoke-Call { param($ok, $bad) & $engine.Children (New-TestRoot) $ok $bad }
+            Assert-That (-not $r.Err -and $script:Stub.AskedRecoverable -eq $on) "asked $($script:Stub.AskedRecoverable), the box is $on"
+        }
+    } finally { $script:Gui.S.RecoverableItems = $false }
+}
+Check 'children: Recoverable Items come first, marked, and what the module says about them is handed to the page' {
+    $rec = New-TestFolder 'rec' 'Recoverable Items' -Children 3; $rec.Recoverable = $true
+    $script:Stub.Folders = @((New-TestFolder 'f1' 'Inbox' -Count 5), (New-TestFolder 'f2' 'Old Mail' -Count 9), $rec)
+    $script:Stub.FolderNotes = @('one note')
+    try {
+        $handed = [Collections.Generic.List[object]]::new()
+        $r = Invoke-Call { param($ok, $bad) $box = $handed; & $engine.Children (New-TestRoot) { param($kids, $notes) foreach ($n in $notes) { $box.Add($n) }; & $ok $kids }.GetNewClosure() $bad }
+        Assert-That ($handed.Count -eq 1 -and $handed[0] -eq 'one note') "notes: $($handed -join ' | ')"
+        Assert-That ($r.Got.Count -eq 3 -and $r.Got[0].IsRecoverable -and $r.Got[0].Name -eq 'Recoverable Items' -and $r.Got[1].Name -eq 'Inbox' -and -not $r.Got[1].IsRecoverable) 'the order of the folders'
+    } finally { $script:Stub.FolderNotes = @() }
+}
 Check 'children: a folder that Microsoft is still moving is dimmed with its reason' {
     $script:Stub.Folders = @(New-TestFolder 'f1' 'Old Mail' -Count 9 -NotAvailable)
     $r = Invoke-Call { param($ok, $bad) & $engine.Children (New-TestRoot) $ok $bad }
@@ -409,6 +430,13 @@ Check 'items: a folder the service cannot read yet says so in the note and has n
     $folder = New-TestFolderNode 9
     $r = Invoke-Call { param($ok, $bad) & $engine.Items $folder $null $ok $bad }
     Assert-That ($r.Got.Rows.Count -eq 0 -and $r.Got.Note -like 'Not ready*') "note: $($r.Got.Note)"
+}
+Check 'items: a note of the listing (items that are not messages) is given to the page as information' {
+    $script:Stub.Page = New-TestPage 2 ''
+    $script:Stub.Page.Notes.Add('2 item(s) are not messages')
+    $folder = New-TestFolderNode 2
+    $r = Invoke-Call { param($ok, $bad) & $engine.Items $folder $null $ok $bad }
+    Assert-That ($r.Got.Rows.Count -eq 2 -and $r.Got.Note -eq '2 item(s) are not messages' -and $r.Got.NoteKind -eq 'info') "note: $($r.Got.Note) ($($r.Got.NoteKind))"
 }
 Check 'items: a message without a date or a size is a row all the same' {
     $script:Stub.Page = New-TestPage 1 ''

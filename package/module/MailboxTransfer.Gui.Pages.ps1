@@ -348,7 +348,7 @@ function New-MbtGuiSetupIdsFold {
     $archive = New-GuiTextBox -Text ([string]$s.ArchiveId) -Automation 'Archive mailbox id' -OnChange { param($x, $e) $s.ArchiveId = $x.Text; $r = Get-MbtGuiSetupId $x.Text; $s.ArchiveIdValue = $(if ($r.Ok) { $r.Id } else { '' }); $s.PlanState = 'idle'; & $show }.GetNewClosure()
     & $show
     $items = @(
-        (New-GuiText 'Optional. The ids of the mailboxes of the account that signs in, when Microsoft cannot give them (the permission **User.Read.All** is missing). A bare guid or **MBX:<guid>@<tenant>**, in any case. They are used like PrimaryMailboxId and ArchiveMailboxId of the Tenant section of the configuration file, and win over it. They apply to this run only; nothing is saved.' 'Hint'),
+        (New-GuiText 'Optional. The ids of the mailboxes of the account that signs in, when Microsoft cannot give them (the delegated permission **User.Read.All** is missing). A bare guid or **MBX:<guid>@<tenant>**, in any case. They are used like PrimaryMailboxId and ArchiveMailboxId of the Tenant section of the configuration file, and win over it. They apply to this run only; nothing is saved.' 'Hint'),
         (New-GuiText 'Primary mailbox id' 'Label'), $primary, (New-GuiText 'Archive mailbox id' 'Label'), $archive, $holder,
         (New-GuiText 'An administrator finds them in Exchange Online PowerShell with **Get-MailboxLocation -User <address> | Select MailboxGuid, MailboxLocationType**.' 'Hint'))
     return (New-GuiMore -Summary 'Expert' -Content $items -Open:([bool]($s.PrimaryId -or $s.ArchiveId)))
@@ -437,7 +437,7 @@ function Build-MbtGuiSetupPage {
 }
 
 function Build-MbtGuiStartPage {
-    $g = $script:Gui; $s = $g.S; $engine = $g.Engine
+    $g = $script:Gui; $s = $g.S
     $sel = $s.Sel
     $keys = @(Get-MbtGuiTaskKeys)
     $grid = [Windows.Controls.Primitives.UniformGrid]::new(); $grid.Columns = $keys.Count

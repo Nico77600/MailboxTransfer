@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5e: MS-PST reader, Messaging layer
+//  Mailbox Transfer - engine: MS-PST reader, Messaging layer
 // -----------------------------------------------------------------------------
 //  PstReader.Open(path)                       the message store, the folder tree, the messages of a folder
 //  PstReader.ReadMessage(nid)                 a message as an FxMessage (properties, recipients, attachments, embedded messages):
@@ -9,8 +9,6 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 
 namespace MailboxTransfer
 {
@@ -147,7 +145,6 @@ namespace MailboxTransfer
         /// <summary>Repair: the named-property ids the properties read so far use, the ones the map does not resolve, and the number of properties dropped for that.</summary>
         internal readonly HashSet<ushort> NamedIdsUsed = new HashSet<ushort>(), NamedIdsUnresolved = new HashSet<ushort>();
         internal long NamedPropsDropped;
-        public PstNameMap.Entry NameOf(ushort id) { PstNameMap.Entry e; return Names.TryGetValue(id, out e) ? e : null; }
 
         FxProperty ToFxNamed(PstProp p)
         {

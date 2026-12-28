@@ -228,7 +228,7 @@ function Write-MbtJobResult {
 }
 
 function ConvertTo-MbtPlainError {
-    <# The plain sentence for an engine message (CONSOLE-SPEC 11): what happened, what is safe. The raw message goes to "tech". Returns Code and Message. #>
+    <# The plain sentence for an engine message: what happened, what is safe. The raw message goes to "tech". Returns Code and Message. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
     $map = @(

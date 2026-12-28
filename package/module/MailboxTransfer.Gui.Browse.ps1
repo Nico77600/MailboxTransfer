@@ -42,7 +42,7 @@ function New-MbtGuiBrowser {
     $xaml = Get-Content -LiteralPath (Join-Path $script:GuiRoot 'module\MailboxTransfer.Gui.Browse.xaml') -Raw
     $root = [Windows.Markup.XamlReader]::Parse($xaml)
     $c = @{}
-    foreach ($n in 'BrowseTitle', 'BrowseInfo', 'BrowseBadge', 'FolderTree', 'ListTitle', 'ListNote', 'ListHeader', 'PickAll', 'MessageList', 'ListMore', 'ListEmpty', 'ReadingHeader', 'ReadSubject', 'ReadFrom', 'ReadDetails', 'ReadAttachment', 'ReadAttachmentText', 'ReadBody', 'ReadEmpty', 'TrayPanel', 'PeriodRow', 'PeriodDetail', 'ModeRow', 'ModeOptions', 'ModeNote') {
+    foreach ($n in 'BrowseTitle', 'BrowseInfo', 'BrowseBadge', 'FolderTree', 'ListTitle', 'ListNote', 'ListHeader', 'PickAll', 'MessageList', 'ListMore', 'ListEmpty', 'ReadingHeader', 'ReadSubject', 'ReadFrom', 'ReadDetails', 'ReadAttachment', 'ReadAttachmentText', 'ReadBody', 'ReadEmpty', 'TrayPanel', 'PeriodRow', 'PeriodDetail', 'ModeRow', 'ModeOptions', 'ModeNote', 'TreeNote') {
         $c[$n] = $root.FindName($n)
     }
     $c.BrowseTitle.Text = $Title
@@ -52,7 +52,7 @@ function New-MbtGuiBrowser {
     $rows = [Collections.ObjectModel.ObservableCollection[MailboxTransferGui.MessageRow]]::new()
     $c.FolderTree.ItemsSource = $roots
     $c.MessageList.ItemsSource = $rows
-    $b = @{ Name = $Name; Root = $root; C = $c; Roots = $roots; Rows = $rows; Current = $null; Next = $null; TrayEmpty = $TrayEmpty; Kind = $Kind; Ready = $false; OnChange = $null; Loading = $false; Pending = 0; Reading = $null; NoPicks = $false; ModeKey = $ModeKey }
+    $b = @{ Name = $Name; Root = $root; C = $c; Roots = $roots; Rows = $rows; Current = $null; Next = $null; TrayEmpty = $TrayEmpty; Kind = $Kind; Ready = $false; OnChange = $null; Loading = $false; Pending = 0; Reading = $null; NoPicks = $false; ModeKey = $ModeKey; TreeNotes = @{} }
     $script:Gui.Browsers[$Name] = $b
 
     Add-MbtGuiHandler $c.FolderTree 'SelectedItemChanged' { param($sender, $e) if ($e.NewValue) { Open-MbtGuiFolder $e.NewValue } }
@@ -105,17 +105,80 @@ function Update-MbtGuiModeRow {
 }
 
 function Set-MbtGuiBrowserRoots {
-    <# Gives the browser its roots (one per location, or the PST / store). #>
-    param([Parameter(Mandatory)]$Browser, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Roots)
-    $Browser.Roots.Clear(); $Browser.Rows.Clear(); $Browser.Current = $null
+    <# Gives the browser its roots (one per location, or the PST / store). -Keep: a root that is already shown stays as it is, with its open folders, its ticks and the message being read. #>
+    param([Parameter(Mandatory)]$Browser, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Roots, [switch]$Keep)
+    $wanted = [Collections.Generic.List[object]]::new()
     foreach ($r in $Roots) {
+        $same = if ($Keep) { $Browser.Roots | Where-Object { $_.Id -ceq $r.Id -and $_.Kind -eq $r.Kind -and $_.Name -ceq $r.Name } | Select-Object -First 1 } else { $null }
+        $wanted.Add($(if ($same) { $same } else { $r }))
+    }
+    if ($Browser.Current -and -not $wanted.Contains((Get-MbtGuiRootNode $Browser.Current))) { Clear-MbtGuiBrowserList $Browser }
+    if (-not $Keep) { $Browser.Roots.Clear() }
+    foreach ($old in @($Browser.Roots)) { if (-not $wanted.Contains($old)) { [void]$Browser.Roots.Remove($old) } }
+    for ($i = 0; $i -lt $wanted.Count; $i++) {
+        $r = $wanted[$i]
+        if ($i -lt $Browser.Roots.Count -and [object]::ReferenceEquals($Browser.Roots[$i], $r)) { continue }
+        [void]$Browser.Roots.Remove($r)
         $script:BrowserOf[$r] = $Browser
-        $Browser.Roots.Add($r)
+        $Browser.Roots.Insert($i, $r)
         $r.IsExpanded = $true
     }
-    $Browser.C.ListTitle.Text = ''
-    $Browser.C.ListEmpty.Visibility = 'Visible'; $Browser.C.ListEmpty.Text = 'Pick a folder on the left.'
+    foreach ($id in @($Browser.TreeNotes.Keys)) { if (-not @($wanted | Where-Object { $_.Id -ceq $id }).Count) { $Browser.TreeNotes.Remove($id) } }
+    if (-not $Browser.Current) { Clear-MbtGuiBrowserList $Browser }
+    Update-MbtGuiTreeNote $Browser
     Update-MbtGuiTray $Browser
+}
+
+function Clear-MbtGuiBrowserList {
+    <# No folder is shown in the middle and no message at the right. #>
+    param([Parameter(Mandatory)]$Browser)
+    $c = $Browser.C
+    $Browser.Current = $null; $Browser.Next = $null; $Browser.Reading = $null
+    $Browser.Rows.Clear()
+    $c.ListTitle.Text = ''; $c.ListHeader.Visibility = 'Collapsed'; $c.ListNote.Content = $null; $c.ListMore.Content = $null
+    $c.ListEmpty.Visibility = 'Visible'; $c.ListEmpty.Text = 'Pick a folder on the left.'
+    $c.ReadingHeader.Visibility = 'Collapsed'; $c.ReadBody.Text = ''; $c.ReadEmpty.Visibility = 'Visible'; $c.ReadEmpty.Text = 'Select a message to read it.'
+}
+
+function Update-MbtGuiTreeNote {
+    <# Under the tree: what could not be listed, and why (Recoverable Items the service refuses, a mailbox without them). #>
+    param([Parameter(Mandatory)]$Browser)
+    $lines = foreach ($r in $Browser.Roots) { if ($Browser.TreeNotes.ContainsKey($r.Id)) { "**$($r.Name):** $($Browser.TreeNotes[$r.Id] -join ' ')" } }
+    $Browser.C.TreeNote.Content = $(if (@($lines).Count) { New-GuiMessage -Kind warn -Icon warn -Text (@($lines) -join "`n") } else { $null })
+}
+
+function Set-MbtGuiTreeNote {
+    param([Parameter(Mandatory)]$Browser, [Parameter(Mandatory)][MailboxTransferGui.FolderNode]$Root, [AllowEmptyCollection()][string[]]$Notes)
+    if (@($Notes | Where-Object { $_ }).Count) { $Browser.TreeNotes[$Root.Id] = @($Notes) } else { $Browser.TreeNotes.Remove($Root.Id) }
+    Update-MbtGuiTreeNote $Browser
+}
+
+function Sync-MbtGuiRecoverableNode {
+    <# The folder Recoverable Items of an open root follows the option: added (read from the service) or taken out. The other folders, their ticks and the message being read are not touched. #>
+    param([Parameter(Mandatory)]$Browser, [Parameter(Mandatory)][MailboxTransferGui.FolderNode]$Root)
+    # a root that is not read yet gets the folder, or not, with its first level
+    if ($Root.ChildrenNotRead) { return }
+    $node = $Root.Children | Where-Object { $_.IsRecoverable } | Select-Object -First 1
+    if (-not $script:Gui.S.RecoverableItems) {
+        if ($node) {
+            for ($n = $Browser.Current; $n; $n = $n.Parent) { if ([object]::ReferenceEquals($n, $node)) { Clear-MbtGuiBrowserList $Browser; break } }
+            $Root.RemoveChild($node)
+        }
+        Set-MbtGuiTreeNote $Browser $Root @()
+        return
+    }
+    if ($node) { return }
+    $g = $script:Gui
+    & $g.Engine.Children $Root {
+        param($kids, $notes)
+        # the option may have been changed again, or the root taken away, while the folder was read
+        if (-not $g.S.RecoverableItems -or -not $Browser.Roots.Contains($Root) -or @($Root.Children | Where-Object { $_.IsRecoverable }).Count) { return }
+        $found = $kids | Where-Object { $_.IsRecoverable } | Select-Object -First 1
+        if ($found) { $Root.AddFirstChild($found); $found.IsExpanded = $true }
+        Set-MbtGuiTreeNote $Browser $Root @($notes)
+    }.GetNewClosure() {
+        param($msg) Set-MbtGuiTreeNote $Browser $Root @("Recoverable Items were not read: $msg")
+    }.GetNewClosure()
 }
 
 function Read-MbtGuiChildren {
@@ -123,9 +186,16 @@ function Read-MbtGuiChildren {
     param([MailboxTransferGui.FolderNode]$Node)
     $b = $script:BrowserOf[(Get-MbtGuiRootNode $Node)]
     if (-not $b) { return }
-    $engine = $script:Gui.Engine
+    $g = $script:Gui
     $Node.Status = 'reading'
-    & $engine.Children $Node { param($kids) $Node.SetChildren([MailboxTransferGui.FolderNode[]]@($kids)); $Node.Status = $null }.GetNewClosure() { param($msg) $Node.SetLoadFailed("Could not read the folders: $msg") }.GetNewClosure()
+    $asked = [bool]$g.S.RecoverableItems
+    & $g.Engine.Children $Node {
+        param($kids, $notes)
+        $Node.SetChildren([MailboxTransferGui.FolderNode[]]@($kids)); $Node.Status = $null
+        if (-not $Node.IsRoot -or $b.Name -ne 'export') { return }
+        Set-MbtGuiTreeNote $b $Node @($notes)
+        if ([bool]$g.S.RecoverableItems -ne $asked) { Sync-MbtGuiRecoverableNode $b $Node }
+    }.GetNewClosure() { param($msg) $Node.SetLoadFailed("Could not read the folders: $msg") }.GetNewClosure()
 }
 
 function Open-MbtGuiFolder {
@@ -147,10 +217,8 @@ function Open-MbtGuiFolder {
     $c.ListHeader.Visibility = 'Visible'
     $c.PickAll.Visibility = $(if ($b.NoPicks) { 'Collapsed' } else { 'Visible' })
     $c.ListEmpty.Visibility = 'Collapsed'
-    $headers = $false
     $root = Get-MbtGuiRootNode $Node
     if ($root.HeadersOnly) {
-        $headers = $true
         $c.ListNote.Content = New-GuiMessage -Kind warn -Icon warn -Text 'The subject, sender and text of these messages cannot be read before the export (Microsoft offers headers only for this archive). They show after the export.'
         $c.ListNote.Content.Margin = [Windows.Thickness]::new(0, 0, 0, 4)
     } else { $c.ListNote.Content = $null }
@@ -199,7 +267,10 @@ function Read-MbtGuiItems {
             $Browser.C.ListMore.Content = New-GuiLink ("Load more ({0} left)" -f (Format-MbtGuiCount ([math]::Max(0, $Node.Count - $Browser.Rows.Count)))) $more
         } else { $Browser.C.ListMore.Content = $null }
         if ($Browser.Rows.Count -eq 0) { $Browser.C.ListEmpty.Visibility = 'Visible'; $Browser.C.ListEmpty.Text = 'No message in this folder.' }
-        if ($page.Note) { $Browser.C.ListNote.Content = New-GuiMessage -Kind warn -Icon warn -Text $page.Note }
+        if ($page.Note) {
+            $kind = [string](Get-MbtGuiProp $page 'NoteKind' 'warn')
+            $Browser.C.ListNote.Content = New-GuiMessage -Kind $kind -Icon $kind -Text $page.Note
+        }
     }.GetNewClosure() {
         param($msg)
         $Browser.Loading = $false
@@ -246,7 +317,7 @@ function Show-MbtGuiMessage {
     $node = $Browser.Current
     if ($Row.SubjectNa) {
         $c.ReadingHeader.Visibility = 'Collapsed'; $c.ReadBody.Text = ''
-        $c.ReadEmpty.Visibility = 'Visible'; $c.ReadEmpty.Text = "Preview available after the export.`nThis archive gives only sizes and dates before the export."
+        $c.ReadEmpty.Visibility = 'Visible'; $c.ReadEmpty.Text = "Preview available after the export.`nMicrosoft gives only the size and the date of this item before the export."
         return
     }
     $c.ReadEmpty.Visibility = 'Collapsed'

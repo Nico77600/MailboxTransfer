@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5b: MS-PST, LTP layer writer (Heap-on-Node, BTree-on-Heap, Property Context, Table Context)
+//  Mailbox Transfer - engine: MS-PST, LTP layer writer (Heap-on-Node, BTree-on-Heap, Property Context, Table Context)
 // -----------------------------------------------------------------------------
 //  PstProp      a property in its PST form (strings in UTF-16 without terminator, Boolean on 1 byte, multi-valued as a list)
 //  PstHeap      Heap-on-Node over several data blocks: HNHDR / HNPAGEHDR / HNBITMAPHDR, page map, fill levels, HIDs

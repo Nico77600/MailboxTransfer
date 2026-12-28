@@ -21,7 +21,7 @@ namespace MailboxTransfer.Tests
     public sealed class FakeFolder
     {
         public string Id, Name, ParentId, Type = "IPF.Note", WellKnown;
-        /// <summary>Not in the top-level listing of the service (Recoverable Items: reachable by id and by its well-known name only, measured live 2026-11-09).</summary>
+        /// <summary>Not in the top-level listing of the service (Recoverable Items: reachable by id and by its well-known name only).</summary>
         public bool Hidden;
     }
 
@@ -153,11 +153,11 @@ namespace MailboxTransfer.Tests
         /// in the auxiliary archive, and exportItems of an item that lives there answers ErrorArchiveFolderMovedPermanently with the URL to use (as documented).
         /// </summary>
         public bool RedirectFolders;
-        /// <summary>The main archive lists the items of a moved folder itself (no 308), whatever mailbox they are in: the case where only exportItems tells (unverified live).</summary>
+        /// <summary>The main archive lists the items of a moved folder itself (no 308), whatever mailbox they are in: the case where only exportItems tells.</summary>
         public bool ListMovedFromMain;
         /// <summary>The users/{id}/settings/exchange answers (null: 403 as with a token without User.Read.All). Beta has inPlaceArchiveMailboxId, v1.0 only primaryMailboxId.</summary>
         public string ExchangeSettingsBetaJson, ExchangeSettingsV1Json;
-        /// <summary>Mailboxes whose folder listing answers a bare 500 (no code, no message): a soft-deleted or inactive mailbox has no route (measured live 2026-11-09).</summary>
+        /// <summary>Mailboxes whose folder listing answers a bare 500 (no code, no message): a soft-deleted or inactive mailbox has no route.</summary>
         public readonly HashSet<string> BareFailureMailboxes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>Mailboxes whose folder listing answers 404 ErrorInvalidUser.</summary>
         public readonly HashSet<string> InvalidUserMailboxes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -332,10 +332,31 @@ namespace MailboxTransfer.Tests
             return Json(HttpStatusCode.OK, "{\"value\":[" + string.Join(",", folders.Select(f => FolderJson(mailbox, f))) + "]}");
         }
 
+        /// <summary>
+        /// Archives: a well-known name is not a folder id there (400 ErrorInvalidIdMalformed), except msgfolderroot. Their Recoverable Items are listed among the
+        /// children of the parent of msgfolderroot, with the well-known name archiverecoverableitemsroot.
+        /// </summary>
+        public readonly HashSet<string> Archives = new HashSet<string>();
+        /// <summary>Mailboxes whose Recoverable Items the service refuses, and the HTTP status of the refusal.</summary>
+        public readonly Dictionary<string, int> RecoverableRefused = new Dictionary<string, int>();
+        const string AboveRoot = "ABOVE-ROOT";
+
+        string TopFolderJson(string mailbox)
+        {
+            return JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                { "id", "ROOT" }, { "displayName", "Top of Information Store" }, { "parentFolderId", AboveRoot }, { "type", null }, { "childFolderCount", _folders[mailbox].Count(f => f.ParentId == "ROOT" && !f.Hidden) },
+                { "totalItemCount", 0 }, { "wellKnownName", Archives.Contains(mailbox) ? "archivemsgfolderroot" : "msgfolderroot" }
+            });
+        }
+
         HttpResponseMessage ChildFolders(string mailbox, string path)
         {
             int at = path.LastIndexOf("/folders/", StringComparison.Ordinal);
             string id = Uri.UnescapeDataString(path.Substring(at + 9, path.Length - at - 9 - "/childFolders".Length));
+            if (id == AboveRoot)
+                return Json(HttpStatusCode.OK, "{\"value\":[{\"id\":\"SYS-VIEWS\",\"displayName\":\"Views\",\"parentFolderId\":\"" + AboveRoot + "\",\"childFolderCount\":0,\"totalItemCount\":0,\"wellKnownName\":null}," +
+                    string.Join(",", new[] { TopFolderJson(mailbox) }.Concat(_folders[mailbox].Where(f => f.Hidden && f.ParentId == "ROOT").Select(f => FolderJson(mailbox, f)))) + "]}");
             return Json(HttpStatusCode.OK, "{\"value\":[" + string.Join(",", _folders[mailbox].Where(f => f.ParentId == id).Select(f => FolderJson(mailbox, f))) + "]}");
         }
 
@@ -343,6 +364,12 @@ namespace MailboxTransfer.Tests
         {
             int at = path.LastIndexOf("/folders/", StringComparison.Ordinal);
             string id = Uri.UnescapeDataString(path.Substring(at + 9));
+            int refused;
+            if (id == "recoverableitemsroot" && RecoverableRefused.TryGetValue(mailbox, out refused))
+                return Json((HttpStatusCode)refused, "{\"error\":{\"code\":\"ErrorAccessDenied\",\"message\":\"Access is denied. Check credentials and try again.\"}}");
+            if (id == "msgfolderroot") return Json(HttpStatusCode.OK, TopFolderJson(mailbox));
+            if (Archives.Contains(mailbox) && id.StartsWith("recoverableitems", StringComparison.Ordinal))
+                return Json(HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"ErrorInvalidIdMalformed\",\"message\":\"The Id is invalid.\"}}");
             FakeFolder f = _folders[mailbox].FirstOrDefault(x => x.Id == id) ?? (id.StartsWith("recoverableitems", StringComparison.Ordinal) ? _folders[mailbox].FirstOrDefault(x => x.WellKnown == id) : null);
             if (f == null) return Json(HttpStatusCode.NotFound, "{\"error\":{\"code\":\"ErrorItemNotFound\",\"message\":\"The specified object was not found in the store.\"}}");
             return Json(HttpStatusCode.OK, FolderJson(mailbox, f));

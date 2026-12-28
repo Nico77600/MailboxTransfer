@@ -49,7 +49,7 @@ BeforeAll {
 
     <#
         The lab mailbox in miniature, in both APIs. Divergent: the import-export API uses other ids than the Mail API (IE- prefix on the
-        folders, I- on the items), to exercise the fallbacks of the correlation (the lab tenant gives the same ids).
+        folders, I- on the items), to exercise the fallbacks of the correlation (the service gives the same ids).
           Primary  Inbox (5 messages; announces one more child, "Inbox Notes", a non-mail folder only the import-export API lists)
                      Inbox/Projects (3), Sent Items (3), Empty, Calendar (non-mail, 2 items), Recoverable Items/Deletions (Mail API only)
           Archive  Old Mail (4), Deleted Items
@@ -131,7 +131,7 @@ BeforeAll {
     }
 
     <#
-        Recoverable Items in the import-export API of a mailbox, as the service has them (measured live 2026-11-09): not in the top-level listing (Hidden), reachable by id and by the well-known
+        Recoverable Items in the import-export API of a mailbox, as the service has them: not in the top-level listing (Hidden), reachable by id and by the well-known
         name of the root. Primary: Deletions (2 messages), Purges (1 message), Calendar Logging (3 appointments), SubstrateHolds (1 item), DiscoveryHolds and Versions empty; the messages of
         Deletions and Purges are in the Mail API too. Another mailbox (-Tag): the same folders, 1 item in Deletions, nothing in the Mail API. -Skip leaves folders out.
     #>
@@ -140,7 +140,9 @@ BeforeAll {
         $ie = $World.Ie; $mail = $World.Mail
         $fid = { param($id) if ($World.Divergent) { "IE-$Tag$id" } else { "$Tag$id" } }
         $iid = { param($id) if ($World.Divergent) { "I-$Tag$id" } else { "$Tag$id" } }
-        $root = $ie.AddFolder($Mailbox, (& $fid 'R-ROOT'), 'Recoverable Items'); $root.Hidden = $true; $root.WellKnown = 'recoverableitemsroot'
+        $root = $ie.AddFolder($Mailbox, (& $fid 'R-ROOT'), 'Recoverable Items'); $root.Hidden = $true
+        # an archive refuses the well-known name and gives another one to the folder
+        if ($Mailbox -eq $script:Src) { $root.WellKnown = 'recoverableitemsroot' } else { $root.WellKnown = 'archiverecoverableitemsroot'; $null = $ie.Archives.Add($Mailbox) }
         $kids = [ordered]@{ 'R-CAL' = 'Calendar Logging'; 'R-DEL' = 'Deletions'; 'R-DISC' = 'DiscoveryHolds'; 'R-PURGE' = 'Purges'; 'R-SUBS' = 'SubstrateHolds'; 'R-VERS' = 'Versions' }
         foreach ($id in $kids.Keys) { if ($kids[$id] -in $Skip) { continue }; $f = $ie.AddFolder($Mailbox, (& $fid $id), $kids[$id], (& $fid 'R-ROOT')); $f.Hidden = $true }
         $add = {
@@ -348,7 +350,48 @@ Describe 'Browse: folders' {
         $b.IncludeRecoverableItems = $true
         $tree = $b.GetFolderTree((Get-Loc Primary))
         ($tree.Folders | Where-Object Recoverable | Measure-Object).Count | Should -Be 0
-        ($tree.Notes -join ' ') | Should -Match 'Recoverable Items were not read'
+        ($tree.Notes -join ' ') | Should -Be 'This mailbox has no Recoverable Items folder.'
+        # the lazy view says the same, and an archive that refuses the well-known name too
+        $notes = [System.Collections.Generic.List[string]]::new()
+        $null = $b.ListFolders((Get-Loc Primary), $null, [Threading.CancellationToken]::None, $notes)
+        $notes -join ' ' | Should -Be 'This mailbox has no Recoverable Items folder.'
+        $null = $w.Ie.Archives.Add($script:Arch)
+        $notes.Clear()
+        $null = $b.ListFolders((Get-Loc Archive), $null, [Threading.CancellationToken]::None, $notes)
+        $notes -join ' ' | Should -Be 'This mailbox has no Recoverable Items folder.'
+    }
+
+    It 'an archive refuses the well-known name of Recoverable Items: the root is found beside the top of its folder tree, in the lazy view and in the whole tree' {
+        $w = New-World; Add-Recoverable $w -Mailbox $script:Arch -Tag 'A-'; $b = New-Browser $w
+        $b.IncludeRecoverableItems = $true
+        $b.RecoverableItemsFolders = [MailboxTransfer.RecoverableItems]::DefaultFolders
+        $loc = Get-Loc Archive
+        $notes = [System.Collections.Generic.List[string]]::new()
+        $first = $b.ListFolders($loc, $null, [Threading.CancellationToken]::None, $notes)
+        ($first | ForEach-Object Path) -join '|' | Should -Be 'Deleted Items|Mixed|Old Mail|Recoverable Items'
+        $notes.Count | Should -Be 0
+        $root = $first | Where-Object Recoverable
+        $kids = $b.ListFolders($loc, $root)
+        ($kids | ForEach-Object Path) -join '|' | Should -Be 'Recoverable Items/Deletions|Recoverable Items/DiscoveryHolds|Recoverable Items/Purges|Recoverable Items/Versions'
+        $page = $b.ListItems($loc, ($kids | Where-Object DisplayName -EQ 'Deletions'))
+        $page.Items.Count | Should -Be 1
+        $w.Ie.RequestsOf('/folders/recoverableitemsroot') | Should -Be 1
+        $w.Ie.RequestsOf('/folders/msgfolderroot') | Should -Be 1
+        $tree = $b.GetFolderTree($loc)
+        $tree.Notes.Count | Should -Be 0
+        $tree.Find('Recoverable Items/Deletions').TotalItemCount | Should -Be 1
+    }
+
+    It 'Recoverable Items the service refuses: the other folders are listed and a note says why' {
+        $w = New-World; Add-Recoverable $w; $b = New-Browser $w
+        $w.Ie.RecoverableRefused[$script:Src] = 403
+        $b.IncludeRecoverableItems = $true
+        $notes = [System.Collections.Generic.List[string]]::new()
+        $first = $b.ListFolders((Get-Loc Primary), $null, [Threading.CancellationToken]::None, $notes)
+        ($first | ForEach-Object Path) -join '|' | Should -Be 'Calendar|Empty|Inbox|Sent Items'
+        $notes.Count | Should -Be 1
+        $notes[0] | Should -Match '^Recoverable Items were not read: .*403 ErrorAccessDenied'
+        ($b.GetFolderTree((Get-Loc Primary)).Notes -join ' ') | Should -Match 'Recoverable Items were not read: .*403 ErrorAccessDenied'
     }
 
     It 'IncludeNonMailFolders off: the import-export API is not asked at all' {
@@ -1642,6 +1685,29 @@ Describe 'Recoverable Items: export of a mailbox (ExportOptions.IncludeRecoverab
         } finally { $store2.Dispose() }
     }
 
+    It 'Recoverable Items the service refuses do not stop the export of the mailbox: the other folders are exported, the result says it is not complete; asked alone, the export stops' {
+        $w = New-World; Add-Recoverable $w
+        $w.Ie.RecoverableRefused[$script:Src] = 403
+        $store = New-TestStoreAt 'rec-not-allowed'
+        try {
+            $r = Invoke-OptionsExport -World $w -Store $store -Configure { param($o) $o.IncludeRecoverableItems = $true }
+            $r.Job.Error | Should -BeNullOrEmpty
+            $r.Result.Completed | Should -BeTrue
+            $r.Result.Exported | Should -Be 13 -Because 'Inbox 5 + Projects 3 + Sent Items 3 + Calendar 2'
+            $r.Result.RecoverableItemsNotRead | Should -Match '403 ErrorAccessDenied'
+            $r.Result.NeedsAnotherRun | Should -BeTrue
+            ($r.Result.Problems -join ' ') | Should -Match 'Recoverable Items were not read, nothing is exported from them'
+            # the service answers again: the same export takes them and is complete
+            $w.Ie.RecoverableRefused.Clear()
+            $again = Invoke-OptionsExport -World $w -Store $store -Configure { param($o) $o.IncludeRecoverableItems = $true }
+            $again.Result.Exported | Should -Be 3
+            $again.Result.NeedsAnotherRun | Should -BeFalse
+        } finally { $store.Dispose() }
+        $w.Ie.RecoverableRefused[$script:Src] = 403
+        $alone = Invoke-OptionsExport -World $w -Store (New-TestStoreAt 'rec-refused-alone') -Configure { param($o) $o.FolderPath = 'Recoverable Items' }
+        $alone.Job.Error.Message | Should -Match '403 ErrorAccessDenied'
+    }
+
     It 'the main archive and an auxiliary archive export their Recoverable Items too' {
         $w = New-World
         Add-Recoverable $w -Mailbox $script:Arch -Tag 'A-'; Add-Recoverable $w -Mailbox $script:Aux1 -Tag 'X-'
@@ -1793,6 +1859,11 @@ Describe 'Recoverable Items: the entry script' {
         { Invoke-Entry $w @{ Mode = 'Export'; PrimaryMailboxId = $script:Src; IncludeRecoverableItems = $true; Folder = 'Inbox'; StorePath = $store; TempPath = (Join-Path $script:Tmp 'cli-rec-tmp') } } | Should -Throw '*cannot be combined with -Folder*'
         { Invoke-Entry $w @{ Mode = 'Export'; PrimaryMailboxId = $script:Src; RecoverableItemsFolders = @('Trash'); IncludeRecoverableItems = $true; StorePath = $store; TempPath = (Join-Path $script:Tmp 'cli-rec-tmp') } } | Should -Throw "*'Trash' is not a folder of Recoverable Items*"
         { Invoke-Entry $w @{ Mode = 'Status'; IncludeRecoverableItems = $true } } | Should -Throw '*belong to -Mode Export*'
+        { Invoke-Entry $w @{ Mode = 'Export'; PrimaryMailboxId = $script:Src; SourceMailbox = 'Archive'; StorePath = $store; WhatIf = $true } } | Should -Throw '*-SourceMailbox*belongs to -Mode Import*chosen with -Mailbox*'
+        $w.Ie.RecoverableRefused[$script:Src] = 403
+        $refused = Invoke-Entry $w @{ Mode = 'Export'; PrimaryMailboxId = $script:Src; IncludeRecoverableItems = $true; StorePath = (Join-Path $script:Tmp 'cli-rec-refused'); TempPath = (Join-Path $script:Tmp 'cli-rec-tmp'); Concurrency = 2 }
+        $refused | Should -Match 'Recoverable Items were NOT read, nothing was exported from them; run the same command again'
+        $refused | Should -Match 'exit code 2: the export is not complete'
     }
 
     It '-WhatIf with a period shows the folder totals as at most, says that the period is applied while the items are listed, and writes nothing' {

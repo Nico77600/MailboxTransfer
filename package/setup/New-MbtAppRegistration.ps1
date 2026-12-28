@@ -9,7 +9,8 @@
 .DESCRIPTION
     Shipped in the setup folder of the release, signed like the tool. Run it once, as an Entra ID administrator (Setup guide, chapter 4).
     Uses only Invoke-MgGraphRequest (module Microsoft.Graph.Authentication, already required by the tool).
-    Run as Global Administrator or Privileged Role Administrator.
+    Role: Application Administrator or Cloud Application Administrator for the delegated permissions (Me);
+    Privileged Role Administrator or Global Administrator with -AppOnly (application permissions).
     With -AppOnly, run it on the operator's PC, in the operator's session: the certificate
     is created in Cert:\CurrentUser\My with a non-exportable private key.
 

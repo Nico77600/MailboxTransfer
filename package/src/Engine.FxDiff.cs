@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5g: difference between a message sent to Exchange and the same message exported again
+//  Mailbox Transfer - engine: difference between a message sent to Exchange and the same message exported again
 // -----------------------------------------------------------------------------
 //  FxDiff.Compare(sent, got) lists, property by property, what Exchange kept (nothing listed), changed, dropped or added. Used by the
 //  import-from-PST verification of the tools of the repository (tools\Test-PstImportLive.ps1) and by the tests; the result is a plain list, so a UI

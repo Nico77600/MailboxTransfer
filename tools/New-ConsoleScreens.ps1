@@ -47,6 +47,20 @@ $Scenario = @($Scenario | ForEach-Object { $_ -split ',' } | Where-Object { $_ }
 if (-not $OutDir) { $OutDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'out\console-screens' }
 foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
 $script:GuiRoot = $package
+
+function Get-MbtGuiFlowShots {
+    <# The screens of the flow of the console, in order: the file name and the scenario that draws it. #>
+    @(
+        @{ File = '01-setup'; Scenario = 'Setup' }, @{ File = '02-task-what'; Scenario = 'TaskWhat' }, @{ File = '03-task-from'; Scenario = 'ExportFrom' }, @{ File = '04-task-to'; Scenario = 'ExportTo' }
+        @{ File = '05-verify-export'; Scenario = 'ExportPlan' }, @{ File = '06-verify-import-unticked'; Scenario = 'ImportPlan' }, @{ File = '07-verify-import-ticked'; Scenario = 'ImportPlanTicked' }
+        @{ File = '08-run-export'; Scenario = 'RunExport' }, @{ File = '09-next-export-complete'; Scenario = 'DoneExportComplete' }, @{ File = '10-next-import-partial'; Scenario = 'DoneImportPartial' }
+        @{ File = '11-setup-application'; Scenario = 'SetupApplication' }, @{ File = '12-task-from-signed-out'; Scenario = 'ExportFromSignedOut' }, @{ File = '13-task-to-more-options'; Scenario = 'ExportToMore' }
+        @{ File = '14-verify-export-expert'; Scenario = 'ExportPlanExpert' }, @{ File = '15-repair-from-damaged'; Scenario = 'RepairFromDamaged' }, @{ File = '16-verify-repair'; Scenario = 'RepairPlan' }
+        @{ File = '17-next-repair-complete'; Scenario = 'DoneRepair' }, @{ File = '18-task-from-copy'; Scenario = 'CopyMailboxFrom' }, @{ File = '19-task-to-copy'; Scenario = 'CopyMailboxTo' }, @{ File = '20-verify-copy'; Scenario = 'CopyMailboxPlanTicked' }
+        @{ File = '21-run-copy'; Scenario = 'RunCopyMailbox' }, @{ File = '22-next-copy-complete'; Scenario = 'DoneCopyMailbox' }
+    )
+}
+
 if ($Flow) { $shots = @(Get-MbtGuiFlowShots) } else {
     if (-not $Scenario) { $Scenario = Get-MbtGuiScenarioName }
     $n = 0; $shots = @($Scenario | ForEach-Object { $n++; @{ File = ('{0:00}-{1}' -f $n, $_); Scenario = $_ } })
@@ -66,7 +80,7 @@ foreach ($t in $Theme) {
     $null = New-Item -ItemType Directory -Force -Path $dir
     $engine = New-MbtGuiFakeEngine -Capability @{ PstImport = $true; EmlExport = $true; EmlImport = $true; SharedMailbox = $true; FolderChoice = $true; PstCopy = $true; PstPreview = $true; AppOnly = $true }
     $window = New-MbtGuiWindow -Engine $engine -Theme $t -WorkFolder 'D:\MailboxTransfer' -EntryScript (Join-Path $package 'module\MailboxTransfer.Gui.DemoJob.ps1') -Version $Version
-    $window.WindowStartupLocation = 'Manual'; $window.Left = 0; $window.Top = 0
+    $window.WindowStartupLocation = 'Manual'; $window.Left = -4000; $window.Top = 0
     $window.Width = $Width + 16; $window.Height = $Height + 39; $window.MinWidth = 0; $window.MinHeight = 0
     $window.Opacity = 0; $window.ShowInTaskbar = $false; $window.ShowActivated = $false
     $window.Show()

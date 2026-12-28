@@ -29,7 +29,11 @@ function ConvertTo-MbtGuiMessage {
         'Cannot find the mailbox id|FullAccess|Full Access' { 'We cannot open this mailbox. Check the address, and that you have the Full Access right on it (a new right can take up to an hour to apply).'; break }
         'MailboxNotFound|mailbox.*not found|ResourceNotFound|ErrorNonExistentMailbox' { 'We cannot find this mailbox. Check the address. Mailboxes that are not in Exchange Online cannot be used.'; break }
         '->\s*(500|502|503|504)\b|\b(BadGateway|ServiceUnavailable|GatewayTimeout)\b|HttpClient\.Timeout|timed out' { 'Microsoft did not answer correctly (a temporary problem). Try again in a moment.'; break }
-        '403|ErrorAccessDenied|Access is denied|Forbidden' { 'This sign-in is not allowed to do this. Ask your administrator for the permission (MailboxItem.ImportExport for an import, MailboxItem.Read and MailboxFolder.Read to browse and export).'; break }
+        '403|ErrorAccessDenied|Access is denied|Forbidden' {
+            if ([string](Get-MbtGuiProp (Get-MbtGuiProp $script:Gui 'S') 'AuthMode' '') -eq 'app') { 'The application is not allowed to do this. Ask your administrator to check two things: this mailbox is in the scope of the application, and the application has the APPLICATION permissions (MailboxFolder.Read.All and MailboxItem.Read.All to browse, MailboxItem.Export.All to export, MailboxFolder.ReadWrite.All and MailboxItem.ImportExport.All to import).' }
+            else { 'Your account is not allowed to do this. Ask your administrator to check two things: you have the Full Access right on this mailbox, and the application has the DELEGATED permissions (MailboxFolder.Read and MailboxItem.Read to browse, MailboxItem.Export to export, MailboxFolder.ReadWrite and MailboxItem.ImportExport to import).' }
+            break
+        }
         'not enough space|disk.*full|IOException.*space' { 'The disk is full. Free some space and press Try again. What was downloaded is kept.'; break }
         'already exists' { 'This file already exists. The tool never overwrites a file. Choose another name.'; break }
         'cannot reach|NameResolution|No such host|network|SocketException' { 'We cannot reach Microsoft. Trying again every 30 seconds. Check your internet connection.'; break }
@@ -178,14 +182,26 @@ function Read-MbtGuiLocations {
     }.GetNewClosure() $s.Shared $null $archiveId $primaryId
 }
 
+function Set-MbtGuiRecoverable {
+    <# "Include deleted items (Recoverable Items)" is changed: the box follows, and the folder comes into the tree or leaves it. Every other tick stays. #>
+    param([Parameter(Mandatory)][bool]$On)
+    $g = $script:Gui
+    if ([bool]$g.S.RecoverableItems -eq $On) { return }
+    $g.S.RecoverableItems = $On
+    $box = Get-MbtGuiProp $g 'RecoverableBox'
+    if ($box -and [bool]$box.IsChecked -ne $On) { $box.IsChecked = $On }
+    Sync-MbtGuiLocationRoots
+}
+
 function Sync-MbtGuiLocationRoots {
-    <# The browser shows the locations that are ticked in "Where to look". #>
+    <# The browser shows the locations that are ticked in "Where to look", with or without Recoverable Items. A location that stays keeps its open folders and its ticks. #>
     $g = $script:Gui; $s = $g.S
     $browser = Get-MbtGuiBrowser 'export'
     $want = @($s.Locations | Where-Object { $_.Kind -ne 'AuxArchive' -and $s.LocationChecked[$_.Kind] })
     & $g.Engine.Roots $want {
         param($roots)
-        Set-MbtGuiBrowserRoots -Browser $browser -Roots @($roots)
+        Set-MbtGuiBrowserRoots -Browser $browser -Roots @($roots) -Keep
+        foreach ($r in @($browser.Roots)) { Sync-MbtGuiRecoverableNode $browser $r }
         if ((Get-MbtGuiScreen) -eq 'exFrom') { Update-MbtGuiExportFromFooter }
     }.GetNewClosure() { param($msg) $browser.C.ListEmpty.Text = "The folders could not be read: $msg" }.GetNewClosure() ([bool]$s.RecoverableItems)
 }
@@ -201,11 +217,11 @@ function New-MbtGuiSignInCard {
         $row = New-GuiRow -Box $box -Button $out
         $tok = $s.Token
         $gaps = @(Get-MbtGuiProp $tok 'Missing' @())
-        $missing = if ($gaps.Count) { ($gaps -join ', ') } else { 'Nothing' }
+        $missing = if ($gaps.Count) { "$($gaps -join ', ') ($(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permissions)" } else { 'Nothing' }
         $facts = New-GuiFacts @(@('Access', $(if ($tok) { [string](Get-MbtGuiProp $tok 'Access' 'Delegated (you, with your rights)') } else { 'Delegated (you, with your rights)' })), @('Can read', $(if ($tok -and (Get-MbtGuiProp $tok 'CanReadMail' $false)) { 'Mail, folders, items (live view)' } else { 'Folders and items (listing without subjects)' })), @('Missing', $(if ($missing -eq 'Nothing') { New-GuiText 'Nothing' 'Muted' } else { $missing })))
         $more = New-GuiMore -Summary 'Sign-in details' -Content @($facts)
         $msgs = @((New-GuiMessage -Kind ok -Icon check -Text $(if ($s.AuthMode -eq 'app') { "Connected as the application (chosen in Setup), working on **$($s.Account)**. Nothing is kept on this PC." } else { "Signed in as **$($s.Account)** (delegated, chosen in Setup). The sign-in is kept on this PC, encrypted for your Windows account." })))
-        if ($tok -and -not $tok.CanReadMail) { $msgs += New-GuiMessage -Kind warn -Icon warn -Text 'Subjects need the Mail.Read permission. You can still export.' }
+        if ($tok -and -not $tok.CanReadMail) { $msgs += New-GuiMessage -Kind warn -Icon warn -Text "Subjects need the $(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permission **Mail.Read**. You can still export." }
         return (New-GuiCard -Title 'Mailbox' -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
     }
     $app = ($s.AuthMode -eq 'app') -and (Get-MbtGuiCapability 'AppOnly')
@@ -363,7 +379,7 @@ function New-MbtGuiTargetArchiveItem {
         'Known' { if ($archive.Typed) { return @(New-GuiText 'The archive mailbox id you typed is used.' 'Hint') } else { return @() } }
         'Unknown' {
             $out = [Collections.Generic.List[object]]::new()
-            $out.Add((New-GuiMessage -Kind warn -Icon warn -Text '**The archive of this mailbox could not be looked up.** If it has an archive, only its Primary mailbox is offered. Ask an administrator to grant the application the permission **User.Read.All**, or type the archive mailbox id below.'))
+            $out.Add((New-GuiMessage -Kind warn -Icon warn -Text "**The archive of this mailbox could not be looked up.** If it has an archive, only its Primary mailbox is offered. Ask an administrator to grant the application $(if ($s.AuthMode -eq 'app') { 'the application permission' } else { 'the delegated permission' }) **User.Read.All**, or type the archive mailbox id below."))
             $key = ([string]$Ends.To).Trim().ToLowerInvariant()
             $onText = { param($x, $e) $s.McArchiveText = $x.Text }.GetNewClosure()
             $onLook = {
@@ -393,13 +409,17 @@ function New-MbtGuiLocationsCard {
         $items += $opt
     }
     $onprem = Get-MbtGuiSourceOnPrem
+    if (@($s.Locations).Count) {
+        $box = New-GuiOption -Type Check -Title 'Include deleted items (Recoverable Items)' -Margin '0,10,0,0' -Checked ([bool]$s.RecoverableItems) `
+            -Hint 'The hidden folder where Exchange keeps deleted mail. It comes first in the tree, under each place above. Off: only the folders you see in Outlook. Your ticks stay when you change this.' `
+            -OnChange { param($x, $e) Set-MbtGuiRecoverable ([bool]$x.IsChecked) }
+        $g.RecoverableBox = $box
+        $items += $box
+    }
     if (-not $s.Reading -and -not $onprem) { $items += @(New-MbtGuiArchiveLookupItem) }
     if ($onprem -and -not @($s.Locations | Where-Object { $_.Kind -eq 'Archive' }).Count) { $items += New-GuiText 'This mailbox has no archive (In-Place archive).' 'Muted' -Margin '0,8,0,0' }
     if (-not @($s.Locations).Count) { $items += New-GuiText $(if ($s.Reading) { 'Reading the locations...' } else { 'No location found.' }) 'Hint' }
     else {
-        $items += New-GuiOption -Type Check -Title 'Include deleted items (Recoverable Items)' -Margin '0,10,0,0' -Checked ([bool]$s.RecoverableItems) `
-            -Hint 'Off: only the folders you see in Outlook. On: the browser also shows the hidden folder where deleted mail waits. Changing this reloads the browser.' `
-            -OnChange { param($x, $e) $s.RecoverableItems = [bool]$x.IsChecked; Sync-MbtGuiLocationRoots }.GetNewClosure()
         $what = [Collections.Generic.List[object]]::new()
         foreach ($t in @(
                 'When you empty **Deleted Items** in Outlook, the messages are not gone at once: Exchange keeps them for a while in a hidden folder (Outlook''s "Recover deleted items" looks there).'
@@ -610,7 +630,6 @@ function Test-MbtGuiExportDestination {
 
 function Build-MbtGuiExportToPage {
     $g = $script:Gui; $s = $g.S
-    $sel = $g.ExportSelection
     if (-not $s.OutName) { $stem = ((Get-MbtGuiSourceMailbox) -split '@')[0] -replace '[^\w\.\-]', '-'; $s.OutName = "$stem.pst" }
     $emlOn = Get-MbtGuiCapability 'EmlExport'
     $options = @(
@@ -622,7 +641,6 @@ function Build-MbtGuiExportToPage {
     foreach ($o in $options) { $content.Add($o) }
     $content.Add((New-GuiText 'Folder on this computer' 'Label'))
     $content.Add((New-MbtGuiBrowseFolderRow -Value $s.OutFolder -Kind Folder -Title 'Folder for the export' -Automation 'Folder' -OnChange { param($v) $s.OutFolder = $v; Refresh-MbtGuiExportTo }))
-    $nameError = $null
     if ($s.Dest -eq 'pst') {
         $content.Add((New-GuiText 'File name' 'Label'))
         $name = New-GuiTextBox -Text $s.OutName -Automation 'File name' -OnChange { param($x, $e) $s.OutName = $x.Text; Refresh-MbtGuiExportTo }

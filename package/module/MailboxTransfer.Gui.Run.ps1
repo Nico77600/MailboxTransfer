@@ -320,7 +320,7 @@ function Format-MbtGuiBytesOf {
 
 function Read-MbtGuiEventTail {
     <# Reads the complete new lines of the events file from an offset, with a second read-only stream (the engine keeps writing). Returns Lines and Offset. #>
-    param([Parameter(Mandatory)][string]$Path, [long]$Offset = 0, [int]$MaxLines = 400)
+    param([Parameter(Mandatory)][string]$Path, [long]$Offset = 0)
     $lines = [Collections.Generic.List[string]]::new()
     if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Lines = $lines; Offset = $Offset } }
     $fs = [IO.FileStream]::new($Path, 'Open', 'Read', 'ReadWrite,Delete')
@@ -347,7 +347,7 @@ function ConvertFrom-MbtGuiEventLine {
 #region ETA -----------------------------------------------------------------------------------
 
 function Format-MbtGuiEtaMinutes {
-    <# Rounds as the spec says: 5 min under 2 h, 10 min under 12 h, 30 min above. #>
+    <# Rounds the time left: 5 min under 2 h, 10 min under 12 h, 30 min above. #>
     param([double]$Minutes)
     $step = if ($Minutes -lt 120) { 5 } elseif ($Minutes -lt 720) { 10 } else { 30 }
     $m = [math]::Max($step, [math]::Round($Minutes / $step) * $step)

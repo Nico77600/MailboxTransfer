@@ -41,7 +41,7 @@ function Open-MbtGuiSource {
 }
 
 function New-MbtGuiSourceCheckMessage {
-    param($Info, [bool]$Checking, [string]$Kind)
+    param($Info, [bool]$Checking)
     if ($Checking) { return (New-GuiMessage -Kind info -Icon clock -Text 'Checking the file. This only reads.') }
     if (-not $Info) { return $null }
     $k = switch ($Info.Level) { 'ok' { 'ok' } 'warn' { 'warn' } 'bad' { 'bad' } default { 'info' } }
@@ -71,7 +71,7 @@ function New-MbtGuiSourceCard {
     $content.Add((New-MbtGuiBrowseFolderRow -Value $s[$pathKey] -Kind $(if ($isPst) { 'File' } else { 'Folder' }) -Title $srcLabel -Filter 'PST files (*.pst)|*.pst|All files (*.*)|*.*' -Automation 'Source' -OnChange { param($v) if ($v -and $v -ne $s[$pathKey]) { $s[$pathKey] = $v; Open-MbtGuiSource -Use $Use } }.GetNewClosure()))
     $info = if ($Use -eq 'import') { $s.ImInfo } else { $s.OpInfo }
     $checking = ($Use -eq 'import') -and $s.ImChecking
-    $m = New-MbtGuiSourceCheckMessage $info $checking $s[$kindKey]
+    $m = New-MbtGuiSourceCheckMessage $info $checking
     if ($m) { $content.Add($m) }
     if ($isPst -and $Use -eq 'import') {
         $line = [Windows.Controls.WrapPanel]::new(); $line.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
@@ -270,7 +270,7 @@ function Build-MbtGuiImportToPage {
 
 function New-MbtGuiImportConfirmCard {
     <# "Before anything is written": the target, the volume, what the import does, and ONE box that says exactly what and where. Start stays grey until it is ticked. #>
-    param([long]$Items, [long]$Bytes, [string]$ItemsQuantity, [bool]$SizeUnknown)
+    param([long]$Bytes, [string]$ItemsQuantity, [bool]$SizeUnknown)
     $g = $script:Gui; $s = $g.S
     $mid = [char]0x00B7
     $mailbox = Get-MbtGuiImportTarget
@@ -307,7 +307,7 @@ function New-MbtGuiImportConfirmCard {
 function Build-MbtGuiImportPlanPage {
     $g = $script:Gui; $s = $g.S
     $info = $s.ImInfo
-    $browser = Get-MbtGuiBrowser 'import'
+    [void](Get-MbtGuiBrowser 'import')
     $sel = Get-MbtGuiTaskSelection
     $items = if ($sel.Items -gt 0) { $sel.Items } else { [long]$info.Items }
     $bytes = if ($sel.Items -gt 0) { $sel.Bytes } else { [long]$info.Bytes }
@@ -338,7 +338,7 @@ function Build-MbtGuiImportPlanPage {
     $checks = New-GuiCard -Title 'Checks' -Content @($g.PlanHolder, $accessRow, $sourceRow, $roomRow)
     $left = New-GuiStack @($checks, (New-GuiCard -Title 'What will be done' -Content @($ol, $facts, $warn)))
     $before = New-GuiCard -Title 'Before you start' -Content @((New-GuiText ([char]0x2022 + '  Keep the PC plugged in and awake (the console does this for you).') 'Body'), (New-GuiText ([char]0x2022 + '  The source files must stay where they are until the end.') 'Body'), (New-MbtGuiSleepInfo))
-    $right = New-GuiStack @((New-MbtGuiImportConfirmCard -Items $items -Bytes $bytes -ItemsQuantity $itemsQuantity -SizeUnknown $sizeUnknown), $before)
+    $right = New-GuiStack @((New-MbtGuiImportConfirmCard -Bytes $bytes -ItemsQuantity $itemsQuantity -SizeUnknown $sizeUnknown), $before)
     $key = Get-MbtGuiPlanKey
     if ($s.PlanKey -ne $key) { $s.PlanState = 'idle'; $s.PlanKey = $key; Start-MbtGuiPlanCheck }
     if ($s.ConfirmKey -ne $key) { $s.Confirmed = $false; $s.ConfirmKey = '' }
@@ -639,7 +639,6 @@ function Build-MbtGuiRepairPlanPage {
     $steps = @('Check the original once more (read only).', "Read what can be read at level **$lvl**.", "Write **$([IO.Path]::GetFileName($s.RpDest))**.", 'Check the new file and compare.')
     $ol = [Windows.Controls.StackPanel]::new(); $i = 1
     foreach ($t in $steps) { $r = New-GuiText ("$i.  $t") 'Body'; $r.Margin = [Windows.Thickness]::new(0, 0, 0, 4); $ol.Children.Add($r) | Out-Null; $i++ }
-    $mins = [math]::Max(1, [math]::Round($size / 1GB * 1.2))
     $facts = New-GuiFacts @(@('Original', (New-GuiText "$([IO.Path]::GetFileName($s.RpPath)) ($(Format-MbtGuiBytes $size)) $([char]0x00B7) **not changed**" 'Body')), @('New file', $s.RpDest), @('Time', (New-GuiText "measured once it runs (it depends on your disk)" 'Body')), @('Keep damaged attachments', $(if ($s.RpKeep) { 'yes' } else { 'no' })))
     $left = New-GuiStack @((New-GuiCard -Title 'What will be done' -Content @($ol, $facts)))
     $safe = New-GuiCard -Title 'Safe by design' -Content @((New-GuiText 'A cancelled or failed repair leaves no half-written file: the new file appears only when it is complete.' 'Body'))
@@ -1018,7 +1017,7 @@ function New-MbtGuiMailCopyConfirmCard {
     $eyebrow = New-GuiText 'INTO' 'Small' -NoWrap; $eyebrow.FontWeight = [Windows.FontWeights]::SemiBold; Set-MbtGuiResource $eyebrow ([Windows.Controls.TextBlock]::ForegroundProperty) 'MbtBrandText'
     $big = New-GuiText $ends.To 'Big' -NoWrap; $big.FontSize = 22
     $lines = [Collections.Generic.List[object]]::new()
-    $parts = if ($ends.Both) { @(@('Primary', $s.TgtMode, $s.TgtName), @('Archive', $s.TgtMode2, $s.TgtName2)) } else { @(, @([string]$s.TgtLoc, $s.TgtMode, $s.TgtName)) }
+    $parts = @(if ($ends.Both) { @(@('Primary', $s.TgtMode, $s.TgtName), @('Archive', $s.TgtMode2, $s.TgtName2)) } else { , @([string]$s.TgtLoc, $s.TgtMode, $s.TgtName) })
     $index = 0
     foreach ($part in $parts) {
         $place = if ($ends.Both) { [string]$ends.Pairs[$index][1] } else { [string]$part[0] }

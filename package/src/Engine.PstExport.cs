@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5f: export store -> PST files (the real folder tree, split by size, resumable)
+//  Mailbox Transfer - engine: export store -> PST files (the real folder tree, split by size, resumable)
 // -----------------------------------------------------------------------------
 //    PstExportOptions     what to convert (mailboxes, selection), where, how big a PST may be, merge of the auxiliary archives
 //    PstExporter.Plan     read only: locations, folders, item counts, announced sizes, estimated number of PST files

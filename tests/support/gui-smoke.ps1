@@ -220,6 +220,41 @@ foreach ($theme in 'Light', 'Dark') {
         $g.S.RecoverableItems = $false; Sync-MbtGuiLocationRoots
         $off = @((Get-MbtGuiBrowser 'export').Roots[0].Descendants()) | Where-Object Name -EQ 'Recoverable Items'
         $on -and $kids -eq 2 -and -not $off }
+    Check 'from: Recoverable Items is chosen in Where to look only; the folder comes first in both places; the ticks of the other folders stay' {
+        $b = Get-MbtGuiBrowser 'export'
+        Measure-Window $window
+        $sent = $b.Roots[0].Descendants() | Where-Object Id -EQ 'sent'; $sent.Check = $true
+        $card = $g.RecoverableBox
+        $once = -not (Find-Text $b.Root 'Recoverable Items')
+        $card.IsChecked = $true
+        $a = $once -and $g.S.RecoverableItems -and $b.Roots[0].Children[0].IsRecoverable -and $b.Roots[1].Children[0].IsRecoverable -and $sent.Check -eq $true -and (Get-MbtGuiSelection -Roots @($b.Roots)).Items -eq $sent.Count
+        ($b.Roots[0].Descendants() | Where-Object Id -EQ 'rec-del').Check = $true
+        Open-MbtGuiFolder ($b.Roots[0].Descendants() | Where-Object Id -EQ 'rec-del')
+        $card.IsChecked = $false
+        $left = Get-MbtGuiSelection -Roots @($b.Roots)
+        $c = -not $g.S.RecoverableItems -and $left.Items -eq $sent.Count -and $null -eq $b.Current -and $b.Rows.Count -eq 0
+        $sent.Check = $false
+        $a -and $c }
+    Check 'from: a place that is taken out and put back leaves the ticks of the other place alone' {
+        $b = Get-MbtGuiBrowser 'export'
+        $sent = $b.Roots[0].Descendants() | Where-Object Id -EQ 'sent'; $sent.Check = $true
+        $g.S.LocationChecked['Archive'] = $false; Sync-MbtGuiLocationRoots
+        $a = $b.Roots.Count -eq 1 -and $sent.Check -eq $true -and [object]::ReferenceEquals($b.Roots[0], $sent.Parent)
+        $g.S.LocationChecked['Archive'] = $true; Sync-MbtGuiLocationRoots
+        $c = $b.Roots.Count -eq 2 -and $b.Roots[1].Kind -eq 'archive' -and $sent.Check -eq $true
+        $sent.Check = $false
+        $a -and $c }
+    Check 'from: Recoverable Items that cannot be read are said under the tree, with the place, and the message goes when the box is cleared' {
+        $b = Get-MbtGuiBrowser 'export'; $keep = $g.Engine.Children
+        try {
+            $g.Engine.Children = { param($Node, $OnDone, $OnError) if ($Node.Kind -eq 'archive') { & $OnDone @() @('This mailbox has no Recoverable Items folder.') } else { & $OnError 'HTTP 503' } }
+            Set-MbtGuiRecoverable $true
+            $shown = [string]($b.TreeNotes.Values | ForEach-Object { $_ })
+            $a = $b.C.TreeNote.Content -and $shown -match 'has no Recoverable Items folder' -and $shown -match 'were not read: HTTP 503'
+            Set-MbtGuiRecoverable $false
+            $a -and -not $b.C.TreeNote.Content
+        } finally { $g.Engine.Children = $keep; Set-MbtGuiRecoverable $false }
+    }
     Check 'plan: ticked deleted items are recognised (the plan says they are saved apart), other ticks are not' {
         $tree = @(Get-MbtGuiFakeTree -Recoverable)
         $del = @($tree[0].Descendants()) | Where-Object Id -EQ 'rec-del'; $del.Check = $true
@@ -681,6 +716,13 @@ foreach ($theme in 'Light', 'Dark') {
         $line = $t -match '^\.\\Invoke-MailboxTransfer\.ps1 -Mode Copy -UserPrincipalName projects@contoso\.com -SelectionFile \S+selections\\mailcopy-[0-9a-f]{8}\.json -TargetMailboxId adele\.vance@contoso\.com -TargetRoot ''Copy of projects 2026-11-12'' -StorePath \S+stores\\copy-projects@contoso\.com-[0-9a-f]{8} -CertificateThumbprint 5D41402ABC4B2A76B9719D911017C59228F3D1AE$' -and $t.Split("`n").Count -eq 1 -and $t -notmatch '-NoPrompt|-EventsFile|-StopFile|-JobId|-TempPath|-WhatIf'
         $g.S.Confirmed = $true; $g.S.ConfirmKey = Get-MbtGuiPlanKey; Show-MbtGuiPage
         $off -and $line -and $g.C.Primary.IsEnabled -and $g.C.PrimaryLabel.Text -eq 'Start the copy into adele.vance@contoso.com' }
+    Check 'copy to another mailbox (Verify): the box INTO names the place and the new folder of a copy into one place' {
+        Reset-State; Set-MbtGuiScenario 'CopyMailboxPlan'; Measure-Window $window
+        $text = (Get-AllText $g.C.Page.Content) -join "`n"
+        $a = $text -match 'in a new folder named Copy of projects 2026-11-12' -and $text -notmatch 'in the folders that have the same names'
+        $g.S.TgtMode = 'same'; $g.S.TgtLoc = 'Archive'; Show-MbtGuiPage; Measure-Window $window
+        $same = [regex]::Matches(((Get-AllText $g.C.Page.Content) -join "`n"), 'in the folders that have the same names').Count
+        $a -and $same -eq 1 }
     Check 'copy to another mailbox (Verify): the tick is not cleared by a change of case, and is cleared by a real change of the plan' {
         Reset-State; Set-MbtGuiScenario 'CopyMailboxPlanTicked'; Measure-Window $window
         $a = $g.S.Confirmed -and $g.C.Primary.IsEnabled

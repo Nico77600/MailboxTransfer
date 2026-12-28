@@ -166,7 +166,6 @@ function Get-MbtJobOverviewModel {
     }
     $cacheRows = [Collections.Generic.List[object]]::new()
     $cacheDirty = $false
-    $fresh = 0
 
     $dirs = [Collections.Generic.List[IO.DirectoryInfo]]::new()
     $only = $null

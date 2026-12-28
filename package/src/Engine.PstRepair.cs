@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5h: PST repair (writes a NEW file; the source is never modified)
+//  Mailbox Transfer - engine: PST repair (writes a NEW file; the source is never modified)
 // -----------------------------------------------------------------------------
 //  PstRepair.Repair(source, target, options, progress, ct) -> PstRepairReport
 //  PstRepair.Plan(source, options, ...)                    -> the same report with the actions that would be taken (nothing written)
@@ -813,7 +813,7 @@ namespace MailboxTransfer
                 Event("NAMEMAP-IDS-LOST", _reader.NamedIdsUnresolved.Count + " of " + _reader.NamedIdsUsed.Count + " named-property id(s) used by the messages have no entry in the name map: " + _reader.NamedPropsDropped.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " propert" + (_reader.NamedPropsDropped == 1 ? "y" : "ies") + " dropped", null, PstFormat.NidNameToIdMap);
             _writer.Close();
             _writer = null;
-            Report("repair", null, null, true);
+            Report("repair", null, null);
         }
 
         PstFolder RecoveredRoot()
@@ -867,7 +867,7 @@ namespace MailboxTransfer
                     List<uint> nids = TableNids(f, assoc);
                     foreach (uint nid in nids)
                     {
-                        int st = WriteMessage(nid, f, dest, f.Path, false, assoc);
+                        int st = WriteMessage(nid, dest, f.Path, false, assoc);
                         if (st >= 0) { if (assoc) fai++; else { written++; if (st == 1) unread++; } }
                     }
                 }
@@ -877,7 +877,7 @@ namespace MailboxTransfer
                 foreach (uint nid in MessagesOf(f.Nid))
                 {
                     bool assoc = PstFormat.NidType(nid) == PstFormat.NtAssocMessage;
-                    int st = WriteMessage(nid, f, dest, f.Path, false, assoc);
+                    int st = WriteMessage(nid, dest, f.Path, false, assoc);
                     if (st >= 0) { if (assoc) fai++; else { written++; if (st == 1) unread++; } }
                 }
             }
@@ -933,7 +933,7 @@ namespace MailboxTransfer
                     for (long k = i; k < j; k++)
                     {
                         uint nid = (uint)_msgs[k];
-                        WriteMessage(nid, null, dest, src, true, PstFormat.NidType(nid) == PstFormat.NtAssocMessage);
+                        WriteMessage(nid, dest, src, true, PstFormat.NidType(nid) == PstFormat.NtAssocMessage);
                     }
                 }
                 i = j;
@@ -948,7 +948,7 @@ namespace MailboxTransfer
         }
 
         /// <summary>Returns -1 when nothing was written, else 1 when the written message is unread, 0 otherwise.</summary>
-        int WriteMessage(uint nid, SrcFolder folder, PstFolder dest, string srcPath, bool orphan, bool assoc)
+        int WriteMessage(uint nid, PstFolder dest, string srcPath, bool orphan, bool assoc)
         {
             _ct.ThrowIfCancellationRequested();
             var item = new PstRepairItem { SourceNid = nid, SourceFolder = srcPath, TargetFolder = dest.Name, Orphan = orphan };
@@ -1003,9 +1003,7 @@ namespace MailboxTransfer
             return result;
         }
 
-        void Report(string phase, string folder, string item) { Report(phase, folder, item, false); }
-
-        void Report(string phase, string folder, string item, bool force)
+        void Report(string phase, string folder, string item)
         {
             _lastReport = _clock.ElapsedMilliseconds;
             if (_progress != null) _progress.Report(new PstProgress { Phase = phase, Items = _itemsDone, ItemsTotal = _itemsTotal, CurrentFolder = folder, CurrentItem = item });
@@ -1023,14 +1021,9 @@ namespace MailboxTransfer
         /// <summary>
         /// Repair: reads a message as far as it decodes. The parts that cannot be read (a property, a recipient, an attachment, an
         /// embedded message, a big value whose data tree is damaged) are left out and described in lost; a message whose property
-        /// context cannot be read at all raises.
+        /// context cannot be read at all raises. A list in damaged: the attachments whose data tree has unreadable blocks are kept
+        /// with zeros there (PstRepairOptions.KeepDamagedAttachments) and described in it.
         /// </summary>
-        internal FxMessage ReadTolerant(uint nid, List<string> lost, bool verify, System.Threading.CancellationToken ct)
-        {
-            return ReadTolerant(nid, lost, verify, ct, null);
-        }
-
-        /// <summary>A list in damaged: the attachments whose data tree has unreadable blocks are kept with zeros there (PstRepairOptions.KeepDamagedAttachments) and described in it.</summary>
         internal FxMessage ReadTolerant(uint nid, List<string> lost, bool verify, System.Threading.CancellationToken ct, List<PstDamagedAttachment> damaged)
         {
             _damagedSink = damaged;
@@ -1085,7 +1078,7 @@ namespace MailboxTransfer
         /// The data of a file attachment (KeepDamagedAttachments): the value when it reads, else the blocks that read with zeros in place of
         /// the others (damaged describes it), else null (nothing readable, or a tree that cannot be walked: dropped as without the option).
         /// </summary>
-        FxProperty KeepDamagedData(PstProp p, string where, int index, List<string> lost, System.Threading.CancellationToken ct, out PstDamagedAttachment damaged)
+        FxProperty KeepDamagedData(PstProp p, string where, List<string> lost, System.Threading.CancellationToken ct, out PstDamagedAttachment damaged)
         {
             damaged = null;
             try { VerifyBlob(p.Source, ct); return ToFxNamed(p); }
@@ -1217,7 +1210,7 @@ namespace MailboxTransfer
                                 else
                                 {
                                     FxProperty f = null;
-                                    if (_damagedSink != null && p.Id == 0x3701 && p.Type == 0x0102 && p.Source is PstDataBlob) f = KeepDamagedData(p, aw, i, lost, ct, out damagedHere);
+                                    if (_damagedSink != null && p.Id == 0x3701 && p.Type == 0x0102 && p.Source is PstDataBlob) f = KeepDamagedData(p, aw, lost, ct, out damagedHere);
                                     else f = KeepProp(p, lost, aw, verify, ct);
                                     if (f != null) a.Properties.Add(f);
                                 }

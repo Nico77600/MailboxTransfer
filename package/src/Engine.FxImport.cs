@@ -1,8 +1,8 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5h: the FastTransfer stream that importItem takes (one construction for every import)
+//  Mailbox Transfer - engine: the FastTransfer stream that importItem takes (one construction for every import)
 // -----------------------------------------------------------------------------
 //  The import from PST and the import of .eml files send the same kind of stream, so one helper builds it and checks it. What the
-//  service needs was measured live (on a test tenant, see MailboxTransfer-Guide.md, chapter 7.4):
+//  service needs (MailboxTransfer-Guide.md, chapter 7.4):
 //    - envelope: one type-1 header record (8 bytes, 00 00 00 00 01 00 00 00) then the data records (type 2); a bare stream is refused
 //      (400 ErrorUploadItemsCorruptedData, "unexpected opcode"); the type-4 record an export has is not needed and is left out;
 //    - FXDelProp(PidTagMessageRecipients) before the recipients and FXDelProp(PidTagMessageAttachments) before the attachments, on the

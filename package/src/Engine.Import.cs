@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 8: import of the items of a store into a mailbox
+//  Mailbox Transfer - engine: import of the items of a store into a mailbox
 // -----------------------------------------------------------------------------
 //  Context: the owner's own tooling to migrate or back up Exchange Online mailboxes the operator is authorised to access
 //  (delegated consent of the mailbox user). Creation only: nothing is ever replaced, moved or deleted in the target.
@@ -248,13 +248,6 @@ namespace MailboxTransfer
             return m.Success ? m.Groups["id"].Value : null;
         }
 
-        /// <summary>Imports an item of the store without auxiliary archive routing beyond the 409 retry (see the other overload).</summary>
-        public static ImportResult ImportWithSession(MailboxApi api, ImportSessionPool pool, ExportStore store, string mailboxId, string folderId,
-            long itemKey, long size, CancellationToken ct, Action<string> log)
-        {
-            return ImportWithSession(api, pool, store, mailboxId, folderId, itemKey, size, ct, log, null, null);
-        }
-
         /// <summary>
         /// Imports an item of the store. 409 "the target session is expected in mailbox X" (the folder lives in an auxiliary archive
         /// of an auto-expanding archive): X is recorded as an AuxArchive location, a session is created (or reused) for X and the item is asked
@@ -346,8 +339,8 @@ namespace MailboxTransfer
     /// id, type, changeKey, size, createdDateTime and lastModifiedDateTime: no subject, no InternetMessageId, no search key. A candidate is an item
     ///   - of exactly the size of the source item (the announced size of the export listing is the size the target listing gives back);
     ///   - that no import row of the store is Done with (an item the store already accounts for is never the lost one);
-    ///   - that was created or modified after the request began. On a test tenant an imported item carries the time of the import
-    ///     (created 23:18:18Z, modified 23:18:22Z for an import started at 23:18:15Z), not the dates of the source: an item that was already in the
+    ///   - that was created or modified after the request began. An imported item carries the time of the import,
+    ///     not the dates of the source: an item that was already in the
     ///     folder before the attempt (an earlier import, a copy of the same mail) is therefore not mistaken for the one the attempt created.
     /// The time bound is the start of the attempt minus ClockSkew when this run knows it, else the end of the request minus LookBack (the longest
     /// attempt: request timeout 15 minutes and the in-place retries). The caller still has to make sure that two rows do not claim the same item.

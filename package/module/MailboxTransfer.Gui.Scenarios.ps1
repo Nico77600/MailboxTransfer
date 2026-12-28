@@ -20,7 +20,7 @@ function Get-MbtGuiScenarioName {
         'RepairFromDamaged', 'RepairFromClean', 'RepairTo', 'RepairPlan', 'DoneRepair', 'Open',
         'ImportFromChoice', 'ImportPlanChoice', 'DoneImportRefused', 'OpenPreview', 'CopyTo', 'CopyPlan', 'DoneCopy', 'ExportPlanShared', 'Setup', 'SetupApplication', 'TaskWhat', 'ExportToMore', 'ExportPlanExpert', 'ImportPlanTicked', 'ImportPlanChanged', 'ExportPlanChecking', 'RunExportPreparing', 'ExportFromPeriod', 'ExportFromPeriodOpen', 'ExportPlanPeriod', 'RunExportPeriod', 'DoneExportPeriod',
         'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial',
-        'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
+        'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportFromDeletedItems', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
         'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer',
         'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer')
 }
@@ -227,7 +227,7 @@ function New-MbtGuiScenarioDone {
     }
     if ($Period -and $Task -eq 'export') {
         $dateNote = switch ($PeriodDate) {
-            'arrival' { 'arrival date in the mailbox (the date the item arrived in this mailbox, not the received date): the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant Mail.Read (or Mail.ReadBasic) to the application and sign in again' }
+            'arrival' { 'arrival date in the mailbox (the date the item arrived in this mailbox, not the received date): the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant the application the delegated permission Mail.Read (or Mail.ReadBasic) and sign in again' }
             'mixed' { 'received date of the messages; 2 folder(s) filtered on the arrival date: ''Recoverable Items/Purges'' (the Mail API answered HTTP 404 ErrorItemNotFound); ''Archive/Old projects'' (the Mail API answered HTTP 403 ErrorAccessDenied)' }
             default { 'received date of the messages; 212 item(s) that are not messages (calendar items, contacts, tasks, notes) have no received date: their arrival date decided' }
         }
@@ -345,8 +345,8 @@ function Initialize-MbtGuiScenarioExchangeSource {
 }
 
 function Initialize-MbtGuiScenarioCopy {
-    <# A copy to another mailbox: a shared mailbox is read, the signed-in account receives, the folder is named. -Ticks: the ticks, in one place. -Application: the application signs in, the target is typed. -Archive: the target is the archive. #>
-    param([switch]$Ticks, [switch]$Application, [switch]$Archive, [switch]$Both, [switch]$Everything, [ValidateSet('Known', 'None', 'Unknown')][string]$TargetArchive = 'Known')
+    <# A copy to another mailbox: a shared mailbox is read, the signed-in account receives, the folder is named. -Ticks: the ticks, in one place. -Archive: the target is the archive. #>
+    param([switch]$Ticks, [switch]$Archive, [switch]$Both, [switch]$Everything, [ValidateSet('Known', 'None', 'Unknown')][string]$TargetArchive = 'Known')
     $g = $script:Gui; $s = $g.S
     # "Copy to another mailbox" is a task of the application: the pages of its scenarios are the ones of that sign-in
     if ($Both) { Initialize-MbtGuiScenarioExport -Ticks -BothPlaces -Everything:$Everything }
@@ -475,7 +475,7 @@ function Set-MbtGuiScenario {
         'CopyMailboxFrom' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
         'CopyMailboxFromSeveralPlaces' { Initialize-MbtGuiScenarioExport -Ticks; $s.Task = 'mailcopy'; $s.Sel = 'mailcopy'; $s.AuthMode = 'app'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
         'CopyMailboxTo' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
-        'CopyMailboxToApplication' { Initialize-MbtGuiScenarioCopy -Ticks -Application; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxToApplication' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxToSame' { Initialize-MbtGuiScenarioCopy -Ticks; $s.McTarget = $s.Mailbox; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxToArchive' { Initialize-MbtGuiScenarioCopy -Ticks -Archive; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxPlan' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcPlan'); Show-MbtGuiPage }
@@ -498,6 +498,19 @@ function Set-MbtGuiScenario {
         'ExportFromOtherMailboxArchiveUnknown' { Initialize-MbtGuiScenarioExport -Ticks -Shared projects@contoso.com -Application -Archive Unknown; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromOtherMailboxDelegated' { Initialize-MbtGuiScenarioExport -Ticks -Shared projects@contoso.com; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromEverything' { Initialize-MbtGuiScenarioExport; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromDeletedItems' {
+            Initialize-MbtGuiScenarioExport -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage
+            Set-MbtGuiRecoverable $true
+            $browser = Get-MbtGuiBrowser 'export'
+            $nodes = @($browser.Roots[0].Descendants())
+            ($nodes | Where-Object { $_.Id -eq 'inbox' }).IsExpanded = $false
+            ($nodes | Where-Object { $_.Id -eq 'rec' }).IsExpanded = $true
+            $deletions = $nodes | Where-Object { $_.Id -eq 'rec-del' }
+            $browser.C.FolderTree.UpdateLayout()   # the tree draws the folders just opened: only a drawn folder can be selected
+            $deletions.IsSelected = $true
+            Open-MbtGuiFolder $deletions
+            $browser.C.MessageList.SelectedIndex = 0
+        }
         'ExportFromEverythingTicksIgnored' { Initialize-MbtGuiScenarioExport -Ticks -Everything; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage; Update-MbtGuiBrowseTrays }
         'ExportFromEverythingNoPlace' { Initialize-MbtGuiScenarioExport -Kinds None; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromEverythingArchive' { Initialize-MbtGuiScenarioExport -Kinds Archive; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
@@ -605,18 +618,6 @@ function Expand-MbtGuiScenarioFold {
     $script:Gui.Window.Content.UpdateLayout()
 }
 
-function Get-MbtGuiFlowShots {
-    <# The screens of the flow of the console, in order: the file name and the scenario that draws it. #>
-    @(
-        @{ File = '01-setup'; Scenario = 'Setup' }, @{ File = '02-task-what'; Scenario = 'TaskWhat' }, @{ File = '03-task-from'; Scenario = 'ExportFrom' }, @{ File = '04-task-to'; Scenario = 'ExportTo' }
-        @{ File = '05-verify-export'; Scenario = 'ExportPlan' }, @{ File = '06-verify-import-unticked'; Scenario = 'ImportPlan' }, @{ File = '07-verify-import-ticked'; Scenario = 'ImportPlanTicked' }
-        @{ File = '08-run-export'; Scenario = 'RunExport' }, @{ File = '09-next-export-complete'; Scenario = 'DoneExportComplete' }, @{ File = '10-next-import-partial'; Scenario = 'DoneImportPartial' }
-        @{ File = '11-setup-application'; Scenario = 'SetupApplication' }, @{ File = '12-task-from-signed-out'; Scenario = 'ExportFromSignedOut' }, @{ File = '13-task-to-more-options'; Scenario = 'ExportToMore' }
-        @{ File = '14-verify-export-expert'; Scenario = 'ExportPlanExpert' }, @{ File = '15-repair-from-damaged'; Scenario = 'RepairFromDamaged' }, @{ File = '16-verify-repair'; Scenario = 'RepairPlan' }
-        @{ File = '17-next-repair-complete'; Scenario = 'DoneRepair' }, @{ File = '18-task-from-copy'; Scenario = 'CopyMailboxFrom' }, @{ File = '19-task-to-copy'; Scenario = 'CopyMailboxTo' }, @{ File = '20-verify-copy'; Scenario = 'CopyMailboxPlanTicked' }
-        @{ File = '21-run-copy'; Scenario = 'RunCopyMailbox' }, @{ File = '22-next-copy-complete'; Scenario = 'DoneCopyMailbox' }
-    )
-}
 function Set-MbtGuiScenarioTicks {
     <# Ticks folders of a browser by node id (a whole folder, with what is below it). #>
     param([string]$Use, [string[]]$Ids)

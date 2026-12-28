@@ -648,7 +648,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.1
+    Version : 1.6.2
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -1162,6 +1162,7 @@ if ($batchMode) {
     if ($DeviceCode -and $NoPrompt) { throw '-DeviceCode asks for a sign-in and -NoPrompt forbids it: give one of them.' }
 }
 elseif ($BatchName -or $PSBoundParameters.ContainsKey('ParallelMailboxes')) { throw '-BatchName and -ParallelMailboxes belong to -MailboxCsv (a batch of mailboxes).' }
+if ($PSBoundParameters.ContainsKey('SourceMailbox') -and $Mode -notin 'Import', 'Copy') { throw '-SourceMailbox chooses the Primary or the Archive of an export store: it belongs to -Mode Import. The mailbox to read is chosen with -Mailbox.' }
 if ($OutputPst -and $Mode -notin 'Export', 'ExportPst') { throw '-OutputPst belongs to -Mode Export (export, then convert) and -Mode ExportPst (convert a store).' }
 if (($IncludeRecoverableItems -or $RecoverableItemsFolders) -and $Mode -notin 'Export', 'Browse', 'Copy') { throw '-IncludeRecoverableItems and -RecoverableItemsFolders belong to -Mode Export and -Mode Copy (and -Mode Browse, which has -RecoverableItems).' }
 if ($RecoverableItemsFolders) {
@@ -1313,11 +1314,11 @@ $runClock = [Diagnostics.Stopwatch]::StartNew()
 $bannerSubtitle = switch ($Mode) {
     'Export' { if ($batchMode) { 'Exports the mailboxes of a list, one job each' } else { 'Exports a mailbox to a verified local store, then to PST files if asked' } }
     'ExportPst' { 'Writes PST files from an export store, or from chosen folders of a PST' }
-    'Import' { if ($batchMode) { 'Imports export stores into the mailboxes of a list, one job each (items are added, never deleted)' } else { 'Puts the items of an export store into a mailbox (items are added, never deleted)' } }
-    'ImportPst' { if ($batchMode) { 'Imports PST files into the mailboxes of a list, one job each (items are added, never deleted)' } else { 'Puts the items of a PST file into a mailbox (items are added, never deleted)' } }
-    'Copy' { if ($batchMode) { 'Copies mailboxes into other mailboxes from a list, one job each (items are added, never deleted)' } else { 'Reads a mailbox into a store, then imports it into another mailbox' } }
+    'Import' { if ($batchMode) { 'Imports export stores into the mailboxes of a list (only adds items)' } else { 'Puts the items of an export store into a mailbox (only adds items)' } }
+    'ImportPst' { if ($batchMode) { 'Imports PST files into the mailboxes of a list (only adds items)' } else { 'Puts the items of a PST file into a mailbox (only adds items)' } }
+    'Copy' { if ($batchMode) { 'Copies mailboxes into other mailboxes from a list (only adds items)' } else { 'Reads a mailbox into a store, then imports it into another mailbox' } }
     'ExportEml' { 'Writes the items of a store as .eml files' }
-    'ImportEml' { if ($batchMode) { 'Imports folders of .eml files into the mailboxes of a list, one job each (items are added, never deleted)' } else { 'Puts .eml files into a mailbox (items are added, never deleted)' } }
+    'ImportEml' { if ($batchMode) { 'Imports .eml folders into the mailboxes of a list (only adds items)' } else { 'Puts .eml files into a mailbox (only adds items)' } }
     'Browse' { 'Looks inside a mailbox, read only' }
     'Status' { 'Shows the state of an export store and of its import jobs' }
     'CheckPst' { 'Checks a PST file, read only' }
@@ -1616,11 +1617,11 @@ function Connect-ForTransfer {
     $missing = @()
     if (-not ('MailboxFolder.Read' -in $t.Scopes -or 'MailboxFolder.ReadWrite' -in $t.Scopes)) { $missing += 'MailboxFolder.Read[Write]' }
     if (-not ('MailboxItem.Read' -in $t.Scopes -or 'MailboxItem.ReadWrite' -in $t.Scopes)) { $missing += 'MailboxItem.Read[Write]' }
-    if ($Mode -notin 'Browse', 'ExportEml' -and -not ('MailboxItem.ImportExport' -in $t.Scopes -or ('MailboxItem.Export' -in $t.Scopes -and $Mode -eq 'Export'))) { $missing += 'MailboxItem.ImportExport' }
+    if ($Mode -notin 'Browse', 'ExportEml' -and -not ('MailboxItem.ImportExport' -in $t.Scopes -or ('MailboxItem.Export' -in $t.Scopes -and $Mode -eq 'Export'))) { $missing += $(if ($Mode -eq 'Export') { 'MailboxItem.Export' } else { 'MailboxItem.ImportExport' }) }
     if ($browseMail -and -not (& $hasMailRead $t.Scopes)) { $missing += 'Mail.Read (without it the browse shows the import-export listing: no subject, sender or body)' }
     elseif ($periodMail -and -not (& $hasMailRead $t.Scopes)) { $missing += 'Mail.Read or Mail.ReadBasic (without it the period filters on the arrival date in the mailbox, not on the received date of the messages)' }
     if ($Mode -in 'Import', 'ImportEml', 'Copy' -and -not ('MailboxFolder.ReadWrite' -in $t.Scopes)) { $missing += 'MailboxFolder.ReadWrite (creates the folders)' }
-    if ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + '. An administrator grants these permissions to the application (admin consent); then sign in again.') }
+    if ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + '. An administrator adds these DELEGATED permissions to the application and grants admin consent; then sign in again.') }
     # -MailboxId given as an SMTP address / UPN (shared mailbox, another user's mailbox): resolved once to its physical id, the kind is Primary unless -Mailbox says otherwise
     if ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) {
         $address = $MailboxId.Trim()
@@ -1631,7 +1632,7 @@ function Connect-ForTransfer {
     if ($MailboxId -and (Test-OtherMailbox $script:MailboxId)) {
         Write-MbtItem INFO "$script:MailboxId is not a mailbox of $UserPrincipalName (shared or another user's): $UserPrincipalName needs FullAccess on it"
         if ($Mode -eq 'Browse' -and $Mailbox -ne 'AuxArchive' -and -not ('Mail.Read.Shared' -in $t.Scopes -or 'Mail.ReadWrite.Shared' -in $t.Scopes)) {
-            Write-MbtItem INFO 'Mail.Read.Shared is not in the token: the Mail API opens only the signed-in user''s own mailbox, so the browse falls back to the import-export listing (no subject, sender or body). Grant Mail.Read.Shared to the application for the full view.'
+            Write-MbtItem INFO 'Mail.Read.Shared is not in the token: the Mail API opens only the signed-in user''s own mailbox, so the browse falls back to the import-export listing (no subject, sender or body). Add the delegated permission Mail.Read.Shared to the application for the full view.'
         }
     }
     return $session
@@ -2347,7 +2348,7 @@ try {
                 if ($failures) { $exitCode = 1; Write-MbtItem WARN "$failures export(s) of -Mailbox All failed (the others are done)" }
                 elseif ($script:resumable) {
                     $exitCode = 2
-                    Write-MbtItem WARN 'exit code 2: the export is not complete (deferred folder(s), folder(s) not listed, failed item(s) or an interrupted run): nothing was lost, run the same command again (later for a deferred folder); it does only what is left'
+                    Write-MbtItem WARN 'exit code 2: the export is not complete (deferred folder(s), folder(s) not listed, Recoverable Items not read, failed item(s) or an interrupted run): nothing was lost, run the same command again (later for a deferred folder); it does only what is left'
                 }
                 if ($OutputPst) {
                     if ($exitCode -eq 1) { Write-MbtItem WARN '-OutputPst: the export failed, the store was not converted' }

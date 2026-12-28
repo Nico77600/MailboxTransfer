@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5c: MS-PST reader, NDB and LTP layers (Unicode PST; NDB_CRYPT_NONE, PERMUTE and CYCLIC)
+//  Mailbox Transfer - engine: MS-PST reader, NDB and LTP layers (Unicode PST; NDB_CRYPT_NONE, PERMUTE and CYCLIC)
 // -----------------------------------------------------------------------------
 //  PstFile         header, pages, BBT / NBT lookup and traversal, blocks (trailer, signature, CRC checked), data trees, subnode trees
 //  PstNodeView     a node or a subnode: its data blocks, its subnodes
@@ -14,7 +14,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace MailboxTransfer
 {
@@ -686,15 +685,15 @@ namespace MailboxTransfer
         /// </summary>
         public long LazyThreshold = long.MaxValue;
 
-        public PstProp Decode(Entry e) { return PstValueReader.Decode(Ltp, e.Id, e.Type, e.Hnid, true, LazyThreshold); }
+        public PstProp Decode(Entry e) { return PstValueReader.Decode(Ltp, e.Id, e.Type, e.Hnid, LazyThreshold); }
     }
 
     public static class PstValueReader
     {
-        /// <summary>Decodes one property from its type and HNID (inline in a PC; a cell of a TC when pcStyle is false).</summary>
-        public static PstProp Decode(PstLtpNode ltp, ushort id, ushort type, uint hnid, bool pcStyle) { return Decode(ltp, id, type, hnid, pcStyle, long.MaxValue); }
+        /// <summary>Decodes one property from its type and HNID (inline in a PC, or a cell of a TC).</summary>
+        public static PstProp Decode(PstLtpNode ltp, ushort id, ushort type, uint hnid) { return Decode(ltp, id, type, hnid, long.MaxValue); }
 
-        public static PstProp Decode(PstLtpNode ltp, ushort id, ushort type, uint hnid, bool pcStyle, long lazyAbove)
+        public static PstProp Decode(PstLtpNode ltp, ushort id, ushort type, uint hnid, long lazyAbove)
         {
             var p = new PstProp { Id = id, Type = type };
             ushort bt = (ushort)(type & 0x0FFF);
@@ -984,7 +983,7 @@ namespace MailboxTransfer
                 return p;
             }
             if (c.CbData != 4) throw new PstFormatException("TC column 0x" + c.Tag.ToString("X8") + " is variable but has cbData " + c.CbData);
-            return PstValueReader.Decode(Ltp, c.Id, type, PstFormat.G32(buf, off + c.IbData), false);
+            return PstValueReader.Decode(Ltp, c.Id, type, PstFormat.G32(buf, off + c.IbData));
         }
 
         public PstProp GetCell(int row, ushort id)

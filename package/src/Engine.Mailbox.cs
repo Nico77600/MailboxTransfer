@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 3: mailbox import and export API
+//  Mailbox Transfer - engine: mailbox import and export API
 // -----------------------------------------------------------------------------
 //  Microsoft Graph "mailbox import and export" (v1.0):
 //    GET  /admin/exchange/mailboxes/{mailboxId}/folders
@@ -65,7 +65,7 @@ namespace MailboxTransfer
     /// <summary>
     /// The listing of the items of a folder cannot be read now, and the service says it is a state, not a refusal: the folder is being moved to an
     /// auxiliary archive of an auto-expanding archive (the folder skeleton exists in the auxiliary archive before its content: 500 ErrorInternalServerError
-    /// "Cannot query rows in a table", measured on a test tenant 2026-10-31), or the mailbox is moving / its store is unavailable (EWS error codes
+    /// "Cannot query rows in a table"), or the mailbox is moving / its store is unavailable (EWS error codes
     /// ErrorMailboxMoveInProgress, ErrorMailboxStoreUnavailable, ErrorInternalServerTransientError). It is thrown after the bounded retries of
     /// <see cref="MailboxApi.EnumerateItems"/>; the folder is deferred, not empty, and not failed for good: ask again later.
     /// </summary>
@@ -90,7 +90,7 @@ namespace MailboxTransfer
 
     /// <summary>
     /// The mailbox has no route in Exchange Online: a soft-deleted mailbox (the user was deleted less than 30 days ago) or an inactive mailbox (kept on hold
-    /// after the user was deleted) cannot be reached by the mailbox import-export API. Measured live 2026-11-09: the folder listing of such an id answers a bare
+    /// after the user was deleted) cannot be reached by the mailbox import-export API: the folder listing of such an id answers a bare
     /// 500 (no code, no message), or 404 ErrorInvalidUser. The message says what to do, in the words of the administrator.
     /// </summary>
     public sealed class MailboxNotReachableException : Exception
@@ -128,9 +128,10 @@ namespace MailboxTransfer
     }
 
     /// <summary>
-    /// Recoverable Items (what a user deleted from Deleted Items, kept for a while; what a hold keeps; the versions of changed items). Measured live 2026-11-09 on the
-    /// import-export API: the top-level folder listing does NOT list Recoverable Items, but GET .../folders/{id}, .../items and .../childFolders work on its root and on
-    /// the folders below it (well-known names recoverableitemsroot, recoverableitemsdeletions, ... work as folder ids); exportItems takes the ids of their items
+    /// Recoverable Items (what a user deleted from Deleted Items, kept for a while; what a hold keeps; the versions of changed items). In the
+    /// import-export API, the top-level folder listing does NOT list Recoverable Items, but GET .../folders/{id}, .../items and .../childFolders work on its root and on
+    /// the folders below it (in a primary mailbox the well-known names recoverableitemsroot, recoverableitemsdeletions, ... work as folder ids; an archive refuses the names and
+    /// takes the ids: see MailboxApi.GetRecoverableItemsRoot); exportItems takes the ids of their items
     /// (full fidelity, attachments included; the time of the deletion is the last modification time of the item). The folders below the root are Calendar Logging,
     /// Deletions, DiscoveryHolds, Purges, SubstrateHolds and Versions.
     ///
@@ -213,8 +214,8 @@ namespace MailboxTransfer
     }
 
     /// <summary>
-    /// The id of a folder or a message as Exchange Online gives it (REST id, base64url, "AAMk..."), taken apart. Verified on a test tenant 2026-10-31
-    /// (folders of the main archive and of its first auxiliary archive, 89 bytes each):
+    /// The id of a folder or a message as Exchange Online gives it (REST id, base64url, "AAMk..."), taken apart
+    /// (89 bytes for a folder):
     ///   00 03 | length (UInt16 LE, 36) | the mailbox guid as text | 00 | length (UInt16 LE, 46 for a folder, 70 for a message) | EntryID
     ///   EntryID of a folder (MS-OXCDATA 2.2.4.1): flags (4, zero) | provider uid (16, differs per mailbox) | folder type (2, 1 = private) |
     ///       database guid (16) | global counter (6, the folder number) | pad (2)
@@ -633,7 +634,7 @@ namespace MailboxTransfer
         }
 
         /// <summary>
-        /// The service has no route to this mailbox (a soft-deleted or inactive mailbox): a bare 500 (no code, no message) or ErrorInvalidUser, measured live 2026-11-09 on the
+        /// The service has no route to this mailbox (a soft-deleted or inactive mailbox): a bare 500 (no code, no message) or ErrorInvalidUser, on the
         /// folder listing of a physical mailbox id. A 500 that says something (a folder being moved: "Cannot query rows in a table") is not this.
         /// </summary>
         public static bool IsMailboxNotRoutable(GraphException ex)
@@ -645,18 +646,46 @@ namespace MailboxTransfer
         }
 
         /// <summary>
+        /// The root folder of Recoverable Items, named "Recoverable Items" and without a parent. A primary mailbox opens it by its well-known name (an Exchange Server too, by its distinguished
+        /// folder: recoverableitemsroot, or archiverecoverableitemsroot for an archive). An archive of Exchange Online refuses that name (HTTP 400 ErrorInvalidIdMalformed): the folder is then
+        /// looked for beside the top of the folder tree, among the children of the parent of msgfolderroot, by the well-known name the service gives it there.
+        /// A GraphException 404 says that the mailbox has no Recoverable Items.
+        /// </summary>
+        public FolderInfo GetRecoverableItemsRoot(string mailboxId, CancellationToken ct = default(CancellationToken))
+        {
+            FolderInfo root;
+            try { root = GetFolder(mailboxId, RecoverableItems.RootWellKnown, ct); }
+            catch (GraphException ex) when (Ews == null && (ex.StatusCode == 400 || ex.StatusCode == 404))
+            {
+                root = FindRecoverableItemsRoot(mailboxId, ct);
+                if (root == null) throw new GraphException(404, "ErrorItemNotFound", "This mailbox has no Recoverable Items folder.", ex.Url);
+            }
+            if (string.IsNullOrEmpty(root.Id)) throw new InvalidOperationException("The service did not give the id of the Recoverable Items folder.");
+            root.DisplayName = RecoverableItems.TopName; root.ParentFolderId = null; root.Path = RecoverableItems.TopName; root.Depth = 0;
+            return root;
+        }
+
+        FolderInfo FindRecoverableItemsRoot(string mailboxId, CancellationToken ct)
+        {
+            string above;
+            try { above = GetFolder(mailboxId, "msgfolderroot", ct).ParentFolderId; }
+            catch (GraphException ex) when (ex.StatusCode == 404) { return null; }
+            if (string.IsNullOrEmpty(above)) return null;
+            List<FolderInfo> beside = GetChildFolders(mailboxId, above, ct);
+            return beside.FirstOrDefault(f => f.WellKnownName != null && f.WellKnownName.EndsWith(RecoverableItems.RootWellKnown, StringComparison.OrdinalIgnoreCase))
+                ?? beside.FirstOrDefault(f => string.Equals(f.DisplayName, RecoverableItems.TopName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
         /// Recoverable Items: the root and the folders below it that <paramref name="names"/> asks for (null: all of them), as folders of a tree whose top is "Recoverable Items"
-        /// (paths "Recoverable Items/Deletions"; the root has no parent). The top-level listing of the service does not have them, so they are asked by their well-known name:
-        /// GET .../folders/recoverableitemsroot, then its childFolders, then the childFolders of a folder that announces some (an Exchange Server: the distinguished folder
-        /// recoverableitemsroot, or archiverecoverableitemsroot for an archive, then FindFolder). A GraphException (404 when the mailbox has no Recoverable Items) is the caller's to handle.
+        /// (paths "Recoverable Items/Deletions"; the root has no parent). The top-level listing of the service does not have them: the root comes from GetRecoverableItemsRoot, then its
+        /// childFolders, then the childFolders of a folder that announces some. A GraphException (404 when the mailbox has no Recoverable Items) is the caller's to handle.
         /// </summary>
         public RecoverableTree GetRecoverableItemsTree(string mailboxId, IEnumerable<string> names, CancellationToken ct = default(CancellationToken))
         {
             var result = new RecoverableTree();
             var wanted = names == null ? null : names.ToList();
-            FolderInfo root = GetFolder(mailboxId, RecoverableItems.RootWellKnown, ct);
-            if (string.IsNullOrEmpty(root.Id)) throw new InvalidOperationException("The service did not give the id of the Recoverable Items folder.");
-            root.DisplayName = RecoverableItems.TopName; root.ParentFolderId = null; root.Path = RecoverableItems.TopName; root.Depth = 0;
+            FolderInfo root = GetRecoverableItemsRoot(mailboxId, ct);
             result.Folders.Add(root);
             var found = new List<string>();
             foreach (FolderInfo c in GetChildFolders(mailboxId, root.Id, ct).OrderBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase))
@@ -778,7 +807,7 @@ namespace MailboxTransfer
 
         /// <summary>
         /// A listing that failed in a way that means "not now": the folder content is not there yet (being moved to an auxiliary archive), or the mailbox
-        /// is moving. Observed: 500 ErrorInternalServerError "Cannot query rows in a table" on the folder of an auxiliary archive whose content was not
+        /// is moving. Seen as: 500 ErrorInternalServerError "Cannot query rows in a table" on the folder of an auxiliary archive whose content was not
         /// moved yet. Documented (EWS): ErrorMailboxMoveInProgress, ErrorMailboxStoreUnavailable, ErrorInternalServerTransientError.
         /// </summary>
         public static bool IsContentNotReady(GraphException ex)

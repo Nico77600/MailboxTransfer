@@ -20,6 +20,11 @@ $script:Gui = $null
 # A console started from a source checkout (-DevelopmentMode) starts its jobs the same way.
 $script:GuiDevelopmentMode = $false
 
+function Get-MbtGuiCurrent {
+    <# The state of the console. A block made with GetNewClosure() has its own script scope, where $script:Gui does not exist: such a block asks here. #>
+    return $script:Gui
+}
+
 #region Types and theme ----------------------------------------------------------------------
 
 function Initialize-MbtGuiTypes {
@@ -138,10 +143,10 @@ function Get-MbtGlyph {
     return [string][char]$script:Glyphs[$Name]
 }
 
-# Figures of the Plan page and the ETA, in ONE place (spec 14.7: they are shown as ranges; to be re-measured before the guide prints them).
+# Figures of the Plan page and the ETA, in one place. They are shown as ranges.
 $script:Throughput = @{
     ImportGiBPerHour = @(3, 5)        # Microsoft lets about 4 GiB per hour into one mailbox
-    ExportGiBPerHour = @(30, 150)     # about 150 GiB/h observed, to be measured again on a second tenant
+    ExportGiBPerHour = @(30, 150)     # depends on the load of the service
     ExportMinimumMinutes = @(2, 6)    # never show less than this range for a small export
     EtaWarmupMinutes = 10             # no ETA for the first minutes of a run
     EtaWindows = 6                    # windows of 5 minutes kept
@@ -589,7 +594,7 @@ function New-GuiTile {
 
 function New-GuiTwoColumns {
     <# The house window: left column (410 px at most), right area. -Fill: the two columns take the height they are given (the page is a fill page, see New-GuiFillPage); the left column scrolls by itself when it is taller. #>
-    param([Parameter(Mandatory)]$Left, [Parameter(Mandatory)]$Right, [double]$LeftWidth = 410, [string]$RightWidth = '*', [switch]$Fill)
+    param([Parameter(Mandatory)]$Left, [Parameter(Mandatory)]$Right, [double]$LeftWidth = 410, [switch]$Fill)
     $g = [Windows.Controls.Grid]::new()
     $c1 = [Windows.Controls.ColumnDefinition]::new(); $c1.Width = [Windows.GridLength]::new($LeftWidth)
     $c2 = [Windows.Controls.ColumnDefinition]::new(); $c2.Width = [Windows.GridLength]::new(16)

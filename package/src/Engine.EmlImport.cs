@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 16: EML import (own MIME conversion, or Exchange's conversion) through the import-export API
+//  Mailbox Transfer - engine: EML import (own MIME conversion, or Exchange's conversion) through the import-export API
 // -----------------------------------------------------------------------------
 //  EmlImporter.Run   a directory tree of .eml files (or one file) -> the same folder tree below a root folder of a mailbox, create only.
 //
@@ -161,7 +161,7 @@ namespace MailboxTransfer
                 }
                 catch (GraphException ex) when (ex.StatusCode == 403 || ex.StatusCode == 401)
                 {
-                    throw new InvalidOperationException("The Exchange conversion creates a draft with the Mail API and needs the delegated permission Mail.ReadWrite on the mailbox (" + ex.Message + "). The application does not have it: use the own conversion (-MimeConversion Own).", ex);
+                    throw new InvalidOperationException("The Exchange conversion creates a draft with the Mail API and needs the permission Mail.ReadWrite on the mailbox: the delegated one when a user signs in, the application one with a certificate (" + ex.Message + "). It is missing: use the own conversion (-MimeConversion Own), or have it granted.", ex);
                 }
                 if (string.IsNullOrEmpty(draftId)) throw new InvalidOperationException("The Mail API created no draft (no id in the answer).");
 

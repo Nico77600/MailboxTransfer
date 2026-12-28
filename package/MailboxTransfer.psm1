@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.1
+    Version : 1.6.2
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -40,7 +40,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ToolVersion = '1.6.1'
+$script:ToolVersion = '1.6.2'
 $script:ToolRoot = $PSScriptRoot
 function Get-PathReparseTag {
     <#
@@ -882,7 +882,8 @@ function Connect-MbtGraph {
     }
     $auth = New-MbtAuth -TenantId $TenantId -ClientId $ClientId -Scopes ([string[]]$Configuration.Auth.Scopes) -CacheFile $Configuration.Auth.CacheFile -Configuration $Configuration -DeviceCode:$DeviceCode -DeviceCodeFile $DeviceCodeFile -ParentWindow $ParentWindow
     Write-MbtLog -Level INFO -Message ('sign-in: {0}, tenant {1}, application {2}, {3}' -f $(if ($UserPrincipalName) { $UserPrincipalName } else { 'no account given' }), $TenantId, $ClientId, $(if ($NoPrompt) { 'no prompt' } elseif ($auth.SignInMethod -eq 'code') { 'with a code' + $(if ($auth.BrokerProblem) { " ($($auth.BrokerProblem))" }) } else { 'with the Windows sign-in window' }))
-    $first = $auth.GetToken($(if ($UserPrincipalName) { $UserPrincipalName }), (-not $NoPrompt), $CancellationToken, [bool]$ForceRefresh)
+    try { $first = $auth.GetToken($(if ($UserPrincipalName) { $UserPrincipalName }), (-not $NoPrompt), $CancellationToken, [bool]$ForceRefresh) }
+    finally { if ($auth.CacheWarning) { Write-MbtLog -Level WARN -Message $auth.CacheWarning; Write-Warning $auth.CacheWarning } }
     $graph = [MailboxTransfer.GraphClient]::new($auth.Provider($(if ($UserPrincipalName) { $UserPrincipalName })), (New-MbtGraphOptions -Configuration $Configuration))
     $script:Session = [pscustomobject]@{
         Auth = $auth; Graph = $graph; Api = [MailboxTransfer.MailboxApi]::new($graph); Configuration = $Configuration
@@ -1179,7 +1180,7 @@ function Get-MbtPrimaryMailboxId {
             $why = "HTTP $($ge.StatusCode) $($ge.ErrorCode)"
         }
     }
-    throw ("Cannot read the primary mailbox id of $UserPrincipalName through Graph ($why; GET /users/{id}/settings/exchange needs the delegated permission User.Read.All). " +
+    throw ("Cannot read the primary mailbox id of $UserPrincipalName through Graph ($why; GET /users/{id}/settings/exchange needs the $(if (Test-MbtAppOnly) { 'application' } else { 'delegated' }) permission User.Read.All). " +
         "Give it with -PrimaryMailboxId MBX:<mailbox guid>@$TenantId. The guids come from Exchange Online PowerShell: Get-MailboxLocation -User $UserPrincipalName " +
         "(MailboxLocationType Primary, MainArchive, AuxArchive).")
 }
@@ -1220,7 +1221,7 @@ function Get-MbtAccessHint {
         signed-in user on that mailbox (FullAccess; it can take up to 60 minutes to apply) and the delegated permissions in the token.
         Mail API: Mail.Read only opens the signed-in user's own mailbox, another one needs Mail.Read.Shared (browse then falls back to the
         import-export listing). Import-export API: MailboxFolder.Read and MailboxItem.Read to browse and export, MailboxFolder.ReadWrite
-        to create folders, MailboxItem.ImportExport to import. Observed with Full Access granted and the five permissions in the token:
+        to create folders, MailboxItem.ImportExport to import. With Full Access granted and the five permissions in the token,
         reads answer, creating a folder and importItem are refused with 403.
     #>
     [CmdletBinding()]
@@ -1237,7 +1238,7 @@ function Get-MbtAccessHint {
     $missing = @($needs | Where-Object { $group = $_; -not @($group | Where-Object { $_ -in $Scopes }).Count } | ForEach-Object { $_[0] })
     $text = ' Access denied on a mailbox that is not the signed-in user''s.'
     if ($Message -match "requires the following permissions: '(?<p>[^']+)'") {
-        $text += " The service says this delegated call needs: $($Matches.p). The .Shared variants do not exist as delegated permissions on Microsoft Graph (checked on a test tenant), so delegated writes to another user's mailbox through the import-export API are not possible:" +
+        $text += " The service says this delegated call needs: $($Matches.p). The .Shared variants do not exist as delegated permissions on Microsoft Graph, so delegated writes to another user's mailbox through the import-export API are not possible:" +
             ' use application permissions (.All) with a certificate for a shared mailbox (-CertificateThumbprint, docs\MailboxTransfer-Guide.md, chapter 4.6).'
     }
     elseif ($missing -and $Scopes) { $text += ' Missing in the token: ' + ($missing -join ', ') + ' (an administrator grants it to the application with admin consent; then sign in again).' }
@@ -1669,10 +1670,17 @@ function Get-MbtBrowseFolder {
         [string[]]$RecoverableItemsFolders,
         [switch]$NoNonMailFolders,
         [switch]$AsTree,
+        # With -Lazy: a list that gets what could not be listed and why (Recoverable Items refused, or none in this mailbox). Without it these notes are warnings.
+        [Collections.Generic.List[string]]$Notes,
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
     $b = Get-MbtBrowser -Location $Location -RecoverableItems:$RecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -NoNonMailFolders:$NoNonMailFolders
-    if ($Lazy) { return $b.ListFolders($Location, $Parent, $CancellationToken) }
+    if ($Lazy) {
+        $said = if ($null -ne $Notes) { $Notes } else { [Collections.Generic.List[string]]::new() }
+        $level = $b.ListFolders($Location, $Parent, $CancellationToken, $said)
+        if ($null -eq $Notes) { foreach ($n in $said) { Write-Warning $n } }
+        return $level
+    }
     $tree = $b.GetFolderTree($Location, $CancellationToken, $null)
     if ($AsTree) { return $tree }
     foreach ($n in $tree.Notes) { Write-Warning $n }
@@ -1705,7 +1713,7 @@ function Find-MbtBrowseFolder {
     if ($found -and $current) { return $current }
     $tree = $b.GetFolderTree($Location, $CancellationToken, $null)
     $folder = $tree.Find($Path)
-    if (-not $folder) { throw "Folder '$Path' not found in this mailbox." }
+    if (-not $folder) { throw ("Folder '$Path' not found in this mailbox." + $(if ([MailboxTransfer.RecoverableItems]::IsPath($Path) -and $tree.Notes.Count) { ' ' + ($tree.Notes -join ' ') })) }
     return $folder
 }
 
@@ -2506,7 +2514,7 @@ function Assert-MbtSignInSettings {
 function Write-MbtJobMessage {
     <# One message of a job (warnings and refusals in yellow, the rest in grey). #>
     param([Parameter(Mandatory)][string]$Text)
-    $status = if ($Text -match 'failed|UNKNOWN|not listed|not created|not imported|throttled|lowered|refused|Unknown') { 'WARN' } else { 'INFO' }
+    $status = if (($Text -replace '(?i)\b0 (failed|unknown|refused)\b') -match 'failed|UNKNOWN|not listed|not created|not imported|throttled|lowered|refused|Unknown') { 'WARN' } else { 'INFO' }
     Write-MbtItem $status $Text
 }
 
@@ -2520,7 +2528,6 @@ function Wait-MbtTransferJob {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Job, [int]$IntervalSeconds = 5)
     $next = [DateTime]::UtcNow.AddSeconds($IntervalSeconds)
-    $lastPhase = ''
     $nextDetail = [DateTime]::MinValue
     $stopSaid = $false
     try {
@@ -2618,7 +2625,7 @@ function Get-MbtReceivedDateAvailability {
         elseif ($token.PSObject.Properties['Scopes']) { $have = @($token.Scopes) }
     }
     if ($null -eq $have -or @($have | Where-Object { $_ -in $mail }).Count) { return [pscustomobject]@{ Available = $true; Reason = '' } }
-    return [pscustomobject]@{ Available = $false; Reason = 'the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant Mail.Read (or Mail.ReadBasic) to the application and sign in again' }
+    return [pscustomobject]@{ Available = $false; Reason = "the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant the application the $(if (Test-MbtAppOnly $Session) { 'application' } else { 'delegated' }) permission Mail.Read (or Mail.ReadBasic) and sign in again" }
 }
 
 function Get-MbtPeriodDateNote {
@@ -2703,6 +2710,7 @@ function Export-MbtMailbox {
         if ($r.ItemsWithoutDate -gt 0) { Write-MbtItem INFO ("{0} item(s) without a date were kept" -f (Format-MbtNumber $r.ItemsWithoutDate)) }
         if ($r.PeriodDate) { Write-MbtItem $(if ($r.PeriodDate -eq 'received') { 'INFO' } else { 'WARN' }) ("period date: {0}" -f $r.PeriodDateText) }
     }
+    if ($r.RecoverableItemsNotRead) { Write-MbtItem WARN "Recoverable Items were NOT read, nothing was exported from them; run the same command again. The service said: $($r.RecoverableItemsNotRead)" }
     if ($r.RecoverableFolders -gt 0) { Write-MbtItem INFO ("Recoverable Items: {0} folder(s) recorded under '{1}'. An import puts them in a normal folder named '{2}', never back into Recoverable Items." -f $r.RecoverableFolders, [MailboxTransfer.RecoverableItems]::TopName, [MailboxTransfer.RecoverableItems]::RestoredName) }
     if ($r.FoldersMoved -gt 0 -or $r.AuxMailboxes.Count -gt 0) {
         Write-MbtItem INFO ("auto-expanding archive: {0} expanded folder(s) (recorded once in the main archive tree), items recorded in {1} auxiliary archive(s): {2}{3}" -f $r.FoldersMoved, $r.AuxMailboxes.Count, ($r.AuxMailboxes -join ', '),
@@ -3272,7 +3280,6 @@ function Show-MbtStoreStatus {
         Write-MbtStep ("{0} mailbox {1}" -f $m.Mailbox.Kind, $m.Mailbox.Id)
         if ($m.Mailbox.Kind -eq 'AuxArchive') { Write-MbtDetail 'auxiliary archive: its items belong to folders recorded once in the main archive tree (shown there, with these items counted)' }
         Write-MbtDetail (($m.Items | Where-Object { $_.Count } | ForEach-Object { "{0} {1} ({2})" -f $_.State, $_.Count, (Format-MbtBytes $_.AnnouncedBytes) }) -join ', ')
-        $shown = 0
         $walk = $null
         $walk = {
             param($node)

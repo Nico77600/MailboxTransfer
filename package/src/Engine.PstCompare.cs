@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5f: comparison of a message written to a PST and read back
+//  Mailbox Transfer - engine: comparison of a message written to a PST and read back
 // -----------------------------------------------------------------------------
 //  What the PST does not keep (PstConvert.NotStored, PidTagMessageSize, PidTagAttachSize, PidTagAttachNumber) is ignored in the
 //  original; what the writer adds when it is missing (message class, conversation topic, times, search key, status, display lines, attachment method

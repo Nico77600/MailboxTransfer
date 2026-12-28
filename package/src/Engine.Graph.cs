@@ -1,8 +1,7 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 1: Microsoft Graph transport
+//  Mailbox Transfer - engine: Microsoft Graph transport
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 0.1.0 (phase 0)
 //  The src\Engine.*.cs files are compiled together by MailboxTransfer.psm1
 //  (Initialize-MbtEngine). Engine.Auth.cs is compiled separately (needs MSAL).
 //

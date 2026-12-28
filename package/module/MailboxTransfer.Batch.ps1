@@ -205,7 +205,6 @@ function Read-MbtBatchCsv {
     $cell = { param($record, [string]$name) $at = $column[$name]; if ($null -ne $at -and $at -lt $record.Fields.Count) { $record.Fields[$at].Trim() } else { '' } }
     $default = if ($DefaultLocation -eq 'All') { 'Both' } else { $DefaultLocation }
     $seen = @{}
-    $files = @{}
     $stores = @{}
     $number = 0
     foreach ($record in @($csv.Records | Select-Object -Skip 1)) {

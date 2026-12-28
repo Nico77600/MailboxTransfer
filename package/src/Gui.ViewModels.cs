@@ -57,7 +57,6 @@ namespace MailboxTransferGui
         public string CountText { get { return IsRoot || count <= 0 ? "" : count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture); } }
         public string SizeText { get { return IsRoot || count <= 0 ? "" : (sizeBytes < 0 ? "size unknown" : FormatBytes(sizeBytes)); } }
         public bool HasPlaceholder { get { return Children.Count == 1 && Children[0].Id == "\u0000placeholder"; } }
-        public bool ShowCheck { get { return !IsRoot; } }
         /// <summary>"Visible" / "Collapsed" as text: WPF converts it, and this file stays free of WPF types.</summary>
         public string CheckVisibility { get { return IsRoot || Id == "\u0000placeholder" ? "Collapsed" : "Visible"; } }
         public string SubVisibility { get { return string.IsNullOrEmpty(Sub) ? "Collapsed" : "Visible"; } }
@@ -100,6 +99,27 @@ namespace MailboxTransferGui
             loaded = false; loading = false;
             Children.Clear();
             Children.Add(new FolderNode("\u0000placeholder", "Reading folders...", 0, -1) { Dim = true, Parent = this });
+        }
+
+        /// <summary>The hidden folder of deleted items (Recoverable Items) at the first level of a mailbox.</summary>
+        public bool IsRecoverable { get; set; }
+
+        /// <summary>Puts one folder before the children already read; the ticks of the others stay.</summary>
+        public void AddFirstChild(FolderNode kid)
+        {
+            kid.Parent = this;
+            Children.Insert(0, kid);
+            if (own) kid.SetAll(true);
+            Refresh();
+            Notify();
+        }
+
+        /// <summary>Takes one folder away, with its ticks; the ticks of the others stay.</summary>
+        public void RemoveChild(FolderNode kid)
+        {
+            if (!Children.Remove(kid)) return;
+            Refresh();
+            Notify();
         }
 
         /// <summary>Gives the children read lazily; they inherit the tick of the folder.</summary>

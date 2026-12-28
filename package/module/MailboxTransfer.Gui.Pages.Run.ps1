@@ -338,7 +338,6 @@ function Show-MbtGuiJobDelete {
 
 function Show-MbtGuiJobDeleteQuestion {
     param([Parameter(Mandatory)]$Entry, [Parameter(Mandatory)]$Info)
-    $g = $script:Gui
     $name = [string](Get-MbtGuiProp $Entry 'Name' '')
     if (-not [bool](Get-MbtGuiProp $Info 'Allowed' $false)) {
         Show-MbtGuiDialog -Title 'This job cannot be deleted' -Body ([string](Get-MbtGuiProp $Info 'Reason' 'The job is kept.')) -Buttons @(@{ Text = 'Close'; Accent = $true })
@@ -633,7 +632,6 @@ function New-MbtGuiDecisionPanel {
 
 function Show-MbtGuiDecisionDialog {
     param($Decision, [ValidateSet('arrived', 'again')][string]$Choice)
-    $g = $script:Gui
     if ($Choice -eq 'arrived') {
         Show-MbtGuiDialog -Title 'Mark it as done?' -Body 'You are telling us the item is already in the folder. We will not send it again.' -Buttons @(@{ Text = 'Cancel' }, @{ Text = 'It arrived: mark done'; Accent = $true; Action = { Resolve-MbtGuiDecision $Decision 'Imported' }.GetNewClosure() })
     } else {
@@ -700,7 +698,6 @@ function New-MbtGuiStepsColumn {
 
 function New-MbtGuiObjectRows {
     param($Objects, [int]$Selected)
-    $g = $script:Gui
     $stack = [Windows.Controls.StackPanel]::new()
     $i = 0
     foreach ($o in $Objects) {
@@ -869,7 +866,6 @@ function Invoke-MbtGuiContinue {
     $job = $g.Job
     if (Test-Path -LiteralPath $job.StopPath) { Remove-Item -LiteralPath $job.StopPath -Force }
     $job.StopAsked = $null; $job.PartExit = $null
-    $req = New-MbtGuiRequest -Task $s.Task
     # a job of the command line runs again by its name; the others are built again from the state of the console
     if ($job.ContainsKey('ResumeArguments') -and $job.ResumeArguments) { $job.Queue.Enqueue([pscustomobject]@{ Title = 'Continue'; Arguments = $job.ResumeArguments }) }
     else { foreach ($c in (Get-MbtGuiCommand -Task $s.Task -S $s -Job $job)) { $job.Queue.Enqueue($c) } }
@@ -1067,8 +1063,6 @@ function New-MbtGuiTiles {
 
 function New-MbtGuiErrorBlock {
     param($Run, [string]$Fallback)
-    $g = $script:Gui
-    $raw = if ($Run.Error) { $Run.Error.Msg + $(if ($Run.Error.Tech) { "`n" + $Run.Error.Tech } else { '' }) } else { $Fallback }
     $m = ConvertTo-MbtGuiMessage $(if ($Run.Error) { "$($Run.Error.Code) $($Run.Error.Msg) $($Run.Error.Tech)" } else { $Fallback })
     $text = if ($Run.Error -and $Run.Error.Msg) { $Run.Error.Msg } else { $m.Text }
     if ($Run.Result -and $Run.Result.Reason -eq 'signin-required') { $text = 'Your sign-in has expired. Sign in again to continue. Nothing is lost.' }
@@ -1154,8 +1148,8 @@ function New-MbtGuiImportDone {
             $list = @($run.Decisions | ForEach-Object {
                     $d = $_
                     $btns = [Windows.Controls.WrapPanel]::new(); $btns.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-                    $btns.Children.Add((New-GuiButton -Text 'It arrived' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'arrived' }.GetNewClosure())) | Out-Null
-                    $btns.Children.Add((New-GuiButton -Text 'Send it again' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'again' }.GetNewClosure())) | Out-Null
+                    $btns.Children.Add((New-GuiButton -Text 'It arrived: mark done' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'arrived' }.GetNewClosure())) | Out-Null
+                    $btns.Children.Add((New-GuiButton -Text 'It did not arrive: send again' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'again' }.GetNewClosure())) | Out-Null
                     New-GuiMessage -Kind warn -Icon warn -Text "**$($d.Title)**: $($d.Msg) Is it already in the mailbox?" -After @($btns)
                 })
             $bulk = New-GuiButton -Text 'Send again every item that was not found' -Small -OnClick { Show-MbtGuiBulkDialog }

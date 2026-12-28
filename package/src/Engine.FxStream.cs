@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 4c: streams of FastTransfer data (values read lazily, messages written as a stream)
+//  Mailbox Transfer - engine: streams of FastTransfer data (values read lazily, messages written as a stream)
 // -----------------------------------------------------------------------------
 //  The memory used to move an item must not depend on its size (a 1 GiB attachment must not need 1 GiB of RAM, several times).
 //  Everything big is therefore handled as a STREAM that can be opened again, never as a byte[]:
@@ -738,7 +738,6 @@ namespace MailboxTransfer
     public sealed class FxMessageSource : IFxStreamSource
     {
         readonly FxMessage _message;
-        readonly FxEnvelope _envelope;
         readonly long _payload;
         readonly List<FxEnvelopeEntry> _layout;
         readonly long _length;
@@ -748,7 +747,7 @@ namespace MailboxTransfer
         public FxMessageSource(FxMessage message, FxEnvelope envelope)
         {
             if (message == null) throw new ArgumentNullException("message");
-            _message = message; _envelope = envelope;
+            _message = message;
             if (envelope == null) { _payload = FxCodec.PayloadLength(message); _length = _payload; }
             else
             {

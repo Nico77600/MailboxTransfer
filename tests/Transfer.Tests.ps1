@@ -1602,6 +1602,8 @@ Describe 'Invoke-MailboxTransfer.ps1 (against the fake service)' {
         $text | Should -Match 'import finished: 10 items imported'
         $text | Should -Match '1 import session\(s\) created'
         $text | Should -Not -Match '(?m)^ {6}x {2}\S'
+        # a plan where nothing failed is not a warning
+        $text | Should -Match '(?m)^ {6}- {2}plan: 10 items added to the job'
         $svc.ItemsOf($script:Dst).Count | Should -Be 10
         $status = Invoke-Entry $svc @{ Mode = 'Status'; StorePath = $store }
         $status | Should -Match 'Primary mailbox MBX:11111111'

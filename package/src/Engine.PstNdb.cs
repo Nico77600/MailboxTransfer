@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5a: MS-PST, NDB layer (our own implementation, Unicode PST, bCryptMethod NDB_CRYPT_NONE)
+//  Mailbox Transfer - engine: MS-PST, NDB layer (our own implementation, Unicode PST, bCryptMethod NDB_CRYPT_NONE)
 // -----------------------------------------------------------------------------
 //  PstFormat       constants, NID / BID helpers, the CRC of MS-PST 5.3, the signature of 5.5
 //  PstNode         a node being assembled: data (raw stream or leaf blocks of a heap) + subnodes, written by PstNdbWriter
@@ -20,8 +20,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
 
 namespace MailboxTransfer
 {
@@ -535,7 +533,6 @@ namespace MailboxTransfer
             if (type != 0 && type != PstFormat.NtInternal && Rgnid[type] < index) Rgnid[type] = index;
         }
 
-        public int NodeCount { get { return _nbt.Count; } }
 
         /// <summary>Writes a node and registers it in the NBT.</summary>
         public void WriteTopLevelNode(uint nid, PstNode n, uint nidParent)

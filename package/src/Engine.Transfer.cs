@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 6: what the export and import engines share
+//  Mailbox Transfer - engine: what the export and import engines share
 // -----------------------------------------------------------------------------
 //  - TransferMetrics / TransferSnapshot: bytes, items, rates (overall and recent), failures, throttling answers (429).
 //  - TransferJob: a job runs on its own threads inside the engine (a PowerShell script block called from another thread
@@ -8,8 +8,7 @@
 //  - ImportSessionPool: one import session per target mailbox, reused for every item until shortly before it expires.
 //  - StorePreviews: what the browser of the store shows of an item (from the FastTransfer reader).
 //
-//  Context: this is the owner's own tooling to migrate or back up Exchange Online mailboxes that the operator is authorised to
-//  access (delegated consent of the mailbox user); the scripts of the repository only target a private test tenant.
+//  Context: migration and backup of mailboxes that the operator is authorised to access.
 //  Throttling policy: compliance, not evasion. Retry-After is honoured exactly (GraphClient), one 429 / 503 stops every worker
 //  until its delay is over, the concurrency is halved on 429 / 503 and grows back slowly, and it never exceeds the documented
 //  4 concurrent requests per mailbox. One application and one identity only: nothing here multiplies the quota.

@@ -25,6 +25,7 @@ function ConvertTo-MbtGuiFolderNode {
         $gname = if ($wk -and $glyphs.ContainsKey($wk.ToLowerInvariant())) { $glyphs[$wk.ToLowerInvariant()] } else { 'folder' }
         $n.Glyph = Get-MbtGlyph $gname
         $n.Tag = $f
+        if ($f.Recoverable -and $f.Path -eq [MailboxTransfer.RecoverableItems]::TopName) { $n.IsRecoverable = $true; $n.Glyph = Get-MbtGlyph 'trash'; $n.Sub = 'Deleted mail that Exchange still keeps' }
         if ($f.MoveText) { $n.Sub = [string]$f.MoveText }
         if ($f.State -eq 'ContentNotAvailable') { $n.Dim = $true; $n.Sub = 'Not ready: Microsoft is still moving this folder' }
         if ($f.ChildFolderCount -gt 0) { $n.MarkNotRead() }
@@ -307,19 +308,27 @@ function New-MbtGuiRealEngine {
         $root = Get-MbtGuiRootNode $Node
         $loc = $root.Tag.Location
         $parent = if ($Node.IsRoot) { $null } else { $Node.Tag }
-        if ($root.Kind -in 'pst', 'store', 'eml') { & $script:Gui.Engine.SourceChildren $root $Node $OnDone $OnError; return }
+        if ($root.Kind -in 'pst', 'store', 'eml') { & (Get-MbtGuiCurrent).Engine.SourceChildren $root $Node $OnDone $OnError; return }
         # "Include deleted items": Recoverable Items appear at the first level, with the folders of the default set (Deletions, Purges, Versions, DiscoveryHolds) below them
-        $deleted = [bool]$script:Gui.S.RecoverableItems
+        $deleted = [bool](Get-MbtGuiCurrent).S.RecoverableItems
         Start-MbtGuiWork -Worker $worker -Arguments @($loc, $parent, $deleted) -OnError $OnError -Script {
             param($loc, $parent, $deleted)
-            $names = [MailboxTransfer.RecoverableItems]::DefaultFolders
-            if ($parent) { @(Get-MbtBrowseFolder -Location $loc -Lazy -Parent $parent -RecoverableItems:$deleted -RecoverableItemsFolders $names) } else { @(Get-MbtBrowseFolder -Location $loc -Lazy -RecoverableItems:$deleted -RecoverableItemsFolders $names) }
-        } -OnDone { param($folders) & $OnDone @(ConvertTo-MbtGuiFolderNode $folders) }.GetNewClosure()
+            $p = @{ Location = $loc; Lazy = $true; RecoverableItems = $deleted; RecoverableItemsFolders = [MailboxTransfer.RecoverableItems]::DefaultFolders; Notes = [Collections.Generic.List[string]]::new() }
+            if ($parent) { $p.Parent = $parent }
+            $folders = @(Get-MbtBrowseFolder @p)
+            [pscustomobject]@{ Folders = $folders; Notes = $p.Notes.ToArray() }
+        } -OnDone {
+            param($result)
+            $answer = @($result)[0]
+            # Recoverable Items first: a mailbox may have more folders than the tree shows at once
+            $nodes = @(ConvertTo-MbtGuiFolderNode $answer.Folders | Sort-Object -Stable { -not $_.IsRecoverable })
+            & $OnDone $nodes @($answer.Notes)
+        }.GetNewClosure()
     }.GetNewClosure()
 
     $e.Items = { param($Node, $Token, $OnDone, $OnError)
         $root = Get-MbtGuiRootNode $Node
-        if ($root.Kind -in 'pst', 'store', 'eml') { & $script:Gui.Engine.SourceItems $root $Node $Token $OnDone $OnError; return }
+        if ($root.Kind -in 'pst', 'store', 'eml') { & (Get-MbtGuiCurrent).Engine.SourceItems $root $Node $Token $OnDone $OnError; return }
         $headersOnly = [bool]$root.HeadersOnly
         Start-MbtGuiWork -Worker $worker -Arguments @($root.Tag.Location, $Node.Tag, $Token) -OnError $OnError -Script {
             param($loc, $folder, $token)
@@ -328,15 +337,16 @@ function New-MbtGuiRealEngine {
             param($pages)
             $pg = @($pages)[0]
             $rows = @($pg.Items | ForEach-Object { ConvertTo-MbtGuiMessageRow $_ $headersOnly })
-            $note = $null
-            if ($pg.State -eq 'ContentNotAvailable') { $note = "Not ready. $($pg.StateMessage) The folder is not empty or lost; ask again later." }
-            & $OnDone ([pscustomobject]@{ Rows = $rows; Next = $pg.NextToken; Total = $Node.Count; Note = $note })
+            $note = $null; $kind = 'info'
+            if ($pg.State -eq 'ContentNotAvailable') { $note = "Not ready. $($pg.StateMessage) The folder is not empty or lost; ask again later."; $kind = 'warn' }
+            elseif (@($pg.Notes).Count) { $note = @($pg.Notes) -join "`n" }
+            & $OnDone ([pscustomobject]@{ Rows = $rows; Next = $pg.NextToken; Total = $Node.Count; Note = $note; NoteKind = $kind })
         }.GetNewClosure()
     }.GetNewClosure()
 
     $e.Preview = { param($Row, $Node, $OnDone, $OnError)
         $root = Get-MbtGuiRootNode $Node
-        if ($root.Kind -in 'pst', 'store', 'eml') { & $script:Gui.Engine.SourcePreview $root $Node $Row $OnDone $OnError; return }
+        if ($root.Kind -in 'pst', 'store', 'eml') { & (Get-MbtGuiCurrent).Engine.SourcePreview $root $Node $Row $OnDone $OnError; return }
         $label = "$($root.Name) / $($Node.Name)"
         Start-MbtGuiWork -Worker $worker -Arguments @($root.Tag.Location, $Row.Tag) -OnError $OnError -Script {
             param($loc, $item)

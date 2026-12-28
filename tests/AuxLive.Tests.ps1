@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
-    Mailbox Transfer - tests of what the first live auxiliary archive showed (lab tenant, 2026-10-31): a folder being moved to an auxiliary archive
+    Mailbox Transfer - tests of the auxiliary archives as the service has them: a folder being moved to an auxiliary archive
     exists there as a skeleton whose items cannot be queried yet (500 "Cannot query rows in a table"); the same folder has the same folder entry key
     in the id in the main archive and in the auxiliary archive; the import-export API gives no folder size (-1).
     Covers: the decoding of the ids, the classification and bounded retry of the "not now" answers, the browse state ContentNotAvailable, the
@@ -102,7 +102,7 @@ AfterAll {
 
 Describe 'Exchange ids: the folder entry key and the message entry key' {
     BeforeAll {
-        # ids read on the lab tenant 2026-10-31: the same folders in the main archive (1a2b3c04...) and in its first auxiliary archive (1a2b3c06...)
+        # ids in the format of the service: the same folders in the main archive (1a2b3c04...) and in its first auxiliary archive (1a2b3c06...)
         $script:LiveArchiveCopy = 'AAMkADFhMmIzYzA0LTVlN2YtNGExYi05YzJkLTNlNGY1YTZiN2M4ZAAuAAAAAAAIunku9_YeRaf6Vg0UW2VeAQAaKzwHXn9KG5wtPk9aa3yNAACZfyuDAAA='
         $script:LiveAuxCopy = 'AAMkADFhMmIzYzA2LTVlN2YtNGExYi05YzJkLTNlNGY1YTZiN2M4ZAAuAAAAAAACUb1kK9FBTLKOOG_77-D5AQAaKzwHXn9KG5wtPk9aa3yNAACZfyuDAAA='
         $script:LiveArchiveClients = 'AAMkADFhMmIzYzA0LTVlN2YtNGExYi05YzJkLTNlNGY1YTZiN2M4ZAAuAAAAAAAIunku9_YeRaf6Vg0UW2VeAQAaKzwHXn9KG5wtPk9aa3yNAACZfyuXAAA='

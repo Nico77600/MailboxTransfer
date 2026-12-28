@@ -28,7 +28,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.1 (console)
+    Version : 1.6.2 (console)
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -142,15 +142,16 @@ if (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityManifest) {
     # The module does not repeat this warning in the same process.
     [AppDomain]::CurrentDomain.SetData('MailboxTransfer.UnverifiedTreeWarned', $true)
 }
-$script:ConsoleVersion = '1.6.1'
+$script:ConsoleVersion = '1.6.2'
 $packageRoot = $PSScriptRoot
-foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') {
-    . (Join-Path $packageRoot "module\MailboxTransfer.Gui.$f.ps1")
-}
+if ($DocScenario) { $Demo = $true }
+$modules = @('Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Engine')
+# the demo data and the pages of the documentation are read only for -Demo and -DocScenario
+if ($Demo) { $modules += 'Fake', 'Scenarios' }
+foreach ($f in $modules) { . (Join-Path $packageRoot "module\MailboxTransfer.Gui.$f.ps1") }
 $script:GuiRoot = $packageRoot
 $script:GuiDevelopmentMode = [bool]$DevelopmentMode
 
-if ($DocScenario) { $Demo = $true }
 $entry = Join-Path $packageRoot 'Invoke-MailboxTransfer.ps1'
 if (-not $WorkFolder) { $WorkFolder = if ($env:MAILBOXTRANSFER_WORK_FOLDER) { $env:MAILBOXTRANSFER_WORK_FOLDER } else { Join-Path $env:LOCALAPPDATA 'MailboxTransfer' } }
 Initialize-MbtGuiTypes

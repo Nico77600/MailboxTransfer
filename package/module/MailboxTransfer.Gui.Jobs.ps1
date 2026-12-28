@@ -590,7 +590,6 @@ function Start-MbtGuiProcess {
     param([Parameter(Mandatory)][hashtable]$Job)
     if ($Job.Queue.Count -eq 0) { return $false }
     $cmd = $Job.Queue.Dequeue()
-    $exe = (Get-Process -Id $PID).Path
     $arguments = [Collections.Generic.List[string]]::new()
     $arguments.AddRange([string[]]@('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $Job.EntryScript))
     if ($script:GuiDevelopmentMode) { $arguments.Add('-DevelopmentMode') }
@@ -648,9 +647,9 @@ function Step-MbtGuiJob {
         One tick of the job: new event lines into the run model, and the end of the child process. Returns the number of events applied.
         A child that ends without a result event (killed, crashed) gives a result of its exit code, so the page never waits for ever.
     #>
-    param([Parameter(Mandatory)][hashtable]$Job, [Parameter(Mandatory)]$Run, [int]$MaxLines = 400)
+    param([Parameter(Mandatory)][hashtable]$Job, [Parameter(Mandatory)]$Run)
     $n = 0
-    $tail = Read-MbtGuiEventTail -Path $Job.EventsPath -Offset $Job.Offset -MaxLines $MaxLines
+    $tail = Read-MbtGuiEventTail -Path $Job.EventsPath -Offset $Job.Offset
     $Job.Offset = $tail.Offset
     foreach ($line in $tail.Lines) {
         $evt = ConvertFrom-MbtGuiEventLine $line

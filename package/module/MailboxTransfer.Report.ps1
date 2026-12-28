@@ -607,7 +607,6 @@ function ConvertTo-MbtJobReportHtml {
     param([Parameter(Mandatory)]$Model, [string]$TemplatePath, [string]$Version = '')
     Set-StrictMode -Version Latest
     $enc = { param($V) ConvertTo-MbtHtmlText $V }
-    $en = [Globalization.CultureInfo]::InvariantCulture
     $templateFile = if ($TemplatePath) { $TemplatePath } else { Join-Path (Split-Path $PSScriptRoot -Parent) 'templates\Report.template.html' }
     $template = if (Test-Path -LiteralPath $templateFile -PathType Leaf) { [IO.File]::ReadAllText($templateFile, [Text.Encoding]::UTF8) }
         else { '<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>{{TITLE}}</title></head><body><h1>{{TITLE}}</h1><p>{{SUBTITLE}}</p><div>{{META}}</div><div>{{TILES}}</div>{{NEXT}}{{ERRORS}}{{STEPS}}{{CHRONOLOGY}}{{FOLDERS}}{{WARNINGS}}{{FILES}}<p>{{GENERATED}}</p></body></html>' }

@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 13b: text of an HTML body
+//  Mailbox Transfer - engine: text of an HTML body
 // -----------------------------------------------------------------------------
 //  Exchange keeps ONE body (HTML) and builds the text alternative when MIME is asked for. MapiToMime does the same when a message has an HTML
 //  body and no plain text one.

@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 17: choosing folders of a PST or of a folder of .eml files (-IncludeFolder / -ExcludeFolder)
+//  Mailbox Transfer - engine: choosing folders of a PST or of a folder of .eml files (-IncludeFolder / -ExcludeFolder)
 // -----------------------------------------------------------------------------
 //  FolderFilter   the folder paths the operator ticked or typed. A path is the slash separated path of the folder below the top of the
 //                 source ("Inbox/Projects"; for a PST below "Top of Personal Folders", for .eml files below the chosen folder).
@@ -12,7 +12,6 @@
 //  A folder that is not taken is left out; its subfolders are still looked at (they can be selected by their own pattern). The folders
 //  above a taken folder are created in the target when they are not there (empty), as the tree needs them.
 // =============================================================================
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -47,8 +46,6 @@ namespace MailboxTransfer
         }
 
         public bool IsActive { get { return _include.Count > 0 || _exclude.Count > 0; } }
-        public IEnumerable<string> Includes { get { return _include.Select(p => p.Text); } }
-        public IEnumerable<string> Excludes { get { return _exclude.Select(p => p.Text); } }
 
         public static string Normalize(string path)
         {

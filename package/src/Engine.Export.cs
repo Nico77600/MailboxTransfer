@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 7: export of a whole mailbox into the store
+//  Mailbox Transfer - engine: export of a whole mailbox into the store
 // -----------------------------------------------------------------------------
 //  Phases of an ExportJob (all in the engine, on its own threads):
 //    tree       folder tree of the mailbox -> store (mailbox, folders)
@@ -21,7 +21,7 @@
 //  folder is listed, whatever its announced item count (an expanded folder may announce none). Kind AuxArchive exports one auxiliary archive by
 //  itself (its own tree); a folder it holds that the main archive tree already records is not recorded a second time.
 //
-//  A folder being moved to an auxiliary archive (measured live 2026-10-31): the auxiliary archive lists the folder skeleton first and the items later; the
+//  A folder being moved to an auxiliary archive: the auxiliary archive lists the folder skeleton first and the items later; the
 //  items of such a folder answer 500 "Cannot query rows in a table" there while the main archive still holds them. The listing is asked again a bounded number
 //  of times (MailboxApi.ContentAttempts), then the folder is DEFERRED (ExportResult.FoldersDeferred: path, mailbox, the message of the service), never counted as
 //  empty; the other folders go on. The same folder in the main archive and in an auxiliary archive is recognised by its folder entry key (the folder part of the
@@ -284,6 +284,8 @@ namespace MailboxTransfer
         public bool Completed;
         /// <summary>Recoverable Items: the folders recorded (the root included) in this run.</summary>
         public int RecoverableFolders;
+        /// <summary>Recoverable Items were asked for and the service refused them: why. Null when they were read, not asked for, or when the mailbox has none.</summary>
+        public string RecoverableItemsNotRead;
         /// <summary>Auto-expanding archive: folders of the main archive whose items live in an auxiliary archive, those mailboxes, and the items recorded in them (this run).</summary>
         public int FoldersMoved;
         public List<string> AuxMailboxes = new List<string>();
@@ -296,8 +298,8 @@ namespace MailboxTransfer
         public long ItemsDeduplicated, ItemsRehomed;
         /// <summary>Deferred folders that were asked once because the location kept refusing (ExportOptions.NotReadyTrip).</summary>
         public int FoldersDeferredFast;
-        /// <summary>Something is left for another run of the same command: a deferred folder, a folder not listed, a failed item, or the run did not finish. Entry script exit code 2.</summary>
-        public bool NeedsAnotherRun { get { return !Completed || Failed > 0 || FoldersNotListed > 0 || FoldersDeferred.Count > 0; } }
+        /// <summary>Something is left for another run of the same command: a deferred folder, a folder not listed, Recoverable Items not read, a failed item, or the run did not finish. Entry script exit code 2.</summary>
+        public bool NeedsAnotherRun { get { return !Completed || Failed > 0 || FoldersNotListed > 0 || FoldersDeferred.Count > 0 || RecoverableItemsNotRead != null; } }
     }
 
     /// <summary>A folder the export could not list because its content is not available yet.</summary>
@@ -362,7 +364,7 @@ namespace MailboxTransfer
         /// A store holds mailboxes of one source: the Exchange Server it was filled from, or Exchange Online. A run that reads another source is refused, so that a job continued from its store
         /// never reads Exchange Online when its mailboxes are on an Exchange Server (and the other way round), and two sources never end up in one store.
         /// </summary>
-        static void CheckSource(MailboxApi api, ExportStore store, ExportOptions options)
+        static void CheckSource(MailboxApi api, ExportStore store)
         {
             string[] was = ParseSourceServer(store.GetExportOption(SourceServerOption));
             string now = SourceServerOf(api);
@@ -399,7 +401,7 @@ namespace MailboxTransfer
             if (options.BatchItems < 1 || options.BatchItems > MailboxApi.MaxExportBatch)
                 throw new ArgumentOutOfRangeException("options", "BatchItems must be between 1 and " + MailboxApi.MaxExportBatch + ".");
             options.Period = ArrivalPeriod.OrNull(options.Period);
-            CheckSource(api, store, options);
+            CheckSource(api, store);
             var job = new ExportJob(api, store, options);
             job.Begin(job.Run);
             return job;
@@ -502,7 +504,7 @@ namespace MailboxTransfer
 
         /// <summary>
         /// Recoverable Items are not in the top-level listing of the import-export API: when the export asks for them (IncludeRecoverableItems, a FolderPath below
-        /// "Recoverable Items", or a plan whose folders are not in the tree) they are read by their well-known name and added to the tree under the top folder
+        /// "Recoverable Items", or a plan whose folders are not in the tree) they are read apart (MailboxApi.GetRecoverableItemsTree) and added to the tree under the top folder
         /// "Recoverable Items". A plan names its folders: every folder of Recoverable Items is read, and the subtree of the root only takes the folders asked for (the default set,
         /// or RecoverableItemsFolders) unless the plan names a folder itself.
         /// </summary>
@@ -520,6 +522,12 @@ namespace MailboxTransfer
             catch (GraphException ex) when (ex.StatusCode == 404)
             {
                 Log("Recoverable Items: this mailbox has none (HTTP 404 " + ex.ErrorCode + ")");
+                return tree;
+            }
+            catch (GraphException ex) when (ex.StatusCode != 401 && !byPath)
+            {
+                _result.RecoverableItemsNotRead = ex.Message;
+                Problem("Recoverable Items were not read, nothing is exported from them: " + ex.Message);
                 return tree;
             }
             if (byPlan)

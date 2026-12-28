@@ -45,13 +45,18 @@ function Get-MbtGuiFakeTree {
     <# A mailbox with its two places: Primary and Archive (the part of the archive that Microsoft is still filling is merged into the Archive tree). -Recoverable: with Recoverable Items (the box "Include deleted items"). #>
     param([switch]$Recoverable)
     $f = { param($id, $name, $glyph, $count, $gib, $kids = @()) New-MbtGuiFakeNode -Id $id -Name $name -Glyph $glyph -Count $count -SizeGiB $gib -Kids $kids }
-    $deleted = @()
-    if ($Recoverable) { $deleted = @(& $f 'rec' 'Recoverable Items' folder 0 0 @((& $f 'rec-del' 'Deletions' trash 24 0.12), (& $f 'rec-pur' 'Purges' trash 4 0.02), (& $f 'rec-ver' 'Versions' folder 0 0), (& $f 'rec-dis' 'DiscoveryHolds' folder 0 0))) }
+    $deleted = @(); $deletedOld = @()
+    if ($Recoverable) {
+        $deleted = @(& $f 'rec' 'Recoverable Items' trash 0 0 @((& $f 'rec-del' 'Deletions' folder 24 0.12), (& $f 'rec-pur' 'Purges' folder 4 0.02), (& $f 'rec-ver' 'Versions' folder 0 0), (& $f 'rec-dis' 'DiscoveryHolds' folder 0 0)))
+        $deletedOld = @(& $f 'rea' 'Recoverable Items' trash 0 0 @((& $f 'rea-del' 'Deletions' folder 118 0.4), (& $f 'rea-pur' 'Purges' folder 12 0.05), (& $f 'rea-ver' 'Versions' folder 0 0)))
+        foreach ($n in @($deleted) + @($deletedOld)) { $n.IsRecoverable = $true; $n.Sub = 'Deleted mail that Exchange still keeps' }
+    }
     $primary = New-MbtGuiFakeNode -Id 'r-p' -Name 'Adele Vance - Primary mailbox' -Glyph person -Count 0 -SizeGiB 0 -Root -Kind primary -Sub 'adele.vance@contoso.com' -Kids @(
+        $deleted
         (& $f 'inbox' 'Inbox' mail 1284 2.1 @((& $f 'projects' 'Projects' folder 598 1.4 @((& $f 'p-c' 'Contoso Rollout' folder 410 1.0), (& $f 'p-f' 'Fabrikam Pilot' folder 188 0.4)))))
-        (& $f 'sent' 'Sent Items' send 842 1.2), (& $f 'drafts' 'Drafts' pencil 3 0.02), (& $f 'cal' 'Calendar' cal 214 0.05), (& $f 'contacts' 'Contacts' people 96 0.01), (& $f 'del' 'Deleted Items' trash 57 0.2)
-        $deleted)
+        (& $f 'sent' 'Sent Items' send 842 1.2), (& $f 'drafts' 'Drafts' pencil 3 0.02), (& $f 'cal' 'Calendar' cal 214 0.05), (& $f 'contacts' 'Contacts' people 96 0.01), (& $f 'del' 'Deleted Items' trash 57 0.2))
     $archive = New-MbtGuiFakeNode -Id 'r-a' -Name 'Archive' -Glyph archive -Count 0 -SizeGiB 0 -Root -Kind archive -Sub 'In-Place Archive' -Kids @(
+        $deletedOld
         (& $f 'old' 'Old Mail' folder 9210 31.4 @((& $f 'y19' '2019' folder 3120 10.1), (& $f 'y20' '2020' folder 3380 11.7), (& $f 'y21' '2021' folder 2710 9.6), (& $f 'x-18' '2018' folder 204 -1), (& $f 'x-17' '2017' folder 74 -1)))
         (& $f 'fin' 'Finance' folder 860 3.9 @((& $f 'fin-b' 'Budgets' folder 212 0.9))))
     # what Microsoft keeps in another part of a very big archive (2018, 2017) appears in the Archive tree at its path: its details come after the export
@@ -211,7 +216,9 @@ function New-MbtGuiFakeEngine {
         if ($hasArchive) { $locs += [pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive. Counts appear as you open folders.'; Root = 'r-a'; MailboxId = "EWS:$Address#archive"; Filling = $false } }
         & $OnDone ([pscustomobject]@{ Account = $(if ($User) { $User } else { Get-MbtGuiWindowsAccount }); Url = "https://$(Get-MbtGuiServerHost $Server)/EWS/Exchange.asmx"; Locations = $locs; Archive = [pscustomobject]@{ State = $(if ($hasArchive) { 'Known' } else { 'None' }); Detail = '' } }) }.GetNewClosure()
     $engine.ExchangeDisconnect = { }
-    $engine.Children = { param($Node, $OnDone, $OnError) & $OnDone @() }
+    $engine.Children = { param($Node, $OnDone, $OnError)
+        $same = Get-MbtGuiFakeTree -Recoverable:([bool]$script:Gui.S.RecoverableItems) | Where-Object { $Node.IsRoot -and $_.Id -eq $Node.Id } | Select-Object -First 1
+        & $OnDone $(if ($same) { @($same.Children) } else { @() }) @() }
     $engine.Items = { param($Node, $Token, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Rows = (Get-MbtGuiFakeItems $Node); Next = $null; Total = $Node.Count; Note = $null }) }
     $engine.Preview = { param($Row, $Node, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakePreview $Row $Node) }
     $engine.OpenSource = { param($Kind, $Path, $OnDone, $OnError)

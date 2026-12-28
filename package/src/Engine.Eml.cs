@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 15: EML export (live mailbox, export store, PST) and comparison of two MIME messages
+//  Mailbox Transfer - engine: EML export (live mailbox, export store, PST) and comparison of two MIME messages
 // -----------------------------------------------------------------------------
 //  EmlExporter.Run(source, options)   one pipeline for every source: folder tree -> directory tree, one .eml per message, a manifest
 //                                     (manifest.jsonl, one JSON line per message: id, folder, file, subject, size, SHA-256, dates, state),

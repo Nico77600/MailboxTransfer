@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: Reference guide
-version: 1.6.1
+version: 1.6.2
 author: Nicolas Fabert
-updated: 2026-12-11
+updated: 2026-12-28
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---
@@ -26,12 +26,11 @@ scope: Export only reads · Import only adds
 
 ### What is in the package
 
-```cards
-terminal | Entry script | `Invoke-MailboxTransfer.ps1`: every mode on the command line. The console runs it as a child process for every long job.
-file | Console | `Start-MailboxTransferConsole.ps1` and `MailboxTransfer.Gui*.ps1/.xaml`: the WPF window. `-Demo` runs it on made-up data.
-gear | Engine | `MailboxTransfer.psm1` and `src\Engine.*.cs`, compiled in memory at first use (a few seconds). Nothing is installed.
-database | Store | `lib\sqlite`: SQLite for the export store (see THIRD-PARTY-NOTICES.md).
-```
+<!-- cards: terminal file gear database -->
+- **Entry script**: `Invoke-MailboxTransfer.ps1`: every mode on the command line. The console runs it as a child process for every long job.
+- **Console**: `Start-MailboxTransferConsole.ps1` and `MailboxTransfer.Gui*.ps1/.xaml`: the WPF window. `-Demo` runs it on made-up data.
+- **Engine**: `MailboxTransfer.psm1` and `src\Engine.*.cs`, compiled in memory at first use (a few seconds). Nothing is installed.
+- **Store**: `lib\sqlite`: SQLite for the export store (see THIRD-PARTY-NOTICES.md).
 
 The engine has its own Graph client, store, PST writer, reader, checker and repair, and EML writer and parser. No Outlook, Exchange Online PowerShell or third-party PST component.
 
@@ -130,10 +129,11 @@ The hidden part of a mailbox where Exchange keeps deleted, purged and changed it
 | Missing folder | Default set: noted. Explicit list: a problem. |
 | Restore | To `Restored deleted items/<name>` (chapter 7). |
 
-<details><summary>How the API exposes Recoverable Items (measured 2026-11-09)</summary>
+<details><summary>How the API exposes Recoverable Items</summary>
 
 - The top-level folder listing does **not** list it. `GET .../folders/{id}`, `/items` and `/childFolders` work on its root and below.
 - Well-known names work as folder ids: `recoverableitemsroot`, `recoverableitemsdeletions`, `recoverableitemspurges`, `recoverableitemsversions`, `recoverableitemsdiscoveryholds`. The ids equal the Mail API's.
+- An **archive** refuses these names. Its Recoverable Items folder sits beside the top of its folder tree: the tool finds it from the parent of `msgfolderroot`. Browse and Export do the same for both.
 - The root has six folders: `Calendar Logging`, `Deletions`, `DiscoveryHolds`, `Purges`, `SubstrateHolds`, `Versions`. `exportItems` works on their items.
 - There is no `PidTagDeletedOn`: the deletion time is the last modification time.
 - The listing also returns non-messages (appointments), unlike the Mail API.
@@ -457,13 +457,16 @@ With `-MailboxCsv`, `-OutputPst` is a folder (one `<address>.pst` each) or a `.p
 
 | | **Me** (delegated sign-in) | **The application (certificate)** (app-only sign-in) |
 |---|---|---|
+| Its permissions | **Delegated permissions** of the app registration | **Application permissions** of the app registration |
 | Who signs in | The operator, with their own Microsoft 365 work account. | Nobody. A certificate proves the app registration's identity. |
 | How | The Windows sign-in window, or a code on another device. MFA and Conditional Access apply. | Private key on the machine that runs the tool: `Cert:\CurrentUser\My` (workstation), then `LocalMachine\My` (server), or a `.pfx` in memory. |
-| What it can do | The overlap of the app registration's permissions and the account's own Exchange rights. | The application permissions, tenant-wide or limited by Exchange RBAC. |
+| What it can do | The overlap of the delegated permissions and the account's own Exchange rights. | The application permissions, tenant-wide or limited by Exchange RBAC. |
 | Mailboxes | Own mailbox (primary and archive); shared or other mailboxes with **FullAccess**, primary only, read only. | With admin consent: **every mailbox** of the tenant, primary and archive, read and add. With RBAC: the mailboxes of one management scope. |
 | Copy to another mailbox | Not offered. | ✓ |
 | Token | Per Windows user: DPAPI cache and Windows broker. Later runs are silent. | In memory only. Nothing written to disk. |
 | Use it for | Your own mailbox; reading a shared mailbox. | Import into a shared or other mailbox, Copy, scheduled or bulk jobs, another mailbox's archive. |
+
+The two lists are separate: a delegated permission does nothing for the application, and an application permission does nothing for Me.
 
 With Me, the tool never gets more than the person has. With the certificate, whoever can use the private key holds its power: the operator's Windows profile on a workstation; the accounts granted *Read* on the key, and the server's administrators, on a server. The key is created non-exportable ([Setup guide, chapter 6](MailboxTransfer-Setup.md)).
 
@@ -474,7 +477,7 @@ With Me, the tool never gets more than the person has. With the certificate, who
 | Any other | — | — |
 
 > [!WARNING]
-> After admin consent, **any user of the tenant** can sign in to the app registration. To limit it to named operators: Entra ID › *Enterprise applications* › Mailbox Transfer › *Properties* › **Assignment required: Yes**, then *Users and groups* › add the operators or their group.
+> After admin consent, **any user of the tenant** can sign in to the app registration. To limit it to named operators: Entra ID › *Enterprise apps* › Mailbox Transfer › *Properties* › **Assignment required? Yes**, then *Users and groups* › add the operators or their group.
 
 ### Rules common to both modes
 
@@ -491,15 +494,15 @@ With Me, the tool never gets more than the person has. With the certificate, who
 - The window opens over the console window. The operator types the account; no browser profile is used. The broker keeps the tokens.
 - If the component cannot load, the **Sign-in component (MSAL)** light of Setup says why, and the device code is used (never the system browser).
 - The DPAPI cache (`Auth.CacheFile`) serves silent sign-ins and tokens obtained with a code.
-- The registration needs the redirect URI `ms-appx-web://microsoft.aad.brokerplugin/<client id>` (else AADSTS50011, and the tool names the URI) and **Allow public client flows: Yes** (else AADSTS7000218). See the [Setup guide](MailboxTransfer-Setup.md).
+- The registration needs the redirect URI `ms-appx-web://microsoft.aad.brokerplugin/<client id>` (else AADSTS50011, and the tool names the URI) and **Allow public client flows: Enabled** (else AADSTS7000218). See the [Setup guide](MailboxTransfer-Setup.md).
 
 </details>
 
-### Minimum delegated permission per task (Me)
+### Me: minimum delegated permissions per task
 
-![The minimum permission for each task](images/readme-permissions-light.png)
+![The delegated permissions of Me, by task: browse, export, import into your own mailbox, a shared mailbox, and the optional ones](images/permissions-delegated-light.png)
 
-| Task | Microsoft Graph delegated permissions | The Graph call that needs it |
+| Task | **Delegated** permissions (Microsoft Graph) | The Graph call that needs it |
 |---|---|---|
 | Open, check, repair a PST or store; PST from a store; EML from a store or PST | none, no sign-in | local only |
 | Browse, headers only | `MailboxFolder.Read`, `MailboxItem.Read` | import-export `folders`, `items` (the only view of an auxiliary archive) |
@@ -514,9 +517,11 @@ With Me, the tool never gets more than the person has. With the certificate, who
 - A `ReadWrite` variant is accepted for the matching `Read`. Without `User.Read.All`, give the ids or a locations file.
 - **One consent for a first try:** `MailboxFolder.ReadWrite`, `MailboxItem.Read`, `MailboxItem.ImportExport`, `Mail.Read` (and `User.Read.All` if wanted).
 
-### Minimum application permission per task (certificate)
+### The application: minimum application permissions per task
 
-| Task | Application permissions (Microsoft Graph) | Why |
+![The application permissions, by task: browse, export, import and copy, which mailboxes they open, and the optional ones](images/permissions-application-light.png)
+
+| Task | **Application** permissions (Microsoft Graph) | Why |
 |---|---|---|
 | Browse; `ExportEml` live (Primary, Archive) | `Mail.Read`, `MailboxFolder.Read.All`, `MailboxItem.Read.All` | Mail API for the live view; import-export for folders it skips (Calendar, Contacts…) |
 | Browse an auxiliary archive | `MailboxFolder.Read.All`, `MailboxItem.Read.All` | The Mail API cannot open it. |
@@ -528,7 +533,7 @@ With Me, the tool never gets more than the person has. With the certificate, who
 
 - Without `User.Read.All`, the tool finds the mailbox by its address through the import-export API. Or give `-PrimaryMailboxId` / `-MailboxId MBX:...`.
 - `Get-MbtAppPermission -Mode <mode>` prints this table for one mode.
-- The `.All` in the names is Microsoft's. Exchange RBAC for Applications is what restricts the mailboxes.
+- The `.All` in the names is Microsoft's. `Mail.Read` and `Mail.ReadWrite` have none, and open every mailbox all the same. Exchange RBAC for Applications is what restricts the mailboxes.
 
 ### Shared and other users' mailboxes
 
@@ -696,7 +701,7 @@ With `-SourceServer`, the source side does not use Microsoft Graph either. The t
 
 The code cannot tell you these. Test them once.
 
-1. **Which account** may read another user's mailbox with Me: an admin with which role, a FullAccess delegate, or only the owner. The test tenant used the owner.
+1. **Which account** may read another user's mailbox with Me: an admin with which role, a FullAccess delegate, or only the owner. The owner always can.
 2. Whether `MailboxItem.ImportExport` alone also lets the tool list items and folders. The tool asks for the Read permissions too, so the real minimum may be smaller.
 3. Whether your organisation requires an **Exchange role** (mailbox import-export) on top of the Graph permissions.
 4. App-only access to mailboxes in a production tenant, archives included.
@@ -1144,7 +1149,7 @@ It needs `Mail.ReadWrite` and works for the primary and the main archive only.
 
 ### Fidelity against Exchange's own MIME
 
-Measured on a test mailbox, read only: MIME built from an `exportItems` stream, against `GET …/$value` of the same message.
+The same message, read two ways: MIME built from an `exportItems` stream, against `GET …/$value`.
 
 | Point | Exchange `$value` | This tool |
 |---|---|---|
@@ -1458,7 +1463,7 @@ The import-export API reads only the physical mailboxes Exchange Online can rout
 | **Soft-deleted** | Its user was deleted less than 30 days ago. The mailbox waits in the directory's recycle bin. |
 | **Inactive** | The user was deleted while the mailbox was on hold (litigation, retention). Exchange keeps it without a user. |
 
-Measured (2026-11-09): the listing answers a bare `500` or `404 ErrorInvalidUser`. The engine turns both into `MailboxNotReachableException`, naming the mailbox and the routes, before writing anything. Every mode that lists folders does this check.
+The listing answers a bare `500` or `404 ErrorInvalidUser`. The engine turns both into `MailboxNotReachableException`, naming the mailbox and the routes, before writing anything. Every mode that lists folders does this check.
 
 The routes are Exchange's:
 
