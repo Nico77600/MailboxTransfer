@@ -7,8 +7,8 @@
 - Audited revision: `da2dc82afef08a3eb9296e5d9a061115f5787e8e` (public `main` and the tag `v1.1.0`, merge of pull request #3; this provenance record is the next commit)
 - Audit date: 2026-11-10
 - Public commits inspected across branches and tags: 16 (the branches `main`, `publish/mailboxtransfer-1.0.0`, `release/1.0.1-20261110` and `release/1.1.0-20261110`, and the tags `v1.0.0`, `v1.0.1` and `v1.1.0`)
-- `Co-authored-by: Copilot` findings: none (none of the 16 commits carries a `Co-authored-by` trailer at all)
-- Previous audit: `aa916558bc0368e5852a0ec4a9306044942ea150`, 2026-11-10, 9 public commits, no `Co-authored-by: Copilot` finding
+- `Co-authored-by` trailers: none in the 16 commits
+- Previous audit: `aa916558bc0368e5852a0ec4a9306044942ea150`, 2026-11-10, 9 public commits, no `Co-authored-by` trailer
 
 This declaration records the public commit-history audit at the revision above. It is not a cryptographic signature and does not make claims about how source code was authored. Release assets are covered by the GitHub Actions workflow in `.github/workflows/attest-release.yml`; run it manually for an existing release when needed.
 
