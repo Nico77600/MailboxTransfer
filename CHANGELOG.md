@@ -2,7 +2,7 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
-## 1.6.2 — 2026-12-28
+## 1.6.2 — 2026-12-29
 
 ### Fixed
 - **Console**: ticking **Include deleted items (Recoverable Items)** did not show the folder in the list. It now comes first, in the Primary and in the Archive, and can be opened, read and ticked.

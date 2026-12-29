@@ -3,7 +3,7 @@ title: Mailbox Transfer
 subtitle: Setup guide
 version: 1.6.2
 author: Nicolas Fabert
-updated: 2026-12-28
+updated: 2026-12-29
 requires: Entra ID admin · 15 minutes · once
 scope: The tool never gets more than you grant
 ---
