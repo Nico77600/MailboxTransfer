@@ -63,7 +63,7 @@ Mailbox Transfer **exports from and imports into Exchange Online and Exchange Se
 
 | | What you need | How |
 |:-:|---|---|
-| **1** | Windows 10 or 11, **PowerShell 7.6 or later** | `winget install Microsoft.PowerShell` |
+| **1** | Windows 10 or 11, or Windows Server 2019, 2022 or 2025 with the desktop, and **PowerShell 7.6 or later** | `winget install Microsoft.PowerShell`<br>No `winget` on the server? [The MSI](https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows) |
 | **2** | The module **Microsoft.Graph.Authentication** | `Install-Module Microsoft.Graph.Authentication -Scope CurrentUser` |
 | **3** | An **app registration** in Entra ID, made once by an admin | **[Setup guide](package/docs/MailboxTransfer-Setup.md)** (about 15 minutes) |
 | **4** | Only to read from or write into an **Exchange Server**: a Windows account with Impersonation (or Full Access) | **[Setup guide, chapter 12](package/docs/MailboxTransfer-Setup.md#12-exchange-server-on-premises-reading-and-writing)** |
