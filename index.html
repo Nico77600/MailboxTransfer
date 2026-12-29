@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mailbox Transfer: export, import and copy Exchange mailboxes and PST files</title>
+<meta name="description" content="Mailbox Transfer is a free Windows tool that exports, imports and copies mailboxes of Exchange Online and Exchange Server, and repairs PST files. Tutorials, permissions and setup guide.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mailbox Transfer">
+<meta property="og:description" content="Export, import and copy mailboxes of Exchange Online and Exchange Server, and repair PST files. Free, signed, for Windows.">
+<meta property="og:url" content="https://nico77600.github.io/MailboxTransfer/">
+<link rel="canonical" href="https://nico77600.github.io/MailboxTransfer/">
+<link rel="icon" type="image/svg+xml" href="img/icon.svg">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#1b1517);--soft:light-dark(#faf5f2,#231b1e);--panel:light-dark(#ffffff,#2a2125);--ink:light-dark(#241a1d,#f1e9eb);--mute:light-dark(#66575c,#bdaeb3);--line:light-dark(#e6dbd8,#44373c);
+--red:light-dark(#b11f4b,#fd8ea1);--on:light-dark(#ffffff,#2a0a15);--wash:light-dark(#fdebef,#3d1a26);
+--me:light-dark(#0f5ea8,#7cc0ff);--mebg:light-dark(#e6f1fb,#17324b);--app:light-dark(#6b3fa0,#cba6f7);--appbg:light-dark(#f0e8fa,#35264a);--ok:light-dark(#1d7a3e,#7fd69a);
+--shade:0 18px 50px -18px light-dark(#5a0f2a40,#000a);--disp:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--mono:"Cascadia Mono",Consolas,Menlo,"DejaVu Sans Mono",monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html{scroll-padding-top:84px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--disp);line-height:1.12;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,52px)}h2{font-size:clamp(26px,3vw,36px)}h3{font-size:20px;line-height:1.3}
+p{margin:0;max-width:66ch}a{color:var(--red)}img{max-width:100%;display:block}small{font-size:14px}
+code,pre{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.in{max-width:1280px;margin:auto}.band{padding:clamp(44px,6vw,92px) max(4vw,16px)}.soft{background:var(--soft)}
+.head{display:grid;gap:12px;margin-bottom:clamp(24px,3vw,40px)}.head p{font-size:18px;color:var(--mute)}
+header{position:sticky;top:0;z-index:9;background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(4vw,16px)}
+header .in{display:flex;align-items:center;gap:4px 8px;min-height:64px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font:700 17px var(--disp);color:var(--ink);text-decoration:none;margin-right:auto;min-height:44px}.logo svg{width:32px;height:32px}
+nav{display:flex;gap:2px}nav a,.tog{min-height:44px;padding:9px 13px;border-radius:9px;color:var(--ink);text-decoration:none;background:none;border:0}
+nav a:hover,.tog:hover{background:var(--soft)}nav a[aria-current]{color:var(--red);font-weight:700}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:11px 22px;border-radius:11px;font-weight:700;text-decoration:none;background:var(--red);color:var(--on);border:0;transition:transform .15s}
+.btn:hover{transform:translateY(-1px)}.btn.s{min-height:44px;padding:9px 18px}
+.lt{display:block}.dk{display:none}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .lt{display:none}:root:not([data-theme=light]) .dk{display:block}}
+:root[data-theme=dark] .lt{display:none}:root[data-theme=dark] .dk{display:block}:root[data-theme=light] .lt{display:block}:root[data-theme=light] .dk{display:none}
+
+/* hero */
+.hero{position:relative;color:#fff;background:radial-gradient(90% 120% at 82% 20%,#c02a58 0,#8a1740 42%,#4b0c24 100%);padding:clamp(36px,5vw,76px) max(4vw,16px);overflow:hidden}
+.hero canvas#stream{position:absolute;inset:0;width:100%;height:100%}
+.hero>.in{position:relative;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,60px);align-items:center;max-width:1400px}
+.txt{display:grid;gap:22px;justify-items:start}.txt p{font-size:19px;max-width:44ch}.txt small{max-width:52ch;color:#ffdbe4}
+.acts{display:flex;gap:12px;flex-wrap:wrap}.hero .btn,.last .btn{background:#fff;color:#8f1539}.hero .btn.b,.last .btn.b{background:#ffffff1a;color:#fff;box-shadow:inset 0 0 0 2px #ffffffb0}
+.hero :focus-visible,.cine :focus-visible,.last :focus-visible{outline-color:#fff}
+
+/* player */
+.pl{background:#170d11;color:#fff;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px -20px #000a,0 0 0 1px #ffffff24;display:flex;flex-direction:column}
+.stage{position:relative;aspect-ratio:1480/940;overflow:hidden;background:#0f080b;flex:none}
+.cam{position:absolute;left:0;top:0;width:1480px;height:940px;transform-origin:0 0;will-change:transform}.cam canvas{width:100%;height:100%;display:block}
+.ring{position:absolute;border-radius:10px;opacity:0;box-shadow:0 0 0 3px #f2416f,0 0 0 7px #f2416f44}.ring.dim{box-shadow:0 0 0 3px #f2416f,0 0 0 3000px #1a060c70}
+.cur{position:absolute;left:0;top:0;width:30px;height:30px;z-index:3;pointer-events:none}.cur svg{width:30px;height:30px;filter:drop-shadow(0 2px 3px #0008);margin:-2px 0 0 -5px}
+.cur i{position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;border:4px solid #f2416f;opacity:0}.cur.hit i{animation:hit .55s ease-out}
+@keyframes hit{from{opacity:1;transform:scale(.25)}to{opacity:0;transform:scale(1.25)}}
+.cover{position:absolute;inset:0}.cover img{width:100%;height:100%;object-fit:cover}
+.big{position:absolute;inset:0;width:100%;background:#1a060c4d;border:0;display:grid;place-items:center}.big svg{width:84px;height:84px;padding:22px 20px 22px 24px;border-radius:50%;background:#fff;fill:#b11f4b;box-shadow:0 10px 40px #0007;transition:transform .2s}.big:hover svg{transform:scale(1.07)}
+.wait .big svg{animation:pulse 1s infinite alternate}@keyframes pulse{to{opacity:.45}}
+.end{position:absolute;inset:0;background:#170d11e0;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:center;align-content:center;padding:20px;z-index:4}
+.end button,.end a{display:flex;align-items:center;gap:10px;min-height:56px;padding:12px 22px;border-radius:12px;border:0;font-weight:700;text-decoration:none}.end button{background:#ffffff22;color:#fff}.end svg{width:24px;height:24px;fill:currentColor}.end a{background:#fff;color:#8f1539;flex-direction:column;align-items:flex-start;gap:0}.end small{font-weight:400}
+.cap{max-width:none;padding:14px 22px 2px;min-height:76px;font-size:19px;line-height:1.4;font-weight:600;display:flex;align-items:center;text-wrap:pretty}
+.ctl{display:flex;align-items:center;gap:2px;padding:4px 12px 10px}.ctl button{width:44px;height:44px;flex:none;border:0;border-radius:10px;background:none;color:#fff;display:grid;place-items:center;font-size:15px;font-weight:700}.ctl button:hover{background:#ffffff1f}.ctl svg{width:24px;height:24px;fill:currentColor}
+.tm{font-size:14px;font-variant-numeric:tabular-nums;color:#e8d3d9;padding:0 8px;white-space:nowrap}
+.tl{position:relative;flex:1;height:44px;margin:0 6px}.seg{position:absolute;left:0;right:0;top:19px;height:6px;display:flex;gap:2px;pointer-events:none}.seg i{background:#ffffff38;border-radius:3px}.seg i.ch{margin-left:7px}.seg:after{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0);background:#ff6f92;border-radius:3px;opacity:.95}
+.tl input{position:absolute;inset:0;width:100%;height:44px;margin:0;background:none;appearance:none;cursor:pointer}.tl input::-webkit-slider-runnable-track{height:44px;background:none}.tl input::-webkit-slider-thumb{appearance:none;width:18px;height:18px;margin-top:13px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 5px #0008}.tl input::-moz-range-track{background:none}.tl input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff}
+.pl.sm .cap{font-size:17px;padding:12px 16px 0;min-height:88px}.pl.sm .stage{aspect-ratio:1/.92}.pl.sm .tm{display:none}.pl.sm .ctl{padding:2px 6px 8px}
+.pl:fullscreen{border-radius:0;justify-content:center}.pl:fullscreen .stage{width:min(100vw,calc((100vh - 150px)*1480/940));margin:0 auto}.pl:fullscreen .cap{justify-content:center;font-size:24px}
+
+/* terminal */
+.term{position:absolute;inset:0;display:flex;flex-direction:column;background:#0c0c0c;color:#ccc;font:clamp(11.5px,1.72cqw,18px)/1.42 var(--mono)}.stage{container-type:inline-size}
+.term.lg{font-size:clamp(11.5px,2.15cqw,24px)}.tbar{flex:none;background:#2b2b2b;color:#eee;font:14px/1 "Segoe UI",system-ui,sans-serif;padding:7px 8px 0}.tbar span{display:inline-block;background:#0c0c0c;border-radius:8px 8px 0 0;padding:10px 18px}
+.tscr{flex:1;overflow:hidden;position:relative}.tin{padding:14px 18px;white-space:pre-wrap;overflow-wrap:anywhere;transition:transform .35s ease-out}
+.ln.off{visibility:hidden}.see .ln,.see .tcmd{opacity:.34;transition:opacity .3s}.see .ln.hl{opacity:1;background:#f2416f38;box-shadow:-18px 0 #f2416f38,18px 0 #f2416f38}
+.term i{font-style:normal}.c1,.c2,.hr{display:inline-block;text-align:center;white-space:pre}.c1{width:1ch}.c2{width:2ch;line-height:1;font-size:.86em;width:2.32ch}.hr{height:1.42em;vertical-align:bottom;background:linear-gradient(currentColor,currentColor) 0 47%/100% 1.5px no-repeat}
+.kGray{color:#ccc}.kDarkGray{color:#8d8d8d}.kGreen{color:#3fd05a}.kRed{color:#ff6b7a}.kYellow{color:#f9f1a5}.kMagenta{color:#e07ae8}
+.pr{color:#ccc}.yc{color:#f9f1a5}.yp{color:#a5b4c4}.ys{color:#4cd3d3}.yv{color:#3fd05a}.ct{display:inline-block;width:.6em;height:1.1em;vertical-align:-.18em;background:#ddd}.on .ct{animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:0}}
+.term.file{background:#fdfbfa;color:#2b2024}.file .tbar{background:#e9dfdc}.file .tbar span{background:#fdfbfa;color:#2b2024;font-weight:600}.file .kGray{color:#2b2024}
+
+/* portal: the picture whole, the map beside it */
+.port{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,30%);grid-template-rows:minmax(0,1fr);background:#e9e4e2;color:#241a1d}.port img{position:absolute;left:14px;top:14px;width:calc(70% - 28px);height:calc(100% - 28px);object-fit:contain}
+.hint{grid-column:2;background:#fff;padding:clamp(12px,2.4cqw,30px);display:flex;flex-direction:column;gap:6px;justify-content:center}.hint .look{color:#66575c;font-size:15px}.hint b{font:700 clamp(17px,2.3cqw,26px)/1.2 var(--disp);color:#b11f4b}
+.mini{position:relative;width:min(100%,190px);max-height:62%;margin-top:14px;border:2px solid #cdbfc0;border-radius:8px;background:linear-gradient(#cdbfc0,#cdbfc0) 0 0/100% 7% no-repeat,#faf5f2}.mini i{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;background:#e0305f;box-shadow:0 0 0 6px #e0305f40}.mini i.pop{animation:pop .7s ease-out}@keyframes pop{from{transform:scale(3);opacity:0}}
+.sm .port{display:flex;flex-direction:column}.sm .port img{position:static;flex:1;min-height:0;width:100%;height:auto;padding:6px}.sm .hint{flex:none}.sm .hint{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:8px 14px;gap:0 12px}.sm .hint .mini{grid-row:1/3;grid-column:2;margin:0;height:76px;width:auto}
+
+/* drawings */
+.brd{position:absolute;inset:0;background:radial-gradient(90% 120% at 70% 20%,#fff,#f6ece9);color:#241a1d;--me:#0f5ea8;--mebg:#e6f1fb;--app:#6b3fa0;--appbg:#f0e8fa}
+.bd{position:absolute;inset:0;padding:5cqw;display:grid;gap:4cqw;align-items:center;transition:opacity .5s,transform .5s;opacity:0;transform:translateY(12px)}.bd.in{opacity:1;transform:none}
+.duo{grid-template-columns:1fr 1fr}.split{grid-template-columns:minmax(0,3fr) minmax(0,5fr)}
+.me{--c:var(--me);--cb:var(--mebg)}.app{--c:var(--app);--cb:var(--appbg)}.win{--c:light-dark(#7a4b00,#f3c27a);--cb:light-dark(#fdf1de,#40301a)}.exo{--c:var(--red);--cb:var(--wash)}.no{--c:var(--ok);--cb:light-dark(#e6f4ea,#1c3a27)}
+.who{display:grid;justify-items:center;text-align:center;gap:1cqw;background:var(--cb);border-radius:2.4cqw;padding:4cqw 2cqw}.who svg{width:14cqw;fill:var(--c)}.who b{font:700 clamp(17px,3.2cqw,34px)/1.15 var(--disp);color:var(--c)}.who span{font-size:clamp(13px,1.9cqw,20px)}
+.reach{display:grid;grid-template-columns:repeat(6,1fr);gap:clamp(6px,3%,16px)}.reach i{display:block;border-radius:18%/24%;padding:14% 12%;background:light-dark(#efe6e3,#372b30);transition:background .4s calc(var(--i)*22ms)}.env{display:block;width:100%;fill:none;stroke:light-dark(#b9a9a9,#7b6b70);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.brd .reach i{background:#efe6e3}.brd .env{stroke:#b9a9a9}.reach i.on{background:var(--rc);animation:lit .5s calc(var(--i)*28ms) backwards}.reach i.on .env{stroke:#fff}.reach i.half{background:repeating-linear-gradient(135deg,var(--rc) 0 7px,var(--rl) 7px 14px)}
+.reach{--rc:#6b3fa0;--rl:#8f68bd}.reach[data-r^=me]{--rc:#0f5ea8;--rl:#3f86c8}.reach[data-r^=win]{--rc:#8a5400;--rl:#b57a1e}@keyframes lit{from{background:#d9cccb;transform:scale(.8)}}
+.names>div{background:var(--cb);border-radius:2.4cqw;padding:4cqw;display:grid;gap:1.3cqw;justify-items:start}.names b{font:700 clamp(17px,3cqw,32px)/1.1 var(--disp);color:var(--c)}.names small{font-size:clamp(13px,1.7cqw,18px)}.names code{background:#fff;border-radius:8px;padding:.5em .8em;font-size:clamp(12px,2cqw,22px);font-weight:700}em{font-style:normal}.names em{color:var(--c)}
+.which{align-content:center;gap:1.4cqw}.which>div{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--cb);border-radius:1.4cqw;padding:1.5cqw 2.4cqw;font-size:clamp(14px,2.2cqw,24px)}.in.which>div{animation:row .5s calc(var(--i)*170ms) backwards}.which b{color:var(--c);text-align:right}@keyframes row{from{opacity:0;transform:translateX(-24px)}}
+.files{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}.files.one{grid-template-columns:minmax(0,70%);justify-content:center}.zip{background:#b11f4b;color:#fff;border-radius:2cqw;padding:5cqw 2cqw;text-align:center;overflow-wrap:anywhere}.zip b{display:block;font:700 6cqw/1.2 var(--disp)}.zip span{font-size:clamp(13px,1.8cqw,18px)}.fold{background:#fff;border-radius:1.6cqw;box-shadow:0 10px 40px -14px #5a0f2a55;padding:2.4cqw 3cqw;display:grid;gap:.8cqw;font-size:clamp(13px,2cqw,21px)}.fold b{padding-bottom:.4em;border-bottom:1px solid #e6dbd8;color:#66575c}.fold span{padding:.25em .5em;border-radius:6px;overflow-wrap:anywhere}.fold .dir{font-weight:600}.fold .dir:before{content:"\25B8  ";color:#b11f4b}.zip+.fold span{animation:row .4s calc(var(--i)*140ms + .5s) backwards}.fold .go{background:#b11f4b;color:#fff;font-weight:700;animation:dbl 1.1s .9s 2}@keyframes dbl{20%,50%{background:#e0305f;box-shadow:0 0 0 8px #e0305f33}}
+
+/* where from, where to */
+.paths{display:grid;grid-template-columns:minmax(0,1fr) minmax(48px,1.1fr) minmax(0,1fr);position:relative}.col{display:grid;gap:12px}
+.col button{display:flex;gap:14px;align-items:center;text-align:left;padding:14px 18px;min-height:78px;border-radius:16px;border:2px solid var(--line);background:var(--panel)}.col button:hover:not(:disabled){border-color:var(--red)}
+.col svg{width:34px;height:34px;flex:none;fill:none;stroke:var(--red);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}.col b{display:block;font:700 18px/1.25 var(--disp)}.col small{color:var(--mute);line-height:1.3;display:block}
+.col [aria-pressed=true]{background:var(--red);border-color:var(--red);color:var(--on)}.col [aria-pressed=true] svg{stroke:currentColor}.col [aria-pressed=true] small{color:inherit}.col :disabled{border-style:dashed;background:none;color:var(--mute);cursor:default}.col :disabled svg{stroke:var(--mute)}
+#lines{width:100%;height:100%}#lines path{fill:none;stroke:var(--line);stroke-width:1.5}#lines .may{stroke:light-dark(#e2a3b5,#8d4a5d);stroke-width:2}#lines .go{stroke:var(--red);stroke-width:4}.mv rect{fill:var(--bg);stroke:var(--red);stroke-width:2.2}#lines .mv path{stroke:var(--red);stroke-width:2.2}
+.way{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.5fr);gap:clamp(20px,3vw,44px);margin-top:28px;padding:clamp(20px,2.6vw,34px);border-radius:20px;background:var(--wash);align-items:start;min-height:210px}
+.way>div>small{color:var(--mute)}.way h3{font-size:25px;margin:2px 0 8px}.way ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}.way li{display:grid;background:var(--cb);border-radius:10px;padding:8px 14px}.way li b{color:var(--c)}.way li span{font-size:15px}
+.wf{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wf a{color:var(--ink);text-decoration:none}.wf b{display:block;margin-top:8px;line-height:1.35}
+
+/* films */
+.cine{background:#1a0d12;color:#fff;padding:clamp(44px,6vw,92px) max(4vw,16px)}.cine.top{padding-top:clamp(28px,4vw,56px);min-height:70vh}.cine .head p,.cine .trk>p{color:#d9c5cb}.cine .btn{background:#fff;color:#8f1539}.more{margin-top:32px}
+.pi{position:relative;display:block;border-radius:12px;overflow:hidden;aspect-ratio:1480/940;background:#3a1c27;box-shadow:0 0 0 1px #ffffff1f}.pi img{width:100%;height:100%;object-fit:cover;transition:transform .5s}.pi i{position:absolute;left:12px;bottom:12px;width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 4px 16px #0006;transition:transform .2s}.pi i svg{width:24px;height:24px;fill:#b11f4b}.pi em{position:absolute;right:10px;bottom:10px;background:#1a0d12e6;color:#fff;border-radius:7px;padding:1px 9px;font-size:14px;font-variant-numeric:tabular-nums}
+a:hover>.pi img{transform:scale(1.035)}a:hover>.pi i{transform:scale(1.12)}
+.card{display:block;text-decoration:none;color:var(--ink)}.card>b{display:block;margin-top:12px;font:700 18px/1.3 var(--disp)}.card .tx{color:var(--mute);font-size:15px;line-height:1.45;display:block}.cine .card{color:#fff}.cine .card .tx{color:#d0bac1}
+.reel,.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 26px}.cards{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:22px}.trk+.trk{margin-top:64px}
+.back{display:flex;align-items:center;gap:14px;margin-bottom:0;color:#d0bac1;font-size:15px}#film .top{padding-top:22px;padding-bottom:44px;min-height:0}#film h1{font-size:clamp(26px,2.6vw,34px)}#fhost{max-width:max(520px,calc((100vh - 330px)*1480/940));width:100%;justify-self:center}.back a{color:#ffb3c4;display:inline-flex;align-items:center;min-height:44px}.thea{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:28px;margin-top:14px;align-items:start}
+.thea .steps{position:relative;height:100%;min-height:300px}.steps h2{font-size:20px;margin-bottom:8px}.steps ol{list-style:none;margin:0;padding:4px 8px 4px 4px;position:absolute;inset:36px 0 0;overflow:auto;scrollbar-color:#6b4753 transparent}.steps h3{font-size:16px;color:#ffb3c4;margin:14px 0 4px 12px}.steps li:first-child h3{margin-top:2px}.steps button{display:block;width:100%;text-align:left;background:none;border:0;color:#e9dade;border-radius:9px;padding:9px 12px;min-height:44px;font-size:15.5px;line-height:1.4}.steps button:hover{background:#ffffff14}.steps [aria-current=step]{background:#fff;color:#241a1d;font-weight:600}
+.under{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:56px;align-items:start}.under h2{font-size:26px;margin-bottom:16px}.nextl{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.cmd{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px 10px 18px;margin:12px 0;--c:var(--red)}.cmd .cp{flex:none}
+.cp{min-height:44px;border:1px solid var(--c,var(--red));color:var(--c,var(--red));background:var(--panel);border-radius:9px;padding:8px 14px;font-weight:600}
+
+/* small demonstrations */
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px}.tile{border-radius:22px;padding:clamp(20px,2.6vw,36px);background:var(--soft);display:flex;flex-direction:column;gap:12px;align-items:flex-start}.tile h3{font-size:24px}.tile p{color:var(--mute)}
+.lap{grid-column:span 7;flex-direction:row;align-items:center;gap:32px;background:var(--wash)}.lap>div:first-child{flex:1;display:grid;gap:14px;justify-items:start}.pc{flex:0 0 46%;perspective:900px}.lidw{transform-origin:50% 100%;transition:transform .7s cubic-bezier(.5,0,.3,1);transform:rotateX(0)}.shut .lidw{transform:rotateX(-88deg)}.scr{background:#241a1d;color:#fff;border:9px solid #3a2a30;border-radius:14px 14px 0 0;padding:20px;aspect-ratio:16/10;display:grid;align-content:center;gap:2px}.scr b{font:700 clamp(28px,3.4vw,46px)/1 var(--disp);font-variant-numeric:tabular-nums}.scr i{height:10px;border-radius:5px;background:#ffffff30;margin:10px 0 6px;overflow:hidden}.scr u{display:block;height:100%;background:#ff6f92}.scr em{font-size:15px;color:#ffc6d3}.shut .scr{opacity:.55;transition:opacity .5s .2s}.base{height:14px;margin:0 -7%;border-radius:3px 3px 14px 14px;background:light-dark(#c9b9b9,#5b4950)}
+.tree{grid-column:span 5}.sw{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:600;cursor:pointer}.sw input{appearance:none;flex:none;width:50px;height:28px;border-radius:14px;background:light-dark(#a99a9b,#6d5b61);position:relative;margin:0;transition:background .2s;cursor:pointer}.sw input:before{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}.sw input:checked{background:light-dark(#b11f4b,#d8486f)}.sw input:checked:before{transform:translateX(22px)}
+#treel{list-style:none;margin:0;padding:10px;width:100%;background:var(--panel);border-radius:14px;box-shadow:var(--shade)}#treel div{display:flex;justify-content:space-between;padding:7px 12px 7px calc(12px + var(--d)*24px);overflow:hidden}#treel li{display:grid;grid-template-rows:1fr;transition:grid-template-rows .4s;border-radius:8px}#treel .rec{background:var(--wash);color:var(--red);font-weight:700}#treel:not(.all) .rec{grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .4s,visibility 0s .4s}#treel:not(.all) .rec div{padding-top:0;padding-bottom:0}
+.fix{grid-column:span 5}.blocks{display:grid;grid-template-columns:repeat(14,1fr);gap:5px;width:100%;margin:6px 0}.blocks i{aspect-ratio:1;border-radius:4px;background:light-dark(#d9c9c8,#54434a)}.blocks .bad{background:var(--red);transform:rotate(12deg) scale(.82)}.blocks.ok i{background:var(--ok);transition:background .25s calc(var(--i)*11ms),transform .25s calc(var(--i)*11ms);transform:none}
+.size{grid-column:span 7;justify-content:center;gap:28px}.size>div:first-child{display:grid;gap:12px;width:100%}.rng{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;width:100%;font-weight:600}.rng b{font:700 26px var(--disp);color:var(--red)}.rng input{grid-column:1/3;width:100%;height:44px;accent-color:var(--red)}.outs{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:20px;width:100%}.outs span{display:block;color:var(--mute);font-size:15px}.outs b{font:700 clamp(19px,2vw,26px)/1.2 var(--disp)}.pst{display:flex;gap:6px;margin-top:8px}.pst i{width:26px;height:34px;border:2px solid var(--red);border-radius:5px;display:flex;align-items:flex-end;padding:2px}.pst u{width:100%;background:var(--red);border-radius:2px}
+.two{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.side{display:grid;gap:12px;align-content:start;padding:clamp(22px,3vw,40px);border-radius:22px;background:var(--cb);color:var(--ink);text-decoration:none}.side .w svg{width:56px;fill:var(--c);display:block}.side h3{font-size:28px;color:var(--c)}.side>b{color:var(--c);text-decoration:underline;text-underline-offset:4px}.side .v{max-width:380px;margin:8px 0}
+.last{background:radial-gradient(90% 160% at 15% 0,#c02a58 0,#8a1740 50%,#4b0c24 100%);color:#fff;padding:clamp(40px,5vw,72px) max(4vw,16px)}.last .in{display:flex;gap:28px;justify-content:space-between;align-items:center;flex-wrap:wrap}.last p{margin-top:12px}
+
+/* permissions */
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:16px}.seg2.three{grid-template-columns:repeat(3,minmax(0,1fr))}.seg2 .w{flex:none}.both{margin:14px 0 44px;color:var(--mute)}.seg2 button{display:flex;align-items:center;gap:20px;text-align:left;padding:20px 26px;border:2px solid var(--line);border-radius:20px;background:var(--panel)}.seg2 svg{width:56px;fill:var(--mute);display:block}.seg2 b{display:block;font:700 24px var(--disp)}.seg2 small{color:var(--mute);font-size:15px}.seg2 [aria-pressed=true]{border-color:var(--c);background:var(--cb)}.seg2 [aria-pressed=true] svg{fill:var(--c)}.seg2 [aria-pressed=true] b{color:var(--c)}
+.find{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,.95fr);gap:36px;margin-top:36px;align-items:start}fieldset{border:0;margin:0;padding:0;display:grid;gap:4px}legend{font:700 20px var(--disp);margin-bottom:10px;padding:0}
+fieldset label{display:flex;gap:12px;align-items:center;min-height:46px;padding:7px 10px;border-radius:10px}fieldset label:hover{background:var(--soft)}fieldset input{width:21px;height:21px;flex:none;accent-color:var(--c)}label.off{color:var(--mute)}fieldset small{display:block;color:var(--mute)}
+.res{border:2px solid var(--c);border-radius:20px;overflow:hidden;background:var(--panel)}.tp{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--cb);padding:14px 22px}.tp h2{font-size:22px;color:var(--c)}.res ul{list-style:none;margin:0;padding:4px 22px 10px}.res li{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:5px}.res li:last-child{border:0}.res code{justify-self:start;font-weight:700;background:var(--cb);border:1.5px solid var(--c);border-radius:8px;padding:4px 12px;font-size:16px}.res em{color:var(--c)}.res .opt code{border-style:dashed;background:none}.res li span{color:var(--mute);font-size:15px}.foot{padding:14px 22px;background:var(--soft)}.gap{margin-top:10px}.lk{border:0;background:none;padding:0;color:var(--c);font-weight:700;text-decoration:underline;text-underline-offset:3px}.sep{margin-top:14px}
+#see{display:grid;gap:14px}#see h2{font-size:20px}#see p{color:var(--mute);font-size:15.5px}
+.where{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:48px;align-items:center}.where p{margin-top:14px}.pic{border:1px solid var(--line);border-radius:14px;width:100%}#wexs{display:grid;gap:12px}#wexs .cmd{margin:6px 0;max-width:980px}#wexs h3{font-size:18px;margin-top:10px}.flinks{display:grid;gap:4px}.flinks a{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600}.flinks svg{width:24px;fill:currentColor}
+
+/* setup */
+.guide{display:grid;grid-template-columns:240px minmax(0,1fr);gap:56px;align-items:start}.toc{position:sticky;top:88px;display:grid;gap:2px}.toc button{text-align:left;border:0;background:none;padding:9px 12px;border-radius:9px;min-height:44px;line-height:1.35}.toc button:hover{background:var(--soft)}
+.step{padding-bottom:56px;max-width:860px}.step+.step{border-top:1px solid var(--line);padding-top:44px}.step h2{margin-bottom:14px}.step p{margin:12px 0}.step ol{padding-left:24px;margin:14px 0}.step li{margin:6px 0;padding-left:4px}.step ol li::marker{color:var(--red);font-weight:700}.step .pic{max-width:660px;margin:18px 0}.step .pic.con{max-width:434px}.sub{padding-top:28px}.sub h3{font-size:23px}
+.ems{display:grid;grid-template-columns:repeat(2,minmax(0,320px));gap:22px;margin:20px 0}.ways{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}.ways button{display:grid;text-align:left;padding:14px 22px;border-radius:14px;border:2px solid var(--line);background:var(--panel)}.ways small{color:var(--mute)}.ways [aria-pressed=true]{border-color:var(--red);background:var(--wash)}.ways [aria-pressed=true] b{color:var(--red)}
+.ids{display:grid;gap:14px;max-width:560px;margin:18px 0}.ids label{display:grid;gap:5px;font-weight:600}.ids input{width:100%;min-height:48px;padding:10px 14px;border-radius:10px;border:1.5px solid light-dark(#8f7d82,#8a767c);background:var(--panel);font-family:var(--mono);font-size:16px;font-weight:400}.ids ::placeholder{color:var(--mute);opacity:.75}
+.filebox{border-radius:16px;overflow:hidden;background:#1a0d12;color:#fff;max-width:680px}.filebox div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px 8px 20px;background:#33202a;flex-wrap:wrap}.filebox pre{margin:0;padding:18px 20px;overflow:auto;font-size:15px;overflow-wrap:normal}.filebox .cp{background:#fff;color:#8f1539;border:0}.msg,#idmsg{color:var(--red);font-weight:600;min-height:1.6em}
+.errs{list-style:none;margin:8px 0;padding:0;border-top:1px solid var(--line)}.step .errs li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 20px;padding:12px 0;margin:0;border-bottom:1px solid var(--line)}.errs code{font-weight:700;color:var(--red)}
+footer{background:#1a0d12;color:#e9dade;padding:36px max(4vw,16px);font-size:15px}footer .in{display:flex;gap:14px 28px;flex-wrap:wrap;justify-content:space-between}footer a{color:#fff}
+
+@media(max-width:1100px){.seg2.three button{flex-direction:column;align-items:flex-start;gap:10px;padding:18px 20px}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.find{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}#see{grid-column:1/3;grid-template-columns:minmax(0,320px) minmax(0,1fr);align-items:center;gap:8px 28px}#see .reach{grid-row:1/5}.way{grid-template-columns:1fr 1fr}.wf{grid-column:1/3}.thea{grid-template-columns:minmax(0,1fr)}.thea .steps{height:auto;min-height:0}.steps ol{position:static;max-height:340px}}
+@media(max-width:900px){.hero>.in,.where,.guide,.under,.two{grid-template-columns:minmax(0,1fr)}.lap,.tree,.fix,.size{grid-column:1/13}.toc{position:static;grid-template-columns:1fr 1fr}.reel,.cards{grid-template-columns:1fr 1fr}nav{order:3;width:100%;overflow-x:auto}nav a{flex:none}header{position:static}.guide{gap:28px}}
+@media(max-width:600px){.paths{grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr)}.col button{padding:10px;min-height:84px;gap:8px;border-radius:12px}.col svg{width:22px;height:22px}.col button{flex-direction:column;align-items:flex-start}.col b{font-size:16px}.col small{display:none}.col :disabled small{display:block}.way,.two,.seg2,.seg2.three,.find,#see{grid-template-columns:minmax(0,1fr)}.seg2.three button{flex-direction:row;align-items:center;gap:20px}.wf,#see{grid-column:auto}#see .reach{grid-row:auto}.lap{flex-direction:column;align-items:stretch}.pc{flex:none;margin:8px 7% 0}.outs{grid-template-columns:1fr 1fr}.reel,.cards,.nextl{gap:22px 14px}nav{justify-content:space-between;margin:0 -7px;width:calc(100% + 14px)}nav a{padding:9px 7px;font-size:15.5px}nav a[href^=http]{display:none}.card>b{font-size:16px}.card .tx{display:none}.pi i{width:38px;height:38px;left:8px;bottom:8px}.step .errs li{grid-template-columns:minmax(0,1fr)}.cmd{flex-wrap:wrap}.ems{grid-template-columns:1fr 1fr;gap:14px}.seg2 button{padding:14px 18px}.names>div{padding:3cqw}.names code{font-size:11.5px;padding:.4em .5em}}
+@media(prefers-reduced-motion:reduce){*,:before,:after{animation:none!important;transition:none!important}}
+
+</style>
+</head>
+<body>
+<header><div class="in">
+<a class="logo" href="#home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#b11f4b"/><path d="M8 10.5h16v11H8zM8 11l8 6 8-6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Mailbox Transfer</span></a>
+<nav aria-label="Pages"><a href="#home">Home</a><a href="#tutorials">Tutorials</a><a href="#permissions">Permissions</a><a href="#setup">Setup guide</a><a href="https://github.com/Nico77600/MailboxTransfer">GitHub</a></nav>
+<button class="tog" id="tog" type="button"></button>
+</div></header>
+
+<main id="home">
+<section class="hero"><canvas id="stream" aria-hidden="true"></canvas><div class="in">
+<div class="txt"><h1>Move mail between mailboxes and PST files</h1>
+<p>Exchange Online, Exchange Server, PST. Look inside, tick what you want, read the plan, then start.</p>
+<div class="acts"><a class="btn" href="https://github.com/Nico77600/MailboxTransfer/releases/latest">Download</a><a class="btn b" href="#tutorials">Watch the tutorials</a></div>
+<small>Free, MIT license, signed. Windows 10 or 11, PowerShell 7.6 or later. The mailboxes in the tutorials are made up.</small></div>
+<div class="herofilm" id="herofilm"></div>
+</div></section>
+
+<section class="band map"><div class="in"><div class="head"><h2>Where is your mail? Where should it go?</h2><p>Click one on each side. You see the task, who signs in, and the tutorials.</p></div>
+<div class="paths" id="paths"><div class="col" id="src" role="group" aria-label="From"></div><svg id="lines" aria-hidden="true"></svg><div class="col" id="tgt" role="group" aria-label="To"></div></div>
+<div class="way" id="way" aria-live="polite"></div></div></section>
+
+<section class="cine"><div class="in"><div class="head"><h2>Every function has its tutorial</h2><p>About a minute each, without sound. The real window, the real answers of the command line.</p></div>
+<div class="reel" id="reel"></div><p class="more"><a class="btn" href="#tutorials">See all the tutorials</a></p></div></section>
+
+<section class="band"><div class="in"><div class="head"><h2>Try it here</h2><p>Small drawings of what the tool does. Click them.</p></div>
+<div class="bento">
+<div class="tile lap" id="lap"><div><h3>Close the laptop in the middle</h3><p>A big job takes hours. Sleep, a network cut, a stop: it continues where it was.</p><button type="button" class="btn s" id="lid">Close the laptop</button></div>
+<div class="pc" aria-hidden="true"><div class="lidw"><div class="scr"><b id="lapn">0</b><span>of 12,480 items</span><i><u id="lapb"></u></i><em id="laps">Working</em></div></div><div class="base"></div></div></div>
+<div class="tile tree"><h3>Deleted, but still there</h3><p>Someone emptied Deleted Items. Exchange keeps those messages for a while.</p><label class="sw"><input type="checkbox" id="ri"><span>Include deleted items</span></label><ul id="treel"></ul></div>
+<div class="tile fix"><h3>Outlook refuses the PST</h3><p>The repair reads what can be read and writes a clean new file. The original stays as it is.</p><div class="blocks" id="blocks" aria-hidden="true"></div><button type="button" class="btn s" id="mend">Repair</button></div>
+<div class="tile size"><div><h3>How many files, how long?</h3><p>A PST is cut at 50 GB. Putting mail into a mailbox is slow for every tool: Microsoft accepts about 4 GiB per hour for one mailbox.</p><label class="rng"><span>Size of the mailbox</span><b id="gbv"></b><input type="range" id="gb" min="1" max="200" value="80"></label></div><div class="outs"><div><span>PST files</span><b id="parts"></b><div class="pst" id="pst" aria-hidden="true"></div></div><div><span>Save it</span><b id="texp"></b></div><div><span>Put it into a mailbox</span><b id="timp"></b></div></div></div>
+</div></div></section>
+
+<section class="band soft"><div class="in"><div class="head"><h2>Who signs in?</h2><p>For Exchange Online: Me, or The application. For your own Exchange servers: a Windows account.</p></div>
+<div class="two"><a class="side me" href="#permissions" data-m="me"><span class="w"></span><h3>Me</h3><p>You sign in. The tool opens what you can open in Outlook: your mailbox, and shared ones to save them.</p><div class="v"></div><b>See the delegated permissions</b></a><a class="side app" href="#permissions" data-m="app"><span class="w"></span><h3>The application</h3><p>A certificate signs in. It opens every mailbox, or only those of a list you make.</p><div class="v"></div><b>See the application permissions</b></a><a class="side win" href="#permissions-exchange-server" data-m="win"><span class="w"></span><h3>A Windows account</h3><p>For an Exchange Server. It opens the mailboxes of a list. Nothing to do in Entra.</p><div class="v"></div><b>See the rights in Exchange</b></a></div></div></section>
+
+<section class="last"><div class="in"><div><h2>Start with an export: it only reads</h2><p>An import writes into a real mailbox. It only adds, but the tool cannot undo it. Try it on a test mailbox first.</p></div><div class="acts"><a class="btn" href="https://github.com/Nico77600/MailboxTransfer/releases/latest">Download the latest release</a><a class="btn b" href="#setup">Setup guide</a></div></div></section>
+</main>
+
+<main id="tutorials" hidden><section class="cine top"><div class="in"><div class="head"><h1>Tutorials</h1><p id="libsum"></p></div><div id="lib"></div></div></section></main>
+
+<main id="film" hidden><section class="cine top"><div class="in"><p class="back"><a href="#tutorials">All tutorials</a><span id="ftrack"></span></p><h1 id="ftitle"></h1><div class="thea"><div id="fhost"></div><div class="steps"><h2>Steps</h2><ol id="fsteps"></ol></div></div></div></section>
+<section class="band"><div class="in under"><div id="fdo"></div><div><h2>Watch next</h2><div class="nextl" id="fnext"></div></div></div></section></main>
+
+<main id="permissions" hidden>
+<section class="band"><div class="in"><div class="head"><h1>Which permissions do I need?</h1><p>Choose who signs in, then tick what you want to do. You get the exact list.</p></div>
+<div class="seg2 three" id="seg"><button type="button" class="me" data-m="me"><span class="w"></span><span><b>Me</b><small>Exchange Online. You sign in with your work account.</small></span></button><button type="button" class="app" data-m="app"><span class="w"></span><span><b>The application</b><small>Exchange Online. Nobody signs in: a certificate does.</small></span></button><button type="button" class="win" data-m="win"><span class="w"></span><span><b>A Windows account</b><small>Exchange Server. An account of your domain.</small></span></button></div>
+<div class="find" id="find"><fieldset id="want"></fieldset>
+<div class="res" aria-live="polite"><div class="tp"><h2 id="rt"></h2><button class="cp" id="copy" type="button">Copy the names</button></div><ul id="list"></ul><div class="foot" id="foot"></div></div><div class="see" id="see"></div></div>
+</div></section>
+<section class="band soft"><div class="in where" id="wexo"><div><h2>Where to find them in the portal</h2><p>After <strong>Add a permission</strong> and <strong>Microsoft Graph</strong>, the portal asks this question.</p><p id="wh"></p><p><strong>Never mix them.</strong> A permission of one list does nothing for the other sign-in.</p><p class="flinks" id="pfilms"></p></div>
+<img class="pic" src="img/portal-two-lists.webp" loading="lazy" alt="The Entra portal asks: Delegated permissions or Application permissions"></div>
+<div class="in" id="wexs"><h2>How to give them</h2><p>An Exchange admin types this in the Exchange Management Shell. There is nothing to do in the Entra portal.</p><div id="xcmds"></div><p>With your own names, and the checks: <a href="#setup-exchange-server">Setup guide, Exchange Server</a>.</p><p class="flinks" id="xfilms"></p></div></section>
+</main>
+
+<main id="setup" hidden><section class="band"><div class="in"><div class="head"><h1>Setup guide</h1><p>For the admin, once. First, where are the mailboxes?</p></div>
+<div class="seg2" id="kind"><button type="button" class="exo" data-k="exo"><span class="w"></span><span><b>Exchange Online</b><small>Microsoft 365. An app registration in Entra.</small></span></button><button type="button" class="exo" data-k="exs"><span class="w"></span><span><b>Exchange Server</b><small>Your own servers. A Windows account, nothing in Entra.</small></span></button></div><p class="both">From your servers to Microsoft 365, or back? Do both, one after the other.</p>
+<div class="guide"><div class="toc" id="toc"></div><div id="steps"></div></div></div></section></main>
+
+<footer><div class="in"><span>Mailbox Transfer, by Nicolas Fabert. MIT license.</span><span><a href="https://github.com/Nico77600/MailboxTransfer">Source code, guides and releases on GitHub</a></span></div></footer>
+<script>
+{
+const LIB=[{"id":"ready","track":"console","title":"Is my PC ready?","text":"The Setup page: green lights, and who signs in.","s":41,"n":8,"themed":1,"rec":1},{"id":"save","track":"console","title":"Save a mailbox to a PST","text":"Sign in, tick two folders, read the plan, export.","s":67,"n":19,"themed":1,"rec":1},{"id":"deleted","track":"console","title":"Find deleted mail","text":"Recoverable Items: what was emptied from Deleted Items.","s":40,"n":10,"themed":1,"rec":1},{"id":"dates","track":"console","title":"Only some dates","text":"A period: from this day to that day.","s":26,"n":7,"themed":1,"rec":1},{"id":"import","track":"console","title":"Put a PST into a mailbox","text":"Check the file, choose the mailbox, read, tick, start.","s":63,"n":18,"themed":1,"rec":1},{"id":"copy","track":"console","title":"Copy a mailbox into another","text":"One task: read, keep a proof on the PC, add.","s":46,"n":11,"themed":1,"rec":1},{"id":"repair","track":"console","title":"Repair a PST","text":"Outlook refuses the file? Check it, write a clean one.","s":47,"n":12,"themed":1,"rec":1},{"id":"open","track":"console","title":"Look inside a PST","text":"Read a PST without Outlook, and take out what you need.","s":34,"n":10,"themed":1,"rec":1},{"id":"resume","track":"console","title":"Stop today, continue tomorrow","text":"Sleep, a cut, a full disk: nothing is lost.","s":37,"n":9,"themed":1,"rec":1},{"id":"server","track":"console","title":"A mailbox on Exchange Server","text":"Exchange 2016, 2019 or SE, in your own servers.","s":32,"n":9,"themed":1,"rec":1},{"id":"decide","track":"console","title":"When the console asks you","text":"An uncertain message, a refused message: what to do.","s":34,"n":8,"themed":1,"rec":1},{"id":"choose","track":"ready","title":"Me, or the application?","text":"The two ways to sign in, in one minute.","s":50,"n":7,"themed":0,"rec":0},{"id":"portal","track":"ready","title":"Register the app in the Entra portal","text":"Real pictures of the portal, and where to click.","s":80,"n":18,"themed":0,"rec":0},{"id":"script","track":"ready","title":"Register the app with the script","text":"The same result as the portal, with one command.","s":44,"n":9,"themed":0,"rec":0},{"id":"cert","track":"ready","title":"Add a certificate","text":"Only to write into another mailbox, to copy, or to work at night.","s":55,"n":12,"themed":0,"rec":0},{"id":"limit","track":"ready","title":"Limit it to some mailboxes","text":"The application opens only the mailboxes of your list.","note":"The answers of Exchange Online are an example.","s":35,"n":8,"themed":0,"rec":0},{"id":"onprem","track":"ready","title":"Prepare an Exchange Server","text":"A Windows account, and the right to open some mailboxes.","note":"The answers of Exchange are an example.","s":35,"n":8,"themed":1,"rec":0},{"id":"install","track":"ready","title":"Install the tool on a PC","text":"Unzip, unblock, one small file, start.","s":33,"n":7,"themed":1,"rec":0},{"id":"cli-look","track":"cli","title":"Look inside a mailbox","text":"Folders, messages, one message. Read only.","s":31,"n":7,"themed":0,"rec":0,"cmds":[".\\Invoke-MailboxTransfer.ps1 -Mode Browse",".\\Invoke-MailboxTransfer.ps1 -Mode Browse -Folder Inbox -Top 5",".\\Invoke-MailboxTransfer.ps1 -Mode Browse -Folder Inbox -ItemId 2"]},{"id":"cli-export","track":"cli","title":"Export a mailbox to a PST","text":"One line. Run it again: only the new items.","s":28,"n":6,"themed":0,"rec":0,"cmds":[".\\Invoke-MailboxTransfer.ps1 -Mode Export -StorePath D:\\stores\\adele -OutputPst D:\\pst\\adele.pst"]},{"id":"cli-import","track":"cli","title":"Import a PST into a mailbox","text":"First the plan with -WhatIf, then the real run.","s":33,"n":7,"themed":0,"rec":0,"cmds":[".\\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\\pst\\adele.pst -Mailbox Archive -TargetRoot Imported/adele -WhatIf",".\\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\\pst\\adele.pst -Mailbox Archive -TargetRoot Imported/adele"]},{"id":"cli-copy","track":"cli","title":"Copy a mailbox into another","text":"Read, keep a proof on the disk, add.","s":29,"n":6,"themed":0,"rec":0,"cmds":[".\\Invoke-MailboxTransfer.ps1 -Mode Copy -AppOnly -UserPrincipalName projects@contoso.com -TargetMailboxId adele.vance@contoso.com -TargetRoot 'Copy of projects' -WhatIf",".\\Invoke-MailboxTransfer.ps1 -Mode Copy -AppOnly -UserPrincipalName projects@contoso.com -TargetMailboxId adele.vance@contoso.com -TargetRoot 'Copy of projects'"]},{"id":"cli-repair","track":"cli","title":"Check and repair a PST","text":"No sign-in, no network, and the original stays as it is.","s":32,"n":7,"themed":0,"rec":0,"cmds":[".\\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\\pst\\archive-2019.pst",".\\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\\pst\\archive-2019.pst -Destination D:\\pst\\archive-2019.repaired.pst",".\\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\\pst\\archive-2019.repaired.pst"]},{"id":"cli-batch","track":"cli","title":"Many mailboxes in one go","text":"A list in Excel, one line to start, one report.","s":29,"n":6,"themed":0,"rec":0,"cmds":["Get-Content D:\\batch\\mailboxes.csv",".\\Invoke-MailboxTransfer.ps1 -Mode Export -MailboxCsv D:\\batch\\mailboxes.csv -BatchName Wave1 -OutputPst D:\\pst -ParallelMailboxes 2 -AppOnly -WhatIf",".\\Invoke-MailboxTransfer.ps1 -Mode Export -MailboxCsv D:\\batch\\mailboxes.csv -BatchName Wave1 -OutputPst D:\\pst -ParallelMailboxes 2 -AppOnly"]},{"id":"cli-resume","track":"cli","title":"Stop, look, continue","text":"Ctrl+C is safe. One line takes up the job where it was.","s":37,"n":8,"themed":0,"rec":0,"cmds":[".\\Invoke-MailboxTransfer.ps1 -Mode Export -Mailbox Archive -StorePath D:\\stores\\archive",".\\Invoke-MailboxTransfer.ps1 -Mode Status",".\\Invoke-MailboxTransfer.ps1 -ResumeJob 20261228-2124-export-06de"]}];
+const $=i=>document.getElementById(i),root=document.documentElement;
+const calm=matchMedia('(prefers-reduced-motion:reduce)'),night=matchMedia('(prefers-color-scheme:dark)');
+const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':night.matches;
+const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const film=id=>LIB.find(f=>f.id===id);
+const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const svg=(d,c='')=>`<svg viewBox="0 0 24 24" aria-hidden="true" class="${c}"><path d="${d}"/></svg>`;
+const I={play:'M8 5.2v13.6L19 12z',pause:'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',prev:'M7 6h2v12H7zM18 6v12l-8-6z',next:'M15 6h2v12h-2zM6 6v12l8-6z',full:'M4 9V4h5v2H6v3zM20 9V4h-5v2h3v3zM4 15v5h5v-2H6v-3zM20 15v5h-5v-2h3v-3z',again:'M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z'};
+const ENV='<svg class="env" viewBox="0 0 32 24" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="21" rx="4"/><path d="m3 5 13 9L29 5"/></svg>';
+const PERSON='<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="16" r="8.5"/><path d="M7 42c1.5-9.500 8.500-14 17-14s15.500 4.500 17 14z"/></svg>';
+const CERT='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill-rule="evenodd" d="M8 6h32a3 3 0 0 1 3 3v21a3 3 0 0 1-3 3h-4v-4h3V10H9v19h13v4H8a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zm5 8h15v3H13zm0 7h9v3h-9z"/><path d="M30 20a6.500 6.500 0 0 1 4 11.600V43l-4-2.800L26 43V31.600A6.500 6.500 0 0 1 30 20z"/></svg>';
+const SERVER='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill-rule="evenodd" d="M8 7h32a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zm3 5.500v4h9v-4zM8 26h32a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zm3 5.500v4h9v-4z"/></svg>';
+const CLOUD='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 39a10 10 0 0 1-1.500-19.900 13.500 13.500 0 0 1 26-1.200A10.800 10.800 0 0 1 36 39z"/></svg>';
+
+/* who can open what: 24 mailboxes, lit by the sign-in. mode: me, me-shared, app, scope, win, win-two */
+const LIST=[2,7,9,16,21];
+const reach=mode=>`<div class="reach" data-r="${mode}">${Array.from({length:24},(_,i)=>{const on=mode==='app'||((mode==='scope'||mode==='win')&&LIST.includes(i))||(mode==='win-two'&&(i===8||i===15))||(mode.startsWith('me')&&i===8),half=mode==='me-shared'&&(i===3||i===14);return `<i class="${on?'on':half?'on half':''}" style="--i:${i}">${ENV}</i>`}).join('')}</div>`;
+const who=(m,t,s)=>`<div class="who ${m}">${m==='me'?PERSON:CERT}<b>${t}</b><span>${s}</span></div>`;
+const pair=(l,r)=>`<div class="bd split">${l}${r}</div>`;
+const BOARD={
+two:()=>`<div class="bd duo">${who('me','Me','A person signs in')}${who('app','The application','A certificate signs in')}</div>`,
+me:()=>pair(who('me','Me','What I can open in Outlook'),reach('me')),
+'me-shared':()=>pair(who('me','Me','Shared mailboxes: save only'),reach('me-shared')),
+app:()=>pair(who('app','The application','Every mailbox'),reach('app')),
+scope:()=>pair(who('app','The application','Only the mailboxes of a list'),reach('scope')),
+names:()=>`<div class="bd duo names"><div class="me"><b>Me</b><small>Delegated permissions</small><code>MailboxFolder.Read</code><code>MailboxItem.Read</code><code>MailboxItem.Export</code></div><div class="app"><b>The application</b><small>Application permissions</small><code>MailboxFolder.Read<em>.All</em></code><code>MailboxItem.Read<em>.All</em></code><code>MailboxItem.Export<em>.All</em></code></div></div>`,
+which:()=>`<div class="bd which">${[['me','Save my own mailbox'],['me','Save a shared mailbox'],['me','Put a PST into my mailbox'],['app','Put a PST into another mailbox'],['app','Copy a mailbox into another'],['app','Work at night, many mailboxes']].map((x,i)=>`<div class="${x[0]}" style="--i:${i}"><span>${x[1]}</span><b>${x[0]==='me'?'Me':'The application'}</b></div>`).join('')}</div>`,
+zip:()=>`<div class="bd files"><div class="zip"><b>ZIP</b><span>MailboxTransfer-1.6.2.zip</span></div><div class="fold"><b>C:\\Tools\\MailboxTransfer</b>${['config','docs','module','setup','Invoke-MailboxTransfer.ps1','Start-MailboxTransferConsole.cmd'].map((x,i)=>`<span style="--i:${i}" class="${x.includes('.')?'':'dir'}">${x}</span>`).join('')}</div></div>`,
+start:()=>`<div class="bd files one"><div class="fold"><b>C:\\Tools\\MailboxTransfer</b>${['config','docs','module','setup','Invoke-MailboxTransfer.ps1','Start-MailboxTransferConsole.cmd'].map((x,i)=>`<span class="${x.includes('.')?'':'dir'}${i===5?' go':''}">${x}</span>`).join('')}</div></div>`};
+
+/* a terminal line: colours, and each drawing character in its own cell */
+const cells=t=>esc(t).replace(/─+/g,m=>`<i class="hr" style="width:${m.length}ch"></i>`).replace(/[╭╮╰╯│]/g,m=>`<i class="c1">${m}</i>`).replace(/(?:[\u{1F300}-\u{1FAFF}]|[\u2705\u274C\u23F3\u26A0])\uFE0F?/gu,m=>`<i class="c2">${m}</i>`);
+const cmdline=t=>esc(t).replace(/(&quot;.*?&quot;|'[^']*')|(^\S+|\b[A-Z][a-z]+-[A-Z]\w+)|(\s-[A-Za-z]\w*)|(\$\w+)/g,(m,s,c,p,v)=>s?`<i class="ys">${m}</i>`:c?`<i class="yc">${m}</i>`:p?`<i class="yp">${m}</i>`:`<i class="yv">${m}</i>`);
+
+const store={};
+const getFilm=(f,dark)=>{const k=f.id+(f.themed?(dark?'-dark':'-light'):'');return store[k]??=fetch('films/'+k+'.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(async j=>{j.img=await Promise.all(j.frames.map(async x=>{const i=new Image();i.src='data:image/webp;base64,'+x.d;x.d=null;await i.decode();return i}));return j}).catch(e=>{delete store[k];throw e})};
+const poster=f=>f.themed&&f.rec?`<img class="lt" loading="lazy" src="films/${f.id}-light.webp" alt=""><img class="dk" loading="lazy" src="films/${f.id}-dark.webp" alt="">`:`<img loading="lazy" src="films/${f.id}.webp" alt="">`;
+const ease=x=>x<0?0:x>1?1:x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+
+/* opt: auto (starts alone), onstep(i), next (id of the next film) */
+function mountFilm(host,id,opt={}){
+const f=film(id);let J=null,t=0,playing=false,raf=0,last=0,speed=1,cur=-1,drawn=-1,dead=false,starts=[],total=1,W=1,H=1,sm=false,sig='',cams=[],busy=false;
+host.innerHTML=`<div class="pl" role="group" aria-label="Tutorial: ${esc(f.title)}"><div class="stage"><div class="cam" hidden><canvas></canvas><div class="ring"></div></div><div class="term" hidden><div class="tbar"><span></span></div><div class="tscr"><div class="tin"></div></div></div><div class="port" hidden></div><div class="brd" hidden></div><div class="cur" hidden><svg viewBox="0 0 28 28"><path d="M5 2.500v19.600l5.200-4.700 3.300 7.600 3.700-1.600-3.300-7.500h7z" fill="#fff" stroke="#241a1d" stroke-width="1.800" stroke-linejoin="round"/></svg><i></i></div><div class="cover">${poster(f)}<button type="button" class="big" aria-label="Play: ${esc(f.title)}">${svg(I.play)}</button></div><div class="end" hidden></div></div>
+<p class="cap"><span></span></p>
+<div class="ctl"><button type="button" class="pp" aria-label="Play">${svg(I.play)}</button><button type="button" class="pv" aria-label="Previous step">${svg(I.prev)}</button><button type="button" class="nx" aria-label="Next step">${svg(I.next)}</button><div class="tl"><div class="seg"></div><input type="range" min="0" max="100" step="any" value="0" aria-label="Position in the film"></div><span class="tm">0:00 / ${mmss(f.s)}</span><button type="button" class="sp" aria-label="Speed">1×</button><button type="button" class="fs" aria-label="Full screen">${svg(I.full)}</button></div></div>`;
+const q=s=>host.querySelector(s),pl=q('.pl'),stage=q('.stage'),cam=q('.cam'),cv=q('canvas'),ring=q('.ring'),term=q('.term'),tin=q('.tin'),tscr=q('.tscr'),port=q('.port'),brd=q('.brd'),mouse=q('.cur'),cover=q('.cover'),end=q('.end'),cap=q('.cap span'),range=q('input'),g=cv.getContext('2d');
+if(!document.fullscreenEnabled)q('.fs').hidden=true;
+const size=()=>{W=stage.clientWidth;H=stage.clientHeight;sm=W<600;pl.classList.toggle('sm',sm);cams=[];sig='';if(J&&!dead)draw()};
+const ro=new ResizeObserver(size);ro.observe(stage);
+
+const camOf=i=>cams[i]??=(()=>{const s=J.steps[i],s0=Math.min(W/1480,H/940);if(s.k!=='s')return null;const r=s.r;if(!r||!r.length)return {s:s0,x:(W-1480*s0)/2,y:(H-940*s0)/2};
+let z=Math.min(W*(sm?.86:.6)/r[2],H*.6/r[3]);z=Math.min(Math.max(z,s0*(sm?2.3:1.3)),s0*(sm?4:1.65));
+let cx=r[0]+r[2]/2;const cy=r[1]+Math.min(r[3]/2,H*.42/z);if(r[2]*z>W)cx=r[0]+W/2/z-14/z;
+const cl=(v,len,box)=>len*z<=box?(box-len*z)/2:Math.min(0,Math.max(box-len*z,v));return {s:z,x:cl(W/2-cx*z,1480,W),y:cl(H/2-cy*z,940,H)}})();
+const frame=(s,p)=>{if(s.a==='click')return p>1450?s.m:s.n;if(s.a==='type'){const k=Math.floor((p-1200)/150);return k<0?s.n:s.fs[Math.min(k,s.fs.length-1)]}if(s.a==='play'){const k=Math.floor((p-500)/850);return k<0?s.n:s.fs[Math.min(k,s.fs.length-1)]}return s.n};
+const paint=n=>{if(n===drawn||n==null)return;const F=J.frames,k0=F[0];if(cv.width!==k0.w){cv.width=k0.w;cv.height=k0.h}let a=n;while(!F[a].k)a--;if(drawn>=a&&drawn<n)a=drawn+1;for(;a<=n;a++)g.drawImage(J.img[a],F[a].x,F[a].y);drawn=n};
+const at=(s)=>s.r&&s.r.length?[s.r[0]+Math.min(s.r[2]*(s.a==='type'?.2:.5),s.r[2]>500?120:9999),s.r[1]+s.r[3]*.55]:null;
+
+const build=(c,file)=>{const x=J.terms[c];term.classList.toggle('file',!!file);term.classList.toggle('lg',!!x.lg);q('.tbar span').textContent=file?x.cmd:x.sh||'PowerShell 7';
+const pr=f.track==='cli'?'PS D:\\Tools\\MailboxTransfer&gt; ':'PS&gt; ';
+tin.innerHTML=(file?'':`<div class="tcmd"><span class="pr">${pr}</span><span class="ty"></span><i class="ct"></i></div>`)+x.out.map(l=>`<div class="ln">${l.map(y=>`<span class="k${y[1]||'Gray'}">${cells(y[0])}</span>`).join('')||' '}</div>`).join('');term._ln=[...tin.querySelectorAll('.ln')];term._ty=tin.querySelector('.ty');term._c=c};
+const drawTerm=(s,p)=>{const x=J.terms[s.c];if(term._c!==s.c||sig==='')build(s.c,s.a==='file');const L=term._ln,all=s.upto>=0?s.upto+1:L.length;let ch=x.cmd.length,n=all;
+if(!calm.matches){if(s.a==='type'){const tt=x.paste?700:Math.min(2800,500+x.cmd.length*26);ch=x.paste?(p>500?ch:0):Math.floor(Math.max(0,p-300)/(tt-300)*ch);const o=Math.min(1500,all*42);n=p<tt+300?0:Math.ceil((p-tt-300)/Math.max(o,1)*all)}else if(s.a==='file')n=Math.ceil((p-300)/170)}
+ch=Math.max(0,Math.min(ch,x.cmd.length));n=Math.max(0,Math.min(n,all));const k=[s.c,s.a,ch,n,s.a==='see'&&p>350?s.hl.join():'',W].join('|');if(k===sig)return;sig=k;
+if(term._ty)term._ty.innerHTML=cmdline(x.cmd.slice(0,ch));L.forEach((l,i)=>l.classList.toggle('off',i>=n));const see=s.a==='see'&&(p>350||calm.matches);tin.classList.toggle('see',see);const hl=see?new Set(s.hl):null;L.forEach((l,i)=>l.classList.toggle('hl',!!hl&&hl.has(i)));
+let y=0;const h=tscr.clientHeight;if(s.a==='see'){const a=L[s.hl[0]],b=L[s.hl[s.hl.length-1]],top=a.offsetTop,bot=b.offsetTop+b.offsetHeight;y=bot-top>h*.8?top-h*.12:(top+bot)/2-h*.48}else{const e=n?L[n-1]:term._ty&&term._ty.parentNode;if(e)y=e.offsetTop+e.offsetHeight-h+20}
+y=Math.max(0,Math.min(y,tin.offsetHeight-h+16));tin.style.transform=`translateY(${-y}px)`};
+
+const drawPort=s=>{const k='p'+s.img+s.spot+W;if(k===sig)return;const same=port.dataset.img===s.img;sig=k;port.dataset.img=s.img;if(!same||!port.firstChild)port.innerHTML=`<img src="img/portal-${s.img}.webp" alt="The Entra portal, page ${s.img.replace(/-/g,' ')}"><div class="hint"><span class="look"></span><b></b><div class="mini"><i></i></div></div>`;
+port.querySelector('.look').textContent='Look for';port.querySelector('b').textContent=s.on;const im=port.querySelector('img'),m=port.querySelector('.mini'),fit=()=>{m.style.aspectRatio=im.naturalWidth+'/'+im.naturalHeight};im.complete&&im.naturalWidth?fit():im.onload=fit;const d=m.firstChild;d.style.left=s.spot[0]*100+'%';d.style.top=s.spot[1]*100+'%';d.classList.remove('pop');void d.offsetWidth;d.classList.add('pop')};
+
+const draw=()=>{if(!J)return;let i=0;while(i<J.steps.length-1&&t>=starts[i+1])i++;const s=J.steps[i],p=t-starts[i],still=calm.matches;
+if(i!==cur){cur=i;sig='';cap.textContent=s.t;opt.onstep&&opt.onstep(i);host.querySelectorAll('.seg i').forEach((e,k)=>e.classList.toggle('now',k===i))}
+cam.hidden=s.k!=='s';term.hidden=s.k!=='t';port.hidden=s.k!=='p';brd.hidden=s.k!=='b';
+if(s.k==='s'){paint(still&&(s.a==='type'||s.a==='play')?s.fs[s.fs.length-1]:frame(s,still?0:p));const c=camOf(i),b=i&&camOf(i-1)||c,e=still?1:ease(p/900),z=b.s+(c.s-b.s)*e,x=b.x+(c.x-b.x)*e,y=b.y+(c.y-b.y)*e;cam.style.transform=`translate(${x}px,${y}px) scale(${z})`;
+const r=s.r&&s.r.length?s.r:null,show=r&&(s.a==='look'?ease((p-500)/500)*ease((s.d-p)/300):s.a==='click'?ease((p-300)/400)*(p>1450?0:1):0);ring.style.opacity=still?(r?1:0):show||0;ring.classList.toggle('dim',s.a==='look');if(r){ring.style.cssText+=`;left:${r[0]-6}px;top:${r[1]-6}px;width:${r[2]+12}px;height:${r[3]+12}px`}
+const a=at(s),act=s.a==='click'||s.a==='type';if(a&&act){let k=i-1,pa=null;while(k>=0&&!pa){const o=J.steps[k];pa=o.k==='s'&&(o.a==='click'||o.a==='type')?at(o):null;k--}pa??=[900,700];const m=still?1:ease((p-250)/850),mx=pa[0]+(a[0]-pa[0])*m,my=pa[1]+(a[1]-pa[1])*m;mouse.hidden=false;mouse.style.transform=`translate(${x+mx*z}px,${y+my*z}px)`;mouse.classList.toggle('hit',p>1150&&p<1750&&!still);mouse.style.opacity=s.a==='type'&&p>1500?0:1}else mouse.hidden=true}
+else{mouse.hidden=true;if(s.k==='t')drawTerm(s,p);else if(s.k==='p')drawPort(s);else if(sig!=='b'+s.id){sig='b'+s.id;brd.innerHTML=BOARD[s.id]();requestAnimationFrame(()=>requestAnimationFrame(()=>brd.firstChild&&brd.firstChild.classList.add('in')))}}
+range.value=t/total*100;range.setAttribute('aria-valuetext',`${mmss(t/1000)} of ${mmss(total/1000)}, step ${i+1} of ${J.steps.length}`);q('.seg').style.setProperty('--p',t/total*100+'%');q('.tm').textContent=mmss(t/1000)+' / '+mmss(total/1000)};
+const tick=n=>{if(!playing||dead)return;t+=Math.min(100,n-last)*speed;last=n;if(t>=total){t=total-1;draw();pause();showEnd();return}draw();raf=requestAnimationFrame(tick)};
+const btn=()=>{const b=q('.pp');b.innerHTML=svg(playing?I.pause:I.play);b.setAttribute('aria-label',playing?'Pause':'Play');pl.classList.toggle('on',playing)};
+const showEnd=()=>{const n=opt.next&&film(opt.next);end.innerHTML=`<button type="button" class="ag">${svg(I.again)}Watch again</button>${n?`<a class="nf" href="#tutorial-${n.id}"><small>Next tutorial</small>${esc(n.title)}</a>`:''}`;end.hidden=false;end.querySelector('.ag').onclick=()=>{t=0;play()}};
+const ready=async()=>{if(J)return true;if(busy)return false;busy=true;pl.classList.add('wait');try{const j=await getFilm(f,isDark());if(dead)return false;J=j;starts=[];total=0;for(const s of J.steps){starts.push(total);total+=s.d}q('.seg').innerHTML=J.steps.map((s,i)=>`<i style="flex:${s.d}" class="${s.ch&&i?'ch':''}"></i>`).join('');return true}catch(e){cap.textContent='The film could not be loaded. Try again in a moment.';return false}finally{busy=false;pl.classList.remove('wait')}};
+const play=async()=>{if(playing||!await ready()||dead)return;cover.hidden=true;end.hidden=true;if(t>=total-2)t=0;playing=true;last=performance.now();btn();size();raf=requestAnimationFrame(tick)};
+const pause=()=>{playing=false;cancelAnimationFrame(raf);btn()};
+const seek=async(ms,go)=>{if(!await ready()||dead)return;cover.hidden=true;end.hidden=true;t=Math.max(0,Math.min(total-1,ms));size();draw();if(go)play()};
+const step=i=>seek(starts.length?starts[Math.max(0,Math.min(starts.length-1,i))]:0,playing);
+const toStep=async i=>{if(!await ready())return;await seek(starts[i],true)};
+q('.big').onclick=()=>{play();q('.pp').focus({preventScroll:true})};q('.pp').onclick=()=>playing?pause():play();stage.onclick=e=>{if(!e.target.closest('button,a')&&J&&cover.hidden&&end.hidden)playing?pause():play()};
+q('.pv').onclick=async()=>{await ready();step(t-starts[cur]>1200?cur:cur-1)};q('.nx').onclick=async()=>{await ready();step(cur+1)};
+range.oninput=async()=>{const v=+range.value;if(await ready())seek(v/100*total,playing)};
+q('.sp').onclick=e=>{speed=speed===1?1.5:speed===1.5?.75:1;e.currentTarget.textContent=speed+'×';e.currentTarget.setAttribute('aria-label','Speed '+speed)};
+q('.fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():pl.requestFullscreen().catch(()=>{});
+pl.onkeydown=e=>{if((e.key===' '||e.key==='k')&&!e.target.closest('button,a')){e.preventDefault();playing?pause():play()}};
+const theme=async()=>{if(!J||!f.themed||dead)return;const was=playing;pause();J=null;drawn=-1;if(await ready()){size();draw();if(was)play()}};
+root.addEventListener('mbt-theme',theme);
+if(opt.auto&&!calm.matches)play();
+return {play,pause,toStep,destroy(){dead=true;pause();ro.disconnect();root.removeEventListener('mbt-theme',theme);host.innerHTML=''}}}
+
+const players=new Map();
+const unmount=h=>{const p=players.get(h);if(p){p.destroy();players.delete(h)}};
+const mount=(host,id,o)=>{unmount(host);players.set(host,mountFilm(host,id,o));return players.get(host)};
+const later=(b,t)=>{b.dataset.o??=b.textContent;b.textContent=t;clearTimeout(b._t);b._t=setTimeout(()=>b.textContent=b.dataset.o,1600)};
+const copy=(b,t)=>navigator.clipboard.writeText(t).then(()=>later(b,'Copied'),()=>later(b,'Copy refused'));
+const TR={ready:['Get ready','For the admin, once.'],console:['The console','Click by click, every function.'],cli:['The command line','The same in PowerShell, for scripts and for the night.']};
+const card=f=>`<a class="card ${f.track}" href="#tutorial-${f.id}"><span class="pi">${poster(f)}<i>${svg(I.play)}</i><em>${mmss(f.s)}</em></span><b>${esc(f.title)}</b><span class="tx">${esc(f.text)}</span></a>`;
+
+/* envelopes behind the hero */
+{const c=$('stream'),g=c.getContext('2d');let w=0,h=0,on=false,l=0;const E=Array.from({length:44},(_,i)=>({r:i%5,t:(i*.618)%1,v:.026+((i*7)%10)/300,s:9+((i*5)%9)*2,a:.12+((i*3)%7)/22}));
+const pos=(r,t)=>{const y0=h*(.12+r*.19),y1=h*(.86-r*.15),e=t*t*(3-2*t);return [-60+(w+120)*t,y0+(y1-y0)*e+Math.sin(t*6+r)*h*.035]};
+const one=()=>{g.clearRect(0,0,w,h);for(const e of E){const [x,y]=pos(e.r,e.t),[x2,y2]=pos(e.r,e.t+.01),s=e.s;g.save();g.translate(x,y);g.rotate(Math.atan2(y2-y,x2-x)*.7);g.globalAlpha=Math.max(0,e.a*Math.min(1,e.t*8,(1-e.t)*8));g.strokeStyle='#ffd3de';g.fillStyle='rgba(255,190,205,.16)';g.lineWidth=1.5;g.beginPath();g.roundRect(-s,-s*.7,s*2,s*1.4,3);g.fill();g.stroke();g.beginPath();g.moveTo(-s,-s*.5);g.lineTo(0,s*.2);g.lineTo(s,-s*.5);g.stroke();g.restore()}};
+const go=n=>{if(!on)return;const d=Math.min(.05,(n-l)/1000);l=n;for(const e of E){e.t+=e.v*d;if(e.t>1)e.t-=1}one();requestAnimationFrame(go)};
+new ResizeObserver(()=>{const b=c.getBoundingClientRect(),k=Math.min(2,devicePixelRatio||1);if(!b.width)return;w=b.width;h=b.height;c.width=w*k;c.height=h*k;g.setTransform(k,0,0,k,0,0);one()}).observe(c);
+new IntersectionObserver(x=>{const v=x[0].isIntersecting&&!calm.matches;if(v&&!on){on=true;l=performance.now();requestAnimationFrame(go)}else if(!v)on=false}).observe(c)}
+
+/* where from, where to */
+{const S=[['exo','Exchange Online','Microsoft 365'],['exs','Exchange Server','Your own servers'],['pst','PST file','Outlook, a backup'],['eml','.eml files','One per message']];
+const W={me:['me','Me'],app:['app','The application'],win:['win','A Windows account'],no:['no','Nobody']};
+const cp='The first mailbox is only read. The other one only gets new items.',ro='The mailbox is only read.',ad='The mailbox only gets new items. Nothing is deleted.';
+const M={
+'exo-exo':['Copy to another mailbox',cp,[['app','reads one, fills the other']],['copy','cli-copy']],
+'exo-exs':['Copy to another mailbox',cp,[['app','reads Microsoft 365'],['win','fills your server']],['copy','onprem']],
+'exo-pst':['Browse and export',ro+' The PST is cut at 50 GB, and checked.',[['me','my mailbox, a shared one'],['app','any mailbox']],['save','cli-export']],
+'exo-eml':['Browse and export',ro+' One .eml file for each message.',[['me','my mailbox, a shared one'],['app','any mailbox']],['save','deleted']],
+'exs-exo':['Copy to another mailbox',cp,[['win','reads your server'],['me','into my mailbox'],['app','into any other']],['server','copy']],
+'exs-exs':['Copy to another mailbox',cp,[['win','reads and fills']],['server','onprem']],
+'exs-pst':['Browse and export',ro+' The PST is cut at 50 GB, and checked.',[['win','reads your server']],['server','onprem']],
+'exs-eml':['Browse and export',ro+' One .eml file for each message.',[['win','reads your server']],['server','onprem']],
+'pst-exo':['Import',ad,[['me','into my mailbox'],['app','into any other']],['import','cli-import']],
+'pst-exs':['Import',ad,[['win','fills your server']],['import','onprem']],
+'pst-pst':['Open it, or repair it','Take out what you need, or write a clean copy. The original stays as it is.',[['no','no sign-in, no network']],['open','repair']],
+'eml-exo':['Import',ad,[['me','into my mailbox'],['app','into any other']],['import','choose']],
+'eml-exs':['Import',ad,[['win','fills your server']],['import','onprem']]};
+let a='exs',b='exo';const ic={exo:'M6 15a5 5 0 0 1 1-9.9 7 7 0 0 1 13 2A4.5 4.5 0 0 1 19 16H7z',exs:'M4 4h16v6H4zM4 13h16v6H4zM7 7h3M7 16h3',pst:'M5 3h9l5 5v13H5zM14 3v5h5M9 13h6M9 17h6',eml:'M3 6h18v13H3zM3 7l9 6 9-6'};
+const col=(el,k,sel)=>{el.innerHTML=S.map(s=>{const no=k==='t'&&!M[a+'-'+s[0]];return `<button type="button" data-v="${s[0]}" aria-pressed="${s[0]===sel}" ${no?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic[s[0]]}"/></svg><span><b>${s[1]}</b><small>${no?'Not in one step':s[2]}</small></span></button>`}).join('')};
+const lines=()=>{const L=$('lines'),r=L.getBoundingClientRect();if(!r.width||!$('src').children.length)return;const y=(c,i)=>{const e=$(c).children[i].getBoundingClientRect();return e.top+e.height/2-r.top},w=r.width;let h='',act='';L.setAttribute('viewBox',`0 0 ${w} ${r.height}`);const P=(i,j)=>`M0 ${y('src',i)}C${w*.5} ${y('src',i)} ${w*.5} ${y('tgt',j)} ${w} ${y('tgt',j)}`;
+S.forEach((s,i)=>S.forEach((t,j)=>{if(!M[s[0]+'-'+t[0]])return;if(s[0]===a&&t[0]===b)act=P(i,j);h+=`<path d="${P(i,j)}" class="${s[0]===a?'may':''}"/>`}));
+h+=`<path d="${act}" class="go"/>`;if(!calm.matches)for(let k=0;k<(w>160?3:1);k++)h+=`<g class="mv"><rect x="-13" y="-9" width="26" height="18" rx="4"/><path d="m-12-6 12 8 12-8"/><animateMotion dur="3s" begin="${-k}s" repeatCount="indefinite" path="${act}"/></g>`;L.innerHTML=h};
+const draw=()=>{if(!M[a+'-'+b])b=S.find(s=>M[a+'-'+s[0]])[0];col($('src'),'s',a);col($('tgt'),'t',b);lines();const m=M[a+'-'+b];$('way').innerHTML=`<div><small>In the console</small><h3>${m[0]}</h3><p>${m[1]}</p></div><div><small>Who signs in</small><ul>${m[2].map(x=>`<li class="${W[x[0]][0]}"><b>${W[x[0]][1]}</b><span>${x[1]}</span></li>`).join('')}</ul></div><div class="wf">${m[3].map(i=>{const f=film(i);return `<a href="#tutorial-${i}"><span class="pi">${poster(f)}<i>${svg(I.play)}</i></span><b>${esc(f.title)}</b></a>`}).join('')}</div>`};
+for(const [c,s] of [['src',1],['tgt',0]])$(c).onclick=e=>{const x=e.target.closest('button');if(!x)return;const v=x.dataset.v;if(s)a=v;else b=v;draw();$(c).querySelector(`[data-v=${v}]`).focus({preventScroll:true})};
+draw();new ResizeObserver(lines).observe($('paths'))}
+
+/* small demonstrations */
+{let n=3120,shut=false,seen=false,last=0;const L=$('lap');const go=t=>{if(!seen)return;const d=Math.min(100,t-last);last=t;if(!shut){n+=d*.9;if(n>12480)n=0}$('lapn').textContent=Math.floor(n).toLocaleString('en-US');$('lapb').style.width=n/124.8+'%';if(!calm.matches)requestAnimationFrame(go)};
+new IntersectionObserver(x=>{const v=x[0].isIntersecting;if(v&&!seen){seen=true;last=performance.now();requestAnimationFrame(go)}else if(!v)seen=false}).observe(L);
+$('lid').onclick=e=>{shut=!shut;L.classList.toggle('shut',shut);e.currentTarget.textContent=shut?'Open it again':'Close the laptop';$('laps').textContent=shut?'Stopped, all kept':'Continues at '+Math.floor(n).toLocaleString('en-US');if(!shut)setTimeout(()=>{if(!shut)$('laps').textContent='Working'},3500)};
+const T=[[0,'Recoverable Items',24,1],[1,'Deletions',24,1],[0,'Inbox',62],[1,'Projects',34],[0,'Sent Items',48],[0,'Deleted Items',0]];
+$('treel').innerHTML=T.map(t=>`<li class="${t[3]?'rec':''}" style="--d:${t[0]}"><div><span>${t[1]}</span><b>${t[2]}</b></div></li>`).join('');const tr=()=>$('treel').classList.toggle('all',$('ri').checked);$('ri').onchange=tr;tr();
+const bad=[17,18,41,55,56,57,83];$('blocks').innerHTML=Array.from({length:98},(_,i)=>`<i class="${bad.includes(i)?'bad':''}" style="--i:${i}"></i>`).join('');
+$('mend').onclick=e=>{const on=$('blocks').classList.toggle('ok');e.currentTarget.textContent=on?'Break it again':'Repair'};
+const hrs=h=>h<1?Math.max(5,Math.round(h*12)*5)+' min':h<48?Math.round(h)+(Math.round(h)===1?' hour':' hours'):(h/24).toFixed(1).replace('.0','')+' days';
+const gb=()=>{const v=+$('gb').value,p=Math.ceil(v/50);$('gbv').textContent=v+' GB';$('parts').textContent=p;$('pst').innerHTML=Array.from({length:p},(_,i)=>`<i><u style="height:${Math.min(100,(v-i*50)*2)}%"></u></i>`).join('');const x=hrs(v/150),y=hrs(v/30);$('texp').textContent=x===y?x:x+' to '+y;$('timp').textContent='about '+hrs(v/4)};$('gb').oninput=gb;gb()}
+
+/* tutorials */
+$('reel').innerHTML=['save','import','portal','cli-export','deleted','cli-batch'].map(i=>card(film(i))).join('');
+$('libsum').textContent=`${LIB.length} short tutorials, ${Math.round(LIB.reduce((a,f)=>a+f.s,0)/60)} minutes in all, without sound. Click a step to go straight to it.`;
+$('lib').innerHTML=Object.keys(TR).map(k=>`<section class="trk"><h2>${TR[k][0]}</h2><p>${TR[k][1]}</p><div class="cards">${LIB.filter(f=>f.track===k).map(card).join('')}</div></section>`).join('');
+const SAME={save:'cli-export','cli-export':'save',import:'cli-import','cli-import':'import',copy:'cli-copy','cli-copy':'copy',repair:'cli-repair','cli-repair':'repair',resume:'cli-resume','cli-resume':'resume',open:'cli-look','cli-look':'save',portal:'script',script:'portal',server:'onprem',onprem:'server',choose:'cert',cert:'limit',ready:'choose'};
+const openFilm=id=>{const f=film(id),nx=LIB[(LIB.indexOf(f)+1)%LIB.length],steps=$('fsteps');$('ftrack').textContent=TR[f.track][0];$('ftitle').textContent=f.title;steps.innerHTML='';
+const mark=i=>steps.querySelectorAll('button').forEach((b,n)=>{const on=n===i;b.setAttribute('aria-current',on?'step':'false');if(on&&steps.scrollHeight>steps.clientHeight+4)steps.scrollTo({top:b.getBoundingClientRect().top-steps.getBoundingClientRect().top+steps.scrollTop-steps.clientHeight*.4,behavior:calm.matches?'auto':'smooth'})});
+const p=mount($('fhost'),id,{auto:true,next:nx.id,onstep:mark});
+getFilm(f,isDark()).then(j=>{if($('film').dataset.id!==id)return;steps.innerHTML=j.steps.map((s,i)=>`<li>${s.ch?`<h3>${esc(s.ch)}</h3>`:''}<button type="button" data-i="${i}">${esc(s.t)}</button></li>`).join('')}).catch(()=>{});
+steps.onclick=e=>{const b=e.target.closest('button');if(b)p.toStep(+b.dataset.i)};
+const cm=c=>`<div class="cmd"><code>${esc(c)}</code><button type="button" class="cp" data-c="${esc(c)}">Copy</button></div>`;
+$('fdo').innerHTML=f.cmds?`<h2>The commands of this tutorial</h2>${f.cmds.map(cm).join('')}<p>Replace the names and the folders with yours. Every option is in the Reference guide of the release.</p>`:f.track==='ready'?`<h2>To do it yourself</h2><p>${f.note?esc(f.note)+' ':''}${id==='onprem'?'The commands to copy, with your own names, are in the <a href="#setup-exchange-server">Setup guide, Exchange Server</a>. The rights are on the page <a href="#permissions-exchange-server">Permissions</a>.':'The commands to copy and the pictures in full size are in the <a href="#setup">Setup guide</a>. The names of the permissions are on the page <a href="#permissions">Permissions</a>.'}</p>`:`<h2>To try it without any risk</h2><p>Start the console with made-up data. It touches nothing.</p>${cm('.\\Start-MailboxTransferConsole.ps1 -Demo')}`;
+$('fnext').innerHTML=[...new Set([nx.id,SAME[id]||'choose'])].filter(x=>x!==id).map(x=>card(film(x))).join('')};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)copy(b,b.dataset.c)});
+
+/* permissions */
+const P={
+me:{name:'Delegated permissions',tasks:[
+['browse','Browse my mailbox','',{'MailboxFolder.Read':'Read the folders','MailboxItem.Read':'List the items: dates and sizes'},{'Mail.Read':'Subjects, senders and text'}],
+['export','Export my mailbox','',{'MailboxFolder.Read':'Read the folders','MailboxItem.Read':'List the items: dates and sizes','MailboxItem.Export':'Export the items'},{'Mail.Read':'Subjects while browsing, a period, .eml files'}],
+['import','Import into my mailbox','',{'MailboxFolder.ReadWrite':'Create the folders','MailboxItem.Read':'List the items: dates and sizes','MailboxItem.ImportExport':'Add the items (covers export too)'},{}],
+['shared','Export a shared mailbox','Needs Full Access in Exchange',{'MailboxFolder.Read':'Read the folders','MailboxItem.Read':'List the items: dates and sizes','MailboxItem.Export':'Export the items'},{'Mail.Read.Shared':'Subjects, senders and text of the shared mailbox'}],
+['copy','Import into another mailbox, or copy','Not possible with Me: choose The application',null]],
+foot:'<p>The tool can do only what both allow: these permissions, and your own rights in Exchange.</p>',
+where:'For <strong>Me</strong>, click <strong>Delegated permissions</strong>, the first box.'},
+app:{name:'Application permissions',tasks:[
+['browse','Browse mailboxes','',{'MailboxFolder.Read.All':'Read the folders','MailboxItem.Read.All':'List the items: dates and sizes','Mail.Read':'Subjects, senders and text. No .All in the name, but it opens every mailbox'},{}],
+['export','Export mailboxes','',{'MailboxFolder.Read.All':'Read the folders','MailboxItem.Read.All':'List the items: dates and sizes','MailboxItem.Export.All':'Export the items'},{'Mail.Read':'Subjects while browsing, a period, .eml files. It opens every mailbox'}],
+['import','Import into a mailbox','',{'MailboxFolder.ReadWrite.All':'Create the folders','MailboxItem.Read.All':'List the items: dates and sizes','MailboxItem.ImportExport.All':'Add the items (covers export too)'},{}],
+['copy','Copy to another mailbox','',{'MailboxFolder.ReadWrite.All':'Read and create the folders','MailboxItem.Read.All':'List the items: dates and sizes','MailboxItem.ImportExport.All':'Read the items, then add them'},{'Mail.Read':'Subjects while browsing, a period. It opens every mailbox'}]],
+foot:'<p>It also needs a certificate on the PC that runs the tool.</p>',
+where:'For <strong>The application</strong>, click <strong>Application permissions</strong>, the second box.'}};
+/* Exchange Server: the commands, with the names typed in the guide */
+const sq=t=>"'"+t.replace(/'/g,"''")+"'";
+const EX=(a='svc-mailboxtransfer',d='contoso.com',m='alex@contoso.com',v='mail.contoso.com')=>{const n=m.split('@')[0].replace(/[^\w.-]/g,'')||'mailbox',q=/^[\w.@-]+$/.test(m)?m:sq(m);return {
+ad:`New-ADUser -Name ${sq(a)} -UserPrincipalName ${sq(a+'@'+d)} -AccountPassword (Read-Host -AsSecureString 'Password') -Enabled $true`,
+scope:`New-ManagementScope -Name 'MailboxTransfer targets' -RecipientRestrictionFilter "CustomAttribute1 -eq 'MailboxTransfer'"`,
+role:`New-ManagementRoleAssignment -Name 'MailboxTransfer impersonation' -Role ApplicationImpersonation -User ${sq(a)} -CustomRecipientWriteScope 'MailboxTransfer targets'`,
+mark:`Set-Mailbox ${sq(m)} -CustomAttribute1 'MailboxTransfer'`,
+full:`Add-MailboxPermission ${sq(m)} -User ${sq(a)} -AccessRights FullAccess -AutoMapping $false`,
+who:'Get-ManagementRoleAssignment -Role ApplicationImpersonation | Format-Table Name, RoleAssignee, CustomRecipientWriteScope',
+marked:`Get-Mailbox -Filter "CustomAttribute1 -eq 'MailboxTransfer'" | Format-Table Name, PrimarySmtpAddress`,
+fulls:`Get-MailboxPermission ${sq(m)} | Where-Object AccessRights -match FullAccess | Format-Table User, AccessRights, Deny`,
+ews:'Get-WebServicesVirtualDirectory | Format-List Server, InternalUrl, ExternalUrl, WindowsAuthentication',
+url:`https://${v}/EWS/Exchange.asmx`,
+exp:x=>`.\\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer ${v} -MailboxId ${q}${x?' -SourceAccess FullAccess':''} -SourceCredential (Get-Credential) -StorePath D:\\stores\\${n} -OutputPst D:\\pst\\${n}.pst`,
+imp:x=>`.\\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\\pst\\${n}.pst -TargetServer ${v} -MailboxId ${q}${x?' -TargetAccess FullAccess':''} -TargetCredential (Get-Credential) -TargetRoot Imported -WhatIf`}};
+const cmdBox=c=>`<div class="cmd"><code>${esc(c)}</code><button type="button" class="cp" data-c="${esc(c)}">Copy</button></div>`;
+P.win={name:'Rights in Exchange Server'};let how='imp',also=false;
+let mode='me',some=false;const want={me:new Set(['export']),app:new Set(['copy'])};let names=[];
+const over={'MailboxFolder.Read':'MailboxFolder.ReadWrite','MailboxItem.Export':'MailboxItem.ImportExport','MailboxFolder.Read.All':'MailboxFolder.ReadWrite.All','MailboxItem.Export.All':'MailboxItem.ImportExport.All'};
+document.querySelectorAll('#seg .w').forEach(w=>w.innerHTML={me:PERSON,app:CERT,win:SERVER}[w.parentNode.dataset.m]);
+const see=()=>{if(mode==='win'){$('see').innerHTML=`<h2>What it can open</h2>${reach(how==='imp'?'win':'win-two')}<p>${how==='imp'?'Only the mailboxes you mark: one right for all of them, to read and to fill.':'Only the mailboxes where you gave the right, one after the other.'}</p>`;return}const r=mode==='app'?(some?'scope':'app'):want.me.has('shared')?'me-shared':'me';$('see').innerHTML=`<h2>What it can open</h2>${reach(r)}<p>${mode==='app'?(some?'Only the mailboxes of your list. An Exchange admin makes it, and nobody clicks Grant admin consent.':'After consent, every mailbox of the company.'):want.me.has('shared')?'Your mailbox, and the shared ones where you have Full Access. Those can be saved, not filled.':'Your own mailbox. Never more than you can open in Outlook.'}</p>${mode==='app'?`<label class="sw"><input type="checkbox" id="some" ${some?'checked':''}><span>Only some mailboxes</span></label>`:''}`};
+$('see').onchange=e=>{if(e.target.id!=='some')return;some=e.target.checked;see();$('some').focus()};
+const listWin=()=>{const x=EX(),i=how==='imp';names=i?[x.scope,x.role,x.mark]:[x.full];$('rt').textContent=P.win.name;$('copy').hidden=false;$('copy').textContent='Copy the commands';
+$('list').innerHTML=(i?[['ApplicationImpersonation','The role. It opens the mailboxes of the list: to browse, to export, to import'],['Management scope','The list. Only the mailboxes you mark, never the others']]:[['FullAccess','On each mailbox: to browse, to export, to import']]).map(r=>`<li><code>${r[0]}</code><span>${r[1]}</span></li>`).join('');
+$('foot').innerHTML='<p>Nothing in Entra: no app registration, no consent, no certificate to make.</p>'+(also?'<p class="gap"><strong>The Microsoft 365 side has its own sign-in.</strong> <button type="button" class="lk" data-m="me">Me</button> to fill your own mailbox. <button type="button" class="lk" data-m="app">The application</button> to fill any other, or to read from Microsoft 365.</p>':'');
+$('xcmds').innerHTML=(i?[['Make the list: every mailbox with this mark',x.scope],['Give the role, on this list only',x.role],['Mark each mailbox to read or to fill',x.mark]]:[['For each mailbox',x.full]]).map(r=>`<h3>${r[0]}</h3>${cmdBox(r[1])}`).join('')+`<p>${i?'It works after a few minutes.':'It can take up to 2 hours to work.'}</p>`;see()};
+const list=()=>{if(mode==='win')return listWin();$('copy').textContent='Copy the names';const m=P[mode],need={},opt={};
+m.tasks.filter(t=>want[mode].has(t[0])).forEach(t=>{Object.assign(need,t[3]);Object.assign(opt,t[4])});
+for(const k in over)if(need[k]&&need[over[k]])delete need[k];
+for(const k in need)delete opt[k];
+if(Object.keys(need).length)opt['User.Read.All']='The tool finds the archive by itself';
+names=[...Object.keys(need)];$('rt').textContent=m.name;
+const nm=k=>k.endsWith('.All')&&mode==='app'?k.slice(0,-4)+'<em>.All</em>':k,row=(o,c)=>Object.keys(o).map(k=>`<li class="${c}"><code>${nm(k)}</code><span>${c?'Optional. ':''}${o[k]}</span></li>`).join('');
+$('list').innerHTML=row(need,'')+row(opt,'opt')||'<li><span>Tick at least one line.</span></li>';$('foot').innerHTML=m.foot;$('wh').innerHTML=m.where;$('copy').hidden=!names.length;see()};
+const draw=()=>{const m=P[mode],w=want[mode];$('find').className='find '+mode;$('wexo').hidden=mode==='win';$('wexs').hidden=mode!=='win';
+$('copy').dataset.o='';delete $('copy').dataset.o;
+document.querySelectorAll('#seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+if(mode==='win'){$('want').innerHTML='<legend>How many mailboxes?</legend>'+[['imp','Many mailboxes','Impersonation, recommended'],['full','One or two mailboxes','Full Access']].map(t=>`<label><input type="radio" name="how" id="h-${t[0]}" value="${t[0]}" ${how===t[0]?'checked':''}><span>${t[1]}<small>${t[2]}</small></span></label>`).join('')+`<label class="sep"><input type="checkbox" id="also" ${also?'checked':''}><span>Microsoft 365 too<small>A copy from one to the other</small></span></label>`;$('xfilms').innerHTML=['onprem','server'].map(i=>`<a href="#tutorial-${i}">${svg(I.play)}${esc(film(i).title)}</a>`).join('');list();return}
+$('want').innerHTML='<legend>What do you want to do?</legend>'+m.tasks.map(t=>`<label class="${t[3]?'':'off'}"><input type="checkbox" id="w-${t[0]}" value="${t[0]}" ${t[3]?'':'disabled'} ${w.has(t[0])?'checked':''}><span>${t[1]}${t[2]?`<small>${t[2]}</small>`:''}</span></label>`).join('');
+$('pfilms').innerHTML=(mode==='me'?['choose','portal','script']:['cert','limit','script']).map(i=>`<a href="#tutorial-${i}">${svg(I.play)}${esc(film(i).title)}</a>`).join('');list()};
+$('seg').onclick=e=>{const b=e.target.closest('button');if(b){mode=b.dataset.m;draw()}};
+$('foot').onclick=e=>{const b=e.target.closest('[data-m]');if(b){mode=b.dataset.m;draw();$('seg').scrollIntoView({block:'center',behavior:calm.matches?'auto':'smooth'})}};
+$('want').onchange=e=>{if(mode==='win'){if(e.target.id==='also')also=e.target.checked;else how=e.target.value;list();return}want[mode][e.target.checked?'add':'delete'](e.target.value);list()};
+$('copy').onclick=e=>copy(e.currentTarget,names.join('\n'));draw();
+document.querySelectorAll('.side').forEach(s=>{const m=s.dataset.m;s.querySelector('.w').innerHTML={me:PERSON,app:CERT,win:SERVER}[m];s.querySelector('.v').innerHTML=reach({me:'me-shared',app:'app',win:'win'}[m]);s.onclick=()=>{mode=m;draw()}});
+
+/* setup guide */
+let kind='exo',setKind=()=>{};
+{const im=(n,a)=>`<img class="pic" loading="lazy" src="img/portal-${n}.webp" alt="${a}">`,li=(s,...x)=>`<ol start="${s}">${x.map(y=>`<li>${y}</li>`).join('')}</ol>`,cm=c=>`<div class="cmd"><code>${esc(c)}</code><button type="button" class="cp" data-c="${esc(c)}">Copy</button></div>`,em=(...x)=>`<div class="ems">${x.map(i=>card(film(i))).join('')}</div>`,gd='00000000-0000-0000-0000-000000000000';
+const num=(id,l,p=gd)=>`<label>${l}<input id="${id}" autocomplete="off" spellcheck="false" placeholder="${p}"></label>`;
+const portal=[
+['Create the app','<p>Open <a href="https://entra.microsoft.com">entra.microsoft.com</a>, then <strong>Entra ID</strong> and <strong>App registrations</strong>.</p>'+li(1,'Click <strong>New registration</strong>.')+im('app-registrations','The page App registrations. New registration is the first button, at the top left')+li(2,'<strong>Name</strong>: type <code>Mailbox Transfer</code>.','<strong>Supported account types</strong>: keep <strong>Single tenant only</strong>.','<strong>Redirect URI</strong>: leave it empty.','Click <strong>Register</strong>.')+im('register','The page Register an application, with the name typed. Register is at the bottom')],
+['Copy two numbers','<p>The page <strong>Overview</strong> opens. Copy <strong>Application (client) ID</strong> and <strong>Directory (tenant) ID</strong>. Not the Object ID. Type them here: this page then writes the address and the file for you. Nothing leaves your browser.</p><div class="ids">'+num('cid','Application (client) ID')+num('tid','Directory (tenant) ID')+'</div>'],
+['Add the sign-in address',li(1,'Click <strong>Authentication</strong>, then <strong>Add Redirect URI</strong>.')+im('authentication','The page Authentication. Add Redirect URI is on the right')+li(2,'Find the last tile, <strong>Mobile and desktop applications</strong>, and click its <strong>Select</strong>.')+im('platform','The page Select a platform. The tile to choose is the last one')+li(3,'Tick nothing. In the empty box, type this address:')+'<div class="cmd"><code id="uri"></code><button type="button" class="cp" id="uric">Copy</button></div>'+li(4,'Click <strong>Configure</strong>.')],
+['Allow the sign-in window',li(1,'Still in <strong>Authentication</strong>, open the tab <strong>Settings</strong>.','<strong>Allow public client flows</strong>: switch it to <strong>Enabled</strong>.','Click <strong>Save</strong>.')+im('public-client','Authentication, tab Settings: Allow public client flows is Enabled. Save is at the bottom')],
+['Choose the permissions',li(1,'Click <strong>API permissions</strong>, <strong>Add a permission</strong>, then <strong>Microsoft Graph</strong>.','For <strong>Me</strong>, click <strong>Delegated permissions</strong>.','Tick the names of <a href="#permissions">your list</a>, then click <strong>Add permissions</strong>.')+im('delegated-list','The delegated list, filtered on MailboxItem, with MailboxItem.Export and MailboxItem.Read ticked')],
+['Say yes for the company',li(1,'Click <strong>Grant admin consent for</strong> your company, then <strong>Yes</strong>.','Check: every line shows a green tick.')+im('consent','The page API permissions after consent: every line shows a green tick')]];
+const ERR=[['AADSTS50011','The sign-in address is missing or wrong','Look at the step Add the sign-in address: your client ID must be at its end.'],['AADSTS7000218','Public client flows are off','Do the step Allow the sign-in window again.'],['AADSTS50105','This person is not on the list of the operators','In Entra: Enterprise apps, Mailbox Transfer, Users and groups.'],['403','A permission or the consent is missing','The message names the permission. Compare with your list.'],['403 ErrorAccessDenied','With a certificate: the mailbox is not on the list','Mark the mailbox, and wait up to 2 hours.'],['404','No right on this mailbox yet','Full Access takes up to 60 minutes.'],['Keyset does not exist','The account cannot read the key of the certificate','On a server, give this account the right Read on the key.']];
+const G=[
+['Register the app',`<p>It gives the tool a name and a list of rights in your company. Choose one of the two ways: the result is the same.</p><div class="ways" role="group" aria-label="The way"><button type="button" data-w="p"><b>In the portal</b><small>15 minutes, with pictures</small></button><button type="button" data-w="s"><b>With the script</b><small>5 minutes</small></button></div><div id="w-s">${em('script')}<ol><li>Once per PC, in PowerShell 7:</li></ol>${cm('Install-Module Microsoft.Graph.Authentication -Scope CurrentUser')}<ol start="2"><li>In the folder of the tool. <code>-WhatIf</code> shows what it would do, without doing it:</li></ol>${cm('.\\setup\\New-MbtAppRegistration.ps1 -WhatIf')}<ol start="3"><li>For <strong>Me</strong>:</li></ol>${cm('.\\setup\\New-MbtAppRegistration.ps1')}<p>Or for <strong>Me and the application</strong>, with its certificate:</p>${cm('.\\setup\\New-MbtAppRegistration.ps1 -AppOnly')}<p>It prints the file to paste. Go to <strong>Write the small file</strong>.</p></div><div id="w-p">${em('portal')}${portal.map((g,i)=>`<section class="sub"><h3>${i+1}. ${g[0]}</h3>${g[1]}</section>`).join('')}</div>`],
+['Add a certificate, only if needed',`<p>Only to write into <strong>another mailbox</strong>, to <strong>copy</strong>, or to work <strong>at night</strong>. The script did it already with <code>-AppOnly</code>.</p>${em('cert')}`],
+['Limit it to some mailboxes',`<p>Optional. After consent, the application opens every mailbox. An Exchange admin can allow only some.</p>${em('limit')}`],
+['Write the small file',`<p>On the PC of the operator, in the folder of the tool: <code>config\\MailboxTransfer.config.local.psd1</code>. Type the numbers, copy the file.</p><div class="ids">${num('cid2','Application (client) ID')}${num('tid2','Directory (tenant) ID')}${num('thp','Thumbprint, only with a certificate','Leave it empty for Me')}</div><p id="idmsg" role="status"></p><div class="filebox"><div><span>MailboxTransfer.config.local.psd1</span><button type="button" class="cp" id="cfgc">Copy</button></div><pre id="cfg" tabindex="0"></pre></div>`],
+['Check',`<p>Double-click <code>Start-MailboxTransferConsole.cmd</code>. The page Setup must show green lights.</p>${em('install','ready')}`],
+['If it fails',`<p>Type the code or a word of the message.</p><div class="ids one">${num('eq','The message','AADSTS50011')}</div><ul class="errs" id="errs"></ul>`]];
+const xb=k=>`<div class="cmd"><code data-x="${k}"></code><button type="button" class="cp" data-x="${k}" data-c="">Copy</button></div>`,fld=(id,l,p)=>num(id,l,p);
+const ERX=[['Exchange refused the sign-in (401)','Wrong account or password','Or Windows authentication is off: look at Check.'],['may not impersonate','The mailbox is not on the list','Mark it, and wait a few minutes.'],['cannot open the mailbox','No Full Access yet','Wait up to 2 hours.'],['Exchange has no mailbox','It is not the main address','Look for it with Get-Mailbox, PrimarySmtpAddress.'],['Exchange cannot reach the server (ServerLocatorError)','The database is not mounted, or a server is down','Look at Get-MailboxDatabase -Status.'],['The archive cannot be found','No archive, or a very new one','Enable-Mailbox -Archive. Then recycle the application pool MSExchangeServicesAppPool.'],['The certificate must be trusted','The PC does not trust the certificate of the server','Install its issuer in the trusted roots of the PC.']];
+const GX=[
+['Type your names',`<p>The commands of this page then use them. Nothing leaves your browser.</p><div class="ids">${fld('xa','Name of the account to create','svc-mailboxtransfer')}${fld('xd','Your domain','contoso.com')}${fld('xm','A mailbox to open','alex@contoso.com')}${fld('xs','Name of the Exchange Server','mail.contoso.com')}</div><p id="xmsg" class="msg" role="status"></p>`],
+['Create the account',`<p>A simple Active Directory user. It needs no mailbox. An admin of the domain types this in PowerShell.</p>${xb('ad')}${em('onprem')}`],
+['Give it the right',`<p>An Exchange admin does it, in the Exchange Management Shell. The same right serves to read and to fill.</p><div class="ways" role="group" aria-label="The right"><button type="button" data-w="imp"><b>Many mailboxes</b><small>Impersonation, recommended</small></button><button type="button" data-w="full"><b>One or two mailboxes</b><small>Full Access</small></button></div><div data-h="imp">${li(1,'Make the list: every mailbox with this mark.')}${xb('scope')}${li(2,'Give the role, on this list only.')}${xb('role')}${li(3,'Mark each mailbox to read or to fill.')}${xb('mark')}<p>It works after a few minutes. This writes into CustomAttribute1: if your company already uses it, take another one, in the list and in the mark.</p></div><div data-h="full">${li(1,'For each mailbox to read or to fill:')}${xb('full')}<p>It can take up to 2 hours to work.</p></div>`],
+['Check',`<div data-h="imp">${li(1,'The role is there, and the list holds the right mailboxes.')}${xb('who')}${xb('marked')}</div><div data-h="full">${li(1,'The account is in the list of the mailbox.')}${xb('fulls')}</div>${li(2,'<strong>WindowsAuthentication</strong> is <strong>True</strong>. It is, by default.')}${xb('ews')}${li(3,'On the PC that runs the tool, open this address in the browser: no warning about the certificate.')}${xb('url')}`],
+['Use it in the console',li(1,'Start the console as the account: <strong>Shift</strong> + right-click <code>Start-MailboxTransferConsole.cmd</code>, then <strong>Run as different user</strong>. Only to read, you can also keep your session and choose <strong>Another account</strong>.','On the page <strong>From</strong>, choose <strong>On an Exchange Server</strong>. Type the server and the mailbox.','Keep <strong>Impersonation</strong>, or choose <strong>Full Access</strong>, as you did above.','Click <strong>Connect to the Exchange Server</strong>.')+['light','dark'].map(t=>`<img class="pic con ${t==='light'?'lt':'dk'}" loading="lazy" src="img/console-exchange-${t}.webp" alt="The console, page From: Sign in as, How the tool may open it, and the button Connect to the Exchange Server">`).join('')+`<p>The small configuration file is not needed: its two numbers are only for Exchange Online.</p>${em('install','server')}`],
+['Use it in a command',`<p>It asks for the account and its password. The password is never saved.</p>${li(1,'Save a mailbox:')}${xb('exp')}${li(2,'Put a PST into a mailbox. <code>-WhatIf</code> shows the plan. Remove it to start.')}${xb('imp')}<p>At night, the scheduled task runs as the account: take <code>-SourceCredential</code> and <code>-TargetCredential</code> out of the line.</p>`],
+['If it fails',`<p>Type a word of the message.</p><div class="ids one">${num('eqx','The message','impersonate')}</div><ul class="errs" id="errsx"></ul>`]];
+$('steps').innerHTML=[['exo',G],['exs',GX]].map(([k,g])=>`<div data-k="${k}">${g.map((x,i)=>`<section class="step" id="${k}-${i}"><h2>${x[0]}</h2>${x[1]}</section>`).join('')}</div>`).join('');
+document.querySelectorAll('#kind .w').forEach(w=>w.innerHTML=w.parentNode.dataset.k==='exo'?CLOUD:SERVER);
+setKind=k=>{kind=k;document.querySelectorAll('#kind button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));document.querySelectorAll('#steps>div').forEach(d=>d.hidden=d.dataset.k!==k);$('toc').innerHTML=(k==='exo'?G:GX).map((g,i)=>`<button type="button" data-s="${k}-${i}">${g[0]}</button>`).join('')};
+$('kind').onclick=e=>{const b=e.target.closest('button');if(b)setKind(b.dataset.k)};setKind('exo');
+$('toc').onclick=e=>{const b=e.target.closest('button');if(b)$(b.dataset.s).scrollIntoView({behavior:calm.matches?'auto':'smooth'})};
+let right='imp';const XF=['xa','xd','xm','xs'],setRight=r=>{right=r;document.querySelectorAll('#steps [data-h]').forEach(d=>d.hidden=d.dataset.h!==r);document.querySelectorAll('#exs-2 .ways button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===r));xset()};
+const xset=()=>{const v=XF.map(i=>$(i).value.trim()),x=EX(...v.map(t=>t||undefined));document.querySelectorAll('#steps [data-x]').forEach(e=>{let c=x[e.dataset.x];if(typeof c==='function')c=c(right==='full');if(e.tagName==='CODE')e.textContent=c;else e.dataset.c=c});
+const m=[];if(v[0].length>20)m.push('The name of an account has 20 characters at most.');if(/[\\@]/.test(v[0]))m.push('Only the name of the account, without the domain.');if(v[2]&&!/^[^@\s]+@[^@\s]+$/.test(v[2]))m.push('The mailbox is an e-mail address.');if(/[/:\s]/.test(v[3]))m.push('Only the name of the server, without https.');$('xmsg').textContent=m.join(' ')};
+XF.forEach(i=>$(i).oninput=xset);document.querySelector('#exs-2 .ways').onclick=e=>{const b=e.target.closest('button');if(b)setRight(b.dataset.w)};setRight('imp');
+const ways=document.querySelector('#exo-0 .ways'),way=w=>{$('w-s').hidden=w!=='s';$('w-p').hidden=w!=='p';ways.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===w))};ways.onclick=e=>{const b=e.target.closest('button');if(b)way(b.dataset.w)};way('p');
+const G36=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;let file='';
+const ids=e=>{if(e){const o={cid:'cid2',cid2:'cid',tid:'tid2',tid2:'tid'}[e.target.id];if(o)$(o).value=e.target.value}
+const c=$('cid').value.trim(),t=$('tid').value.trim(),h=$('thp').value.replace(/[^0-9a-f]/gi,'').toUpperCase(),C=G36.test(c)?c:'<application (client) id>',T=G36.test(t)?t:'<directory (tenant) id>';
+$('uri').textContent='ms-appx-web://microsoft.aad.brokerplugin/'+C;file=`@{\n    Tenant = @{\n        TenantId = '${T}'\n        ClientId = '${C}'\n    }\n${h?`    Auth = @{\n        AppClientId           = '${C}'\n        CertificateThumbprint = '${h}'\n    }\n`:''}}`;$('cfg').textContent=file;
+const m=[];if(c&&!G36.test(c))m.push('The client ID is not complete: 32 characters and 4 dashes.');if(t&&!G36.test(t))m.push('The tenant ID is not complete: 32 characters and 4 dashes.');if(c&&c===t)m.push('The two numbers are the same: one of them is wrong.');if(h&&h.length!==40)m.push('A thumbprint has 40 characters. This one has '+h.length+'.');$('idmsg').textContent=m.join(' ')};
+['cid','tid','cid2','tid2','thp'].forEach(i=>$(i).oninput=ids);ids();
+const hot=window.claude?.hot,KEEP=['cid','tid','thp','eq','gb',...XF,'eqx'];
+hot?.snapshot?.(()=>({v:KEEP.map(i=>$(i).value),way:$('w-s').hidden?'p':'s',kind,right,how,also,mode,want:Object.fromEntries(Object.entries(want).map(([k,s])=>[k,[...s]]))}));
+hot?.ready?.(d=>{if(!d?.v)return;KEEP.forEach((i,n)=>{$(i).value=d.v[n]??'';$(i).dispatchEvent(new Event('input',{bubbles:true}))});way(d.way);setKind(d.kind||'exo');setRight(d.right||'imp');how=d.how||how;also=!!d.also;for(const k in want){want[k].clear();(d.want?.[k]||[]).forEach(x=>want[k].add(x))}mode=d.mode||mode;draw()});
+$('uric').onclick=e=>copy(e.currentTarget,$('uri').textContent);$('cfgc').onclick=e=>copy(e.currentTarget,file);
+const finder=(q,u,E)=>{const f=()=>{const v=$(q).value.trim().toLowerCase(),r=E.filter(x=>!v||x.join(' ').toLowerCase().includes(v)||v.includes(x[0].toLowerCase()));$(u).innerHTML=r.map(x=>`<li><code>${x[0]}</code><span><b>${x[1]}.</b> ${x[2]}</span></li>`).join('')||'<li><span>Not in this list. The Setup guide of the release has more.</span></li>'};$(q).oninput=f;f()};finder('eq','errs',ERR);finder('eqx','errsx',ERX)}
+
+/* pages */
+const views=['home','tutorials','film','permissions','setup'];
+const go=()=>{let h=location.hash.slice(1),id='';if(h.startsWith('tutorial-')&&film(h.slice(9))){id=h.slice(9);h='film'}if(h==='permissions-exchange-server'){mode='win';draw();h='permissions'}if(h==='setup-exchange-server'){setKind('exs');h='setup'}const v=views.includes(h)&&(h!=='film'||id)?h:'home';
+views.forEach(x=>$(x).hidden=x!==v);document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==='#'+(v==='film'?'tutorials':v)?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+for(const k of [...players.keys()])unmount(k);scrollTo(0,0);$('film').dataset.id=id;if(v==='film')openFilm(id);if(v==='home')mount($('herofilm'),'save',{auto:true,next:'import'})};
+addEventListener('hashchange',go);go();
+const lab=()=>$('tog').textContent=isDark()?'Light':'Dark',themed=()=>{lab();root.dispatchEvent(new Event('mbt-theme'))};
+$('tog').onclick=()=>{root.dataset.theme=isDark()?'light':'dark';themed()};night.addEventListener('change',themed);lab();
+
+}
+</script>
+</body>
+</html>
