@@ -451,8 +451,6 @@ namespace MailboxTransfer
         private readonly ConcurrentDictionary<string, long> _folderKeys = new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
 
         public string Root { get { return _root; } }
-        public string PacksDirectory { get { return _packsDir; } }
-        public string DatabasePath { get { return _dbPath; } }
         public bool IsReadOnly { get { return _readOnly; } }
         public StoreOptions Options { get { return _opt; } }
         public string Name { get; private set; }

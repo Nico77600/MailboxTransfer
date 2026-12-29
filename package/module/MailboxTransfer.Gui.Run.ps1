@@ -320,7 +320,7 @@ function Format-MbtGuiBytesOf {
 
 function Read-MbtGuiEventTail {
     <# Reads the complete new lines of the events file from an offset, with a second read-only stream (the engine keeps writing). Returns Lines and Offset. #>
-    param([Parameter(Mandatory)][string]$Path, [long]$Offset = 0, [int]$MaxLines = 400)
+    param([Parameter(Mandatory)][string]$Path, [long]$Offset = 0)
     $lines = [Collections.Generic.List[string]]::new()
     if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Lines = $lines; Offset = $Offset } }
     $fs = [IO.FileStream]::new($Path, 'Open', 'Read', 'ReadWrite,Delete')
@@ -347,7 +347,7 @@ function ConvertFrom-MbtGuiEventLine {
 #region ETA -----------------------------------------------------------------------------------
 
 function Format-MbtGuiEtaMinutes {
-    <# Rounds as the spec says: 5 min under 2 h, 10 min under 12 h, 30 min above. #>
+    <# Rounds the time left: 5 min under 2 h, 10 min under 12 h, 30 min above. #>
     param([double]$Minutes)
     $step = if ($Minutes -lt 120) { 5 } elseif ($Minutes -lt 720) { 10 } else { 30 }
     $m = [math]::Max($step, [math]::Round($Minutes / $step) * $step)
@@ -412,8 +412,8 @@ function Get-MbtGuiEta {
 # SIG # Begin signature block
 # MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBfQxwGnWU7/0Ie
-# gLbXVbbWqLHxvW8yKc57vTOTyC7fjqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC859RyzPfsSpRa
+# qaA16zmgRnXzxBcgnxNp7ZraBgw+u6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -490,23 +490,23 @@ function Get-MbtGuiEta {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCC30nlVqLbZ
-# 3TQ/AiIZaHi2Ch9N6HP58IjhGvcdsWcbszANBgkqhkiG9w0BAQEFAASCAgBh/hP+
-# SEoDRG+amjMgyVxHgYP+6Yz4nwefsHcUGigYbkPZu3og3JvXBgolqAylplAzAsGa
-# RUQogkItZBnVAv7b6WCW3jvvS6Z94dqLTrXNe99hfn3Bw4pS5XiNrHgQMJuXheBP
-# TZ+1H+EZP5K85EY2T5cjhQy2aKnL5EvQZsMCSfLQuifIbRSNKPxJiocjF8Kdk3JY
-# 7VwX6GN0K0vI5gKwMc7Mp12qftiy6ZeZnD1h4tyjgsq0dz5bFpi5TGlEXQJ1pq44
-# 7dbcHvGzOypkMlr4qBQi6lRxZdBxLTVmR1RvdbkPE8gf4zSDFSMO1ukP01OvcRjW
-# JtFHI5HcAz/jyYK73/Rq3U974Mb9/IYNV4fpeydk7Uot1X6nH60G+MDXQl+PwEWU
-# yt7EOsLZrZVqre1Wc4YPWIO9UdvAyFez2A9A6fkcC//3fbexJPtVamtaQ6IaIG1m
-# xEKXyO/dk9d9XIXInLPqr7IUl5Sbcxvg1gEpaEwnNFOJ4VEUd6t8Xh0gAz4eqX4c
-# w5s1SXnKScQruYJ1Zp8aGbfhwevODubY1L6o57HZLjLX79Jfb9jiH2Avsq9PuS+a
-# 8CswxMST3vNBplgvRxkQf5jOAct6K8U7YHWX6TWLs7EztSY2fYpPTBkeaf/YLd/V
-# ncI95ELnX7baVImkIE3QsSo+8cBlDeXAv0X7HKGCFLowghS2BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCB4puhfVD8G
+# GRk+nkwjpLVT6JKXia7wiQZSHuCUmsjhVzANBgkqhkiG9w0BAQEFAASCAgCwyghm
+# YeT60Fsg6Ajd6AwlSfJXIzAVEU4UFIl+cYvvrAYDIGVnG3yFnazqAvTFGCre23+G
+# cCNv/UfRT733t1/GNPC3unNuqckLni5KwkZiC+J7EIcu3MpnSUw6v5EjDLPx8nHW
+# rQfO4ib5O92AQDjY5L5EPLUJQWntS/M5jkCvtroAflFWq1imCGZPjWHYhk4S37zp
+# 0uUzM0FmqAs380HgNaDGManAxSXFmOxcQpFTw9lJ8vhVnxoywi3dTGjTJMeZrsTb
+# Fu8x65YxKJmRYhliLuDc7EuEKzAFSPL2TkQPpUdL6yY3Z9Bwi5i1urAdbS79jxwk
+# Y5ZBYdWm0jlA5wFlFypX3cvoUGQGcThyfC+MPGKrcxLcvBCXAKvX3o1q5APpJmYE
+# /LsDzKEq0qBlAw/yjuPIxCgSMBAj4JvvXB5S2HqeYGe0V6eJWCTIz+U384wLxvLD
+# TX8AVGEgU5FLMoUUY85V5TibfbMgyST0aQ/ebeSYQIflA5OD7oI3t0h47lrA6+fg
+# mqsxJhb7c3tMI0lRtaTxH2RY/cW3vyQmBGCZeHfydPy6hbs5QL/91yfMyKoV44Km
+# 7DKjuiEa1aweZ2ZBCp/0r+2R97EDqv77r2HpmE0zoOBVcyB+fgkD4xixS8BWVTGV
+# 0S28IgoT/qQdGk2VZ0YTyFYXblI5f1Suw++9CKGCFLowghS2BgorBgEEAYI3AwMB
 # MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgEEsPujoiPxZO12Z3foED8YSLJZFg1iqYFZC+lNtI7wkCCFqZwLZZFh7+
-# GA8yMDI2MTIwOTEyMzQyNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgoEInUge7OAefcC5UKL/gl55N3ZZaXxUuT1rrOt2MGC8CCG/zheAA0CY1
+# GA8yMDI2MTIyOTA4MjkwNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -605,13 +605,13 @@ function Get-MbtGuiEta {
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjA5MTIzNDI2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgvcjdP1NmkFOOwHDX60oYhUMlzbem
-# NWma5Bx3k1GsUTwwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTA1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgOVP4eBL9I0XXfh8SRI8rwaA6A0a1
+# rq/7+hWbiIVzD8IwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIDtUdwSuP1U6
-# QTUWAzb14XeJxTt54x7mCLu5Ts1NvVAfAiAyFHY943TMx84jLVD0J1IA29wnJoa8
-# h7GE/36O4BRzuQ==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIAsOI1GSiQ1A
+# ZeZvYF+VXL1fqwMDjgbmOHkYK8Vcz12jAiAUDUjatgCwXPy/GOw3If+sgT9V07ky
+# YXfpQp18tDo4KA==
 # SIG # End signature block

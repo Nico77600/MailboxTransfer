@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5k: a data tree read as far as it goes (the readable part of a damaged attachment)
+//  Mailbox Transfer - engine: a data tree read as far as it goes (the readable part of a damaged attachment)
 // -----------------------------------------------------------------------------
 //  A big value (an attachment) is a data tree: an XBLOCK (or an XXBLOCK of XBLOCKs) listing data blocks of 8,176 bytes (the last one
 //  holds the rest). One bad block (CRC, signature, missing) makes the ordinary reader refuse the whole value. PstSalvagedBlob keeps the
@@ -14,7 +14,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 
 namespace MailboxTransfer
@@ -105,7 +104,6 @@ namespace MailboxTransfer
             int level = b[1], cEnt = PstFormat.G16(b, 2);
             if (level < 1 || level > 2 || level > depthLeft || 8 + 8 * cEnt > b.Length) throw new PstFormatException("Data tree block 0x" + bid.ToString("X") + " is not valid here");
             long t = PstFormat.G32(b, 4), known = 0;
-            int first = into.Count;
             var gaps = new List<int>();
             for (int i = 0; i < cEnt; i++)
             {

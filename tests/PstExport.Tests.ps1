@@ -303,7 +303,7 @@ Describe 'export to PST: the real folder tree' {
         try {
             $sel = [MailboxTransfer.BrowseSelection]@{ Kind = 'Primary'; MailboxId = $script:P }
             $sel.Entries.Add([MailboxTransfer.SelectionEntry]@{ FolderId = (Fid $script:PG 1); FolderPath = 'Inbox'; IncludeSubfolders = $true })
-            $r = [MailboxTransfer.PstExportSelection]::Resolve($store, $sel)
+            $r = [MailboxTransfer.StoreSelection]::Resolve($store, $sel)
             $r.EntriesMatched | Should -Be 1
             $dest = Join-Path $script:Tmp 'sel\o.pst'
             $o = New-Options $dest
@@ -320,7 +320,7 @@ Describe 'export to PST: the real folder tree' {
             $itemId = $store.GetItem($itemKey).ItemId
             $sel2.Entries.Add([MailboxTransfer.SelectionEntry]@{ FolderId = (Fid $script:PG 3); FolderPath = 'Sent Items'; Items = [Collections.Generic.List[MailboxTransfer.SelectionItem]]@([MailboxTransfer.SelectionItem]@{ Id = $itemId }) })
             $sel2.Entries.Add([MailboxTransfer.SelectionEntry]@{ FolderId = 'not-there'; FolderPath = 'Nowhere' })
-            $r2 = [MailboxTransfer.PstExportSelection]::Resolve($store, $sel2)
+            $r2 = [MailboxTransfer.StoreSelection]::Resolve($store, $sel2)
             $r2.ItemKeys.Count | Should -Be 1
             $r2.Problems.Count | Should -Be 1
             $o2 = New-Options (Join-Path $script:Tmp 'sel\o2.pst') -NoCheck
@@ -337,7 +337,7 @@ Describe 'export to PST: the real folder tree' {
             $sel = [MailboxTransfer.BrowseSelection]@{ Kind = 'primary'; MailboxId = $script:P.ToUpperInvariant() }
             $sel.Entries.Add([MailboxTransfer.SelectionEntry]@{ FolderId = 'gone'; FolderPath = 'inbox/REPORTS' })
             $sel.Entries.Add([MailboxTransfer.SelectionEntry]@{ FolderId = 'gone'; FolderPath = 'PROJECTS'; IncludeSubfolders = $true })
-            $r = [MailboxTransfer.PstExportSelection]::Resolve($store, $sel)
+            $r = [MailboxTransfer.StoreSelection]::Resolve($store, $sel)
             $r.EntriesMatched | Should -Be 2
             $r.Problems.Count | Should -Be 0
             $o = New-Options (Join-Path $script:Tmp 'selcase\o.pst') -NoCheck

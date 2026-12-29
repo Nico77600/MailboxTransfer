@@ -480,6 +480,24 @@ Describe 'Copy: the Primary and the Archive of a mailbox together' {
             return $p
         }
     }
+    It 'signed in as the application, copies what is ticked in the Archive and in the Primary (<Name>)' -ForEach @(@{ Name = 'without -Mailbox'; More = @{} }, @{ Name = 'with -Mailbox All'; More = @{ Mailbox = 'All' } }) {
+        $svc = New-BothService
+        $sets = foreach ($place in @(@{ Kind = 'Archive'; Id = $script:SrcArchive; Folder = 'Inbox/Old' }, @{ Kind = 'Primary'; Id = $script:Src; Folder = 'Inbox/Projects' })) {
+            $file = Join-Path $script:Tmp "ticked-$($place.Kind).json"
+            $null = Invoke-Entry $svc @{ Mode = 'Browse'; Mailbox = $place.Kind; MailboxId = $place.Id; Folder = $place.Folder; SaveSelection = $file; StorePath = (Join-Path $script:Tmp 'none') }
+            Read-MbtBrowseSelection -Path $file
+        }
+        $both = Save-MbtBrowseSelectionSet -Selection @($sets) -Path (Join-Path $script:Tmp 'ticked-both.json')
+        $p = Get-BothParameters "ticked$($More.Count)" @{ SelectionFile = $both }
+        foreach ($k in 'Mailbox', 'PrimaryMailboxId', 'ArchiveMailboxId') { $p.Remove($k) }
+        foreach ($k in $More.Keys) { $p[$k] = $More[$k] }
+        $null = Invoke-Entry $svc $p
+        $global:MbtEntryExit | Should -Be 0
+        (Get-FolderPaths $svc $script:DstArchive) | Should -Contain 'FromArchive/Inbox/Old'
+        (Get-FolderPaths $svc $script:Dst) | Should -Contain 'FromPrimary/Inbox/Projects'
+        $svc.ItemsOf($script:DstArchive).Count | Should -Be 1
+        $svc.ItemsOf($script:Dst).Count | Should -BeGreaterThan 0
+    }
     It 'reads both places into one store, then imports it once for each part: the Primary into the target Primary and the Archive into the target Archive (Mirror), with the steps of both parts in the events' {
         $svc = New-BothService
         $events = New-EventsFile 'both'

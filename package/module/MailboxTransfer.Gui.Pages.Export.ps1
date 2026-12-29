@@ -29,7 +29,11 @@ function ConvertTo-MbtGuiMessage {
         'Cannot find the mailbox id|FullAccess|Full Access' { 'We cannot open this mailbox. Check the address, and that you have the Full Access right on it (a new right can take up to an hour to apply).'; break }
         'MailboxNotFound|mailbox.*not found|ResourceNotFound|ErrorNonExistentMailbox' { 'We cannot find this mailbox. Check the address. Mailboxes that are not in Exchange Online cannot be used.'; break }
         '->\s*(500|502|503|504)\b|\b(BadGateway|ServiceUnavailable|GatewayTimeout)\b|HttpClient\.Timeout|timed out' { 'Microsoft did not answer correctly (a temporary problem). Try again in a moment.'; break }
-        '403|ErrorAccessDenied|Access is denied|Forbidden' { 'This sign-in is not allowed to do this. Ask your administrator for the permission (MailboxItem.ImportExport for an import, MailboxItem.Read and MailboxFolder.Read to browse and export).'; break }
+        '403|ErrorAccessDenied|Access is denied|Forbidden' {
+            if ([string](Get-MbtGuiProp (Get-MbtGuiProp $script:Gui 'S') 'AuthMode' '') -eq 'app') { 'The application is not allowed to do this. Ask your administrator to check two things: this mailbox is in the scope of the application, and the application has the APPLICATION permissions (MailboxFolder.Read.All and MailboxItem.Read.All to browse, MailboxItem.Export.All to export, MailboxFolder.ReadWrite.All and MailboxItem.ImportExport.All to import).' }
+            else { 'Your account is not allowed to do this. Ask your administrator to check two things: you have the Full Access right on this mailbox, and the application has the DELEGATED permissions (MailboxFolder.Read and MailboxItem.Read to browse, MailboxItem.Export to export, MailboxFolder.ReadWrite and MailboxItem.ImportExport to import).' }
+            break
+        }
         'not enough space|disk.*full|IOException.*space' { 'The disk is full. Free some space and press Try again. What was downloaded is kept.'; break }
         'already exists' { 'This file already exists. The tool never overwrites a file. Choose another name.'; break }
         'cannot reach|NameResolution|No such host|network|SocketException' { 'We cannot reach Microsoft. Trying again every 30 seconds. Check your internet connection.'; break }
@@ -178,14 +182,26 @@ function Read-MbtGuiLocations {
     }.GetNewClosure() $s.Shared $null $archiveId $primaryId
 }
 
+function Set-MbtGuiRecoverable {
+    <# "Include deleted items (Recoverable Items)" is changed: the box follows, and the folder comes into the tree or leaves it. Every other tick stays. #>
+    param([Parameter(Mandatory)][bool]$On)
+    $g = $script:Gui
+    if ([bool]$g.S.RecoverableItems -eq $On) { return }
+    $g.S.RecoverableItems = $On
+    $box = Get-MbtGuiProp $g 'RecoverableBox'
+    if ($box -and [bool]$box.IsChecked -ne $On) { $box.IsChecked = $On }
+    Sync-MbtGuiLocationRoots
+}
+
 function Sync-MbtGuiLocationRoots {
-    <# The browser shows the locations that are ticked in "Where to look". #>
+    <# The browser shows the locations that are ticked in "Where to look", with or without Recoverable Items. A location that stays keeps its open folders and its ticks. #>
     $g = $script:Gui; $s = $g.S
     $browser = Get-MbtGuiBrowser 'export'
     $want = @($s.Locations | Where-Object { $_.Kind -ne 'AuxArchive' -and $s.LocationChecked[$_.Kind] })
     & $g.Engine.Roots $want {
         param($roots)
-        Set-MbtGuiBrowserRoots -Browser $browser -Roots @($roots)
+        Set-MbtGuiBrowserRoots -Browser $browser -Roots @($roots) -Keep
+        foreach ($r in @($browser.Roots)) { Sync-MbtGuiRecoverableNode $browser $r }
         if ((Get-MbtGuiScreen) -eq 'exFrom') { Update-MbtGuiExportFromFooter }
     }.GetNewClosure() { param($msg) $browser.C.ListEmpty.Text = "The folders could not be read: $msg" }.GetNewClosure() ([bool]$s.RecoverableItems)
 }
@@ -201,11 +217,11 @@ function New-MbtGuiSignInCard {
         $row = New-GuiRow -Box $box -Button $out
         $tok = $s.Token
         $gaps = @(Get-MbtGuiProp $tok 'Missing' @())
-        $missing = if ($gaps.Count) { ($gaps -join ', ') } else { 'Nothing' }
+        $missing = if ($gaps.Count) { "$($gaps -join ', ') ($(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permissions)" } else { 'Nothing' }
         $facts = New-GuiFacts @(@('Access', $(if ($tok) { [string](Get-MbtGuiProp $tok 'Access' 'Delegated (you, with your rights)') } else { 'Delegated (you, with your rights)' })), @('Can read', $(if ($tok -and (Get-MbtGuiProp $tok 'CanReadMail' $false)) { 'Mail, folders, items (live view)' } else { 'Folders and items (listing without subjects)' })), @('Missing', $(if ($missing -eq 'Nothing') { New-GuiText 'Nothing' 'Muted' } else { $missing })))
         $more = New-GuiMore -Summary 'Sign-in details' -Content @($facts)
         $msgs = @((New-GuiMessage -Kind ok -Icon check -Text $(if ($s.AuthMode -eq 'app') { "Connected as the application (chosen in Setup), working on **$($s.Account)**. Nothing is kept on this PC." } else { "Signed in as **$($s.Account)** (delegated, chosen in Setup). The sign-in is kept on this PC, encrypted for your Windows account." })))
-        if ($tok -and -not $tok.CanReadMail) { $msgs += New-GuiMessage -Kind warn -Icon warn -Text 'Subjects need the Mail.Read permission. You can still export.' }
+        if ($tok -and -not $tok.CanReadMail) { $msgs += New-GuiMessage -Kind warn -Icon warn -Text "Subjects need the $(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permission **Mail.Read**. You can still export." }
         return (New-GuiCard -Title 'Mailbox' -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
     }
     $app = ($s.AuthMode -eq 'app') -and (Get-MbtGuiCapability 'AppOnly')
@@ -363,7 +379,7 @@ function New-MbtGuiTargetArchiveItem {
         'Known' { if ($archive.Typed) { return @(New-GuiText 'The archive mailbox id you typed is used.' 'Hint') } else { return @() } }
         'Unknown' {
             $out = [Collections.Generic.List[object]]::new()
-            $out.Add((New-GuiMessage -Kind warn -Icon warn -Text '**The archive of this mailbox could not be looked up.** If it has an archive, only its Primary mailbox is offered. Ask an administrator to grant the application the permission **User.Read.All**, or type the archive mailbox id below.'))
+            $out.Add((New-GuiMessage -Kind warn -Icon warn -Text "**The archive of this mailbox could not be looked up.** If it has an archive, only its Primary mailbox is offered. Ask an administrator to grant the application $(if ($s.AuthMode -eq 'app') { 'the application permission' } else { 'the delegated permission' }) **User.Read.All**, or type the archive mailbox id below."))
             $key = ([string]$Ends.To).Trim().ToLowerInvariant()
             $onText = { param($x, $e) $s.McArchiveText = $x.Text }.GetNewClosure()
             $onLook = {
@@ -393,13 +409,17 @@ function New-MbtGuiLocationsCard {
         $items += $opt
     }
     $onprem = Get-MbtGuiSourceOnPrem
+    if (@($s.Locations).Count) {
+        $box = New-GuiOption -Type Check -Title 'Include deleted items (Recoverable Items)' -Margin '0,10,0,0' -Checked ([bool]$s.RecoverableItems) `
+            -Hint 'The hidden folder where Exchange keeps deleted mail. It comes first in the tree, under each place above. Off: only the folders you see in Outlook. Your ticks stay when you change this.' `
+            -OnChange { param($x, $e) Set-MbtGuiRecoverable ([bool]$x.IsChecked) }
+        $g.RecoverableBox = $box
+        $items += $box
+    }
     if (-not $s.Reading -and -not $onprem) { $items += @(New-MbtGuiArchiveLookupItem) }
     if ($onprem -and -not @($s.Locations | Where-Object { $_.Kind -eq 'Archive' }).Count) { $items += New-GuiText 'This mailbox has no archive (In-Place archive).' 'Muted' -Margin '0,8,0,0' }
     if (-not @($s.Locations).Count) { $items += New-GuiText $(if ($s.Reading) { 'Reading the locations...' } else { 'No location found.' }) 'Hint' }
     else {
-        $items += New-GuiOption -Type Check -Title 'Include deleted items (Recoverable Items)' -Margin '0,10,0,0' -Checked ([bool]$s.RecoverableItems) `
-            -Hint 'Off: only the folders you see in Outlook. On: the browser also shows the hidden folder where deleted mail waits. Changing this reloads the browser.' `
-            -OnChange { param($x, $e) $s.RecoverableItems = [bool]$x.IsChecked; Sync-MbtGuiLocationRoots }.GetNewClosure()
         $what = [Collections.Generic.List[object]]::new()
         foreach ($t in @(
                 'When you empty **Deleted Items** in Outlook, the messages are not gone at once: Exchange keeps them for a while in a hidden folder (Outlook''s "Recover deleted items" looks there).'
@@ -610,7 +630,6 @@ function Test-MbtGuiExportDestination {
 
 function Build-MbtGuiExportToPage {
     $g = $script:Gui; $s = $g.S
-    $sel = $g.ExportSelection
     if (-not $s.OutName) { $stem = ((Get-MbtGuiSourceMailbox) -split '@')[0] -replace '[^\w\.\-]', '-'; $s.OutName = "$stem.pst" }
     $emlOn = Get-MbtGuiCapability 'EmlExport'
     $options = @(
@@ -622,7 +641,6 @@ function Build-MbtGuiExportToPage {
     foreach ($o in $options) { $content.Add($o) }
     $content.Add((New-GuiText 'Folder on this computer' 'Label'))
     $content.Add((New-MbtGuiBrowseFolderRow -Value $s.OutFolder -Kind Folder -Title 'Folder for the export' -Automation 'Folder' -OnChange { param($v) $s.OutFolder = $v; Refresh-MbtGuiExportTo }))
-    $nameError = $null
     if ($s.Dest -eq 'pst') {
         $content.Add((New-GuiText 'File name' 'Label'))
         $name = New-GuiTextBox -Text $s.OutName -Automation 'File name' -OnChange { param($x, $e) $s.OutName = $x.Text; Refresh-MbtGuiExportTo }
@@ -977,8 +995,8 @@ function Build-MbtGuiExportPlanPage {
 # SIG # Begin signature block
 # MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBltram/xux8Anj
-# abq3xdSGuYUzwW1G0yUBtCoRmt4KG6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDi4uFHiMc8arBn
+# Lt7voi8BSULzBv4qCaS8O2nfuH/4NqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1055,23 +1073,23 @@ function Build-MbtGuiExportPlanPage {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDu69U6uM48
-# cQD4WiQq/lRQMNrvXe3hreaI4Y27TJI9yTANBgkqhkiG9w0BAQEFAASCAgA2QBTZ
-# BV6YLN47mUnT9usCpezTiS9vvL3g6Zycfh66LLyahFXvT/BQDKOjGv61jqcj1EH8
-# ESg0KSlTOViSP8Zm6jlhzeoz5voHYjRQO3lajfu45pwIhgDoTqZNv83XSMumxSMS
-# Qz+n481i+0EldjIb6WxkF5fO0A/bGRh0HtvPFUt/zONoWsOiWJWOUJxyyW2NydPD
-# vIR+dLS3SLl0ecQXw7U4pq+X7Felu6ZCDe+FRW1XvA0qZ0JxHt0swaUX2ktNEECp
-# X0Zi8NbiWyzlu1Tq/RZD8jQAwm0G6dwAStT5TXE1ccuwmnW2meXy6fG0xlhsKY77
-# s2DEWnqpYTo6QQ8222p1WLfMYjeGqJFLCiKFWEXUGITWN0VHl5G0sqEBlbf5Kr6/
-# EJQkuT7Otr/ycmHMag2C3GO7yxcwGLxQHM+gbAZBFGeGtuKVrqg1ikNwUblI0R9F
-# 0LFUyTQC6SGFektZYNAN8Bt85LBHK766T8/j1/Nz3xGUZIO3RsKEVmyx/RGWkUy2
-# LvOYiQqJ4HhP6RFrnFyR6xZqCUCPl6GaU2kDRYQ8K3645zrwLnVTNCg+r4VxK7y+
-# 9aIZ9ifpM5pfn2wTtSXKAWmJVm7XiEjIcAk0WIT0dkFQysHDZsohOz20pneb6iQO
-# 0KKrqDv1liPGLv4/mus1QX4eU5rVTEUKhzoqa6GCFLswghS3BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAzRYLcfn7f
+# 5Ru4ZjO8Yg76BCZgUtpvGjvLUt6mvmps2zANBgkqhkiG9w0BAQEFAASCAgA5c0KG
+# VxzH81va3nl1wttdTbvhQEA0670fObiPIVfiBpRgzpM0lfLKSoxBJM34WNMXQW3n
+# 8VijZ9Dm2BroO5gUFM04aAASu7YHlJCsp3jR7DbubpOzLdfSEJk3YOzxGo52Q4b0
+# QMHnryAiosGpafk1JQlU+al0RrQSmfj5kDHQ+iZb5aeH7abC+BE3F3mOSevxbn2j
+# OiZxtautWr0FR6uad9pi2x1L/ibIIsgFeZIjOlryKgP2XmCBdOEs6gv/4CLeUb4j
+# A/d/jppR1BIkoNVLIbFLyWHkXEfHbAE/TuZjg/1Vltbbcn3XbIni5F3KUxq052I5
+# cDLpNSrNAjN7kZCPV/ZmciMmS/l9vXQKzMuKvl65E7EWVFaebj1TWH9KykzFRhy8
+# y8hVHnUiPOG0OEmOwlQVBrdUvkK6zWzn58l/yyOXzRkIaJoxvq9Z7SoLpHYr/JAy
+# kQvsZrvQqNdxiXXev8FuyP0RoJpn2bEe/pQBgmSwPKF7kbff7+hjNtyOCsrDyh6z
+# WuIc+r0hT879EbJpYMthrskF7V5r9yWLV1SMCpwBdGieV2rPd74BUtJj6GvgcjWk
+# RBG3sw8J4iX0v0vzNgC5zjiMwvELmOtFU2Wwp8KlpZkbxULmJcD/FWd8SYfO5msi
+# U1MVWzl0eV2Mj1A1q6aLKAcujallLdEKjAKHBKGCFLswghS3BgorBgEEAYI3AwMB
 # MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg3rIHyd5O9R9YMkDCveBMmXxooHlH01O6G5jfa/3YQzwCCAJUu/Ma4vtZ
-# GA8yMDI2MTIxMTA3MjQyMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQglK1D0zTm08p0NdhA5lzJuSnPuTPgZwL2uKdilHvGlMQCCF3alxknAgQ/
+# GA8yMDI2MTIyOTA4MjkwM1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1170,13 +1188,13 @@ function Build-MbtGuiExportPlanPage {
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDIxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg7rDVWL2+q8ZELoIHZzRyWeyMI4DQ
-# LbyzazfrdBlJ9gowgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTAzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgir/OPftPozvsxVECgRn6PJ7VEaxl
+# /BhGoGreqGi/39cwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCAzDGrsfmW
-# auHqf4Q3mt6mnQSo/FWnF09xCcQwKJxoXAIgM7Lk7BEzKiYIgX7001umPMGMYtFH
-# Zula5SMv1R3hl/Y=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQDxw/AF4/D3
+# Izo4J9WH1mKzPV8s9NPn2D56l+jO3iwEWQIgDD/F8oqwZQT2NhTLMIXTDhg9CSiX
+# UodM1F2hshtipgg=
 # SIG # End signature block

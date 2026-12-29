@@ -590,7 +590,6 @@ function Start-MbtGuiProcess {
     param([Parameter(Mandatory)][hashtable]$Job)
     if ($Job.Queue.Count -eq 0) { return $false }
     $cmd = $Job.Queue.Dequeue()
-    $exe = (Get-Process -Id $PID).Path
     $arguments = [Collections.Generic.List[string]]::new()
     $arguments.AddRange([string[]]@('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $Job.EntryScript))
     if ($script:GuiDevelopmentMode) { $arguments.Add('-DevelopmentMode') }
@@ -648,9 +647,9 @@ function Step-MbtGuiJob {
         One tick of the job: new event lines into the run model, and the end of the child process. Returns the number of events applied.
         A child that ends without a result event (killed, crashed) gives a result of its exit code, so the page never waits for ever.
     #>
-    param([Parameter(Mandatory)][hashtable]$Job, [Parameter(Mandatory)]$Run, [int]$MaxLines = 400)
+    param([Parameter(Mandatory)][hashtable]$Job, [Parameter(Mandatory)]$Run)
     $n = 0
-    $tail = Read-MbtGuiEventTail -Path $Job.EventsPath -Offset $Job.Offset -MaxLines $MaxLines
+    $tail = Read-MbtGuiEventTail -Path $Job.EventsPath -Offset $Job.Offset
     $Job.Offset = $tail.Offset
     foreach ($line in $tail.Lines) {
         $evt = ConvertFrom-MbtGuiEventLine $line
@@ -783,10 +782,10 @@ function Get-MbtGuiReportPath {
 }
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC2ql5Vir3/RaUN
-# TkFnhBRLtfzRxuXMWNiyXskSLtp+6KCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAq52Og7hognTiG
+# SjvFDsW7FbGwCtoY61DJANdfM5HeG6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -858,28 +857,28 @@ function Get-MbtGuiReportPath {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAO9vV1UpeA
-# IEutuvmWNQP/nH6zO+B0WrHdVAle9MMPUTANBgkqhkiG9w0BAQEFAASCAgBlAYgY
-# ff9yA16CMCvnMFetmmDXJ8L1C/1ShSZlqLVaRYGwCYXkfO/ysVbGV6dj1Svmxj2G
-# fx7JlH6qqLQKmwP2Yd5FFiXWxN3Cck0uoeab3+BLn2y82khmtHDNv2R8564L4/iR
-# ni0e/b/WSimYl3D+twEkWGMWvdzks6JpuSxorjkeDf/H4MyMn7BFS23t9fn0W2+3
-# NBVUKnsQadiYDJA7w1e1eZ7zR+LkVTnXHL1bPlWF/dOiweeM3m6rSk14iU5wzWdo
-# x2tVypt6534/oOm4YN84VZaUEdvFjeogsfnvUdZ2+Oib89x7e84iJBZIGol0CPjo
-# kZZ9/To/+a4scJb+q8B6yQbL7o6PGf/Q2buAZ3bN0av+hy/m9N1K4z1DFqlDd3zA
-# XjUrxVCXBlDxY4Zt27Axv+ovh69HJJL1qtdfKhRFnlteWKNGd2bpg2/gT3MTR5wW
-# bfpyIdvRki0sJJsqh83chczbWrGYgO9Z+72mnI1Xwew4xs2Dt8mgRBZ+6eX3O0jy
-# 7ch2J3A7sEqwSWfUcqJ7rw3PFO2ebdt3YseSqXX+/+MldtZ+nlutEDmA/Ce8fnK7
-# pMHub03+kjRg4YCCuzJ019WlvaDKV7rL+U+1crXULlgXe3JkGKFua+ahmIO/xDff
-# 46+yg9P11VJrbJV1FEGAJiTLMqBrWmRCShFokaGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAdGBvm/wxG
+# zfTuvS0JGsnsumz19lhAWPHEptNlXx7bWTANBgkqhkiG9w0BAQEFAASCAgBTLtYI
+# nRwYcJSby7U0ACs9zy/qiAlYJwJGD56Q+7SDyKU0/GJJ1JjmKDDEAYY612pVutSz
+# XEvd5MLM/3rpyh5xB8q8h47k2o9x6CQffxk29ut4BWTVIFvk66TxLn7BNIOn9XU1
+# Zr3yHQ9X8994m2QElSnMx5tLQrUgz+5KQZ69tC5gvW5eqQ5RcBOz2BfKXLQlI7ip
+# zuEowCVhQA/1gCQWnMT2HTu2NMg0aQdk/GZm7GsKRf7IgPlIdYROPalefhYe8EsQ
+# jeWqpTJzNorHDwn4Lv1OvhARquv01AI9Fcsr4hQvcnYGg0tsrjgLHdvxpChwBxf8
+# RgPF/zZLW2w9ZVXCbM0XOfWEYJzFqgz3GT2B2oOgkPMCZUJI4XLMQ9EWvsotndcH
+# Cmxt7mR89TZcptKYp1hcG9ikwlAG1O99kvGtutXpQKoU5g/W3lJ78x40lgxAZeqT
+# 4PSz1RZUpvZwPzH7zAhyl/uNFgbfzFfU24E4UHr0d3eoU/3UB3zD/ug7kbrk4Bp2
+# QtCGKioyUnOl+/CbQtZmErwwRBfSQjRWSJoO66dIdY9zj14SIkliO98lnGC7ekA4
+# xzzG0SIkb+i/xm+k+291XydGARQrjebXr85oMYCzCUYXZ5LRtvcAQHCmv5qhLbPm
+# eK31XiKicBKXcB2LTDF4r803KupQWZPQCox2CKGCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgJpL4CCnK6VdWTr1AS+yBQ0/wcIgxSdW36j77prl8rOQCCBmyBtp2nkBs
-# GA8yMDI2MTIxMTA3MjQyMFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg4B266vBW06FlrKN6Mgbgk1U3R840L9+geeoFPd0vSi4CCCepz57H2V6F
+# GA8yMDI2MTIyOTA4MjkwMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -973,18 +972,18 @@ function Get-MbtGuiReportPath {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDIwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg8o27lObUiOA7dOqLrDg3n5rOdThT
-# +ZJWmv1G17BG2mkwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTAxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgDcd0kp8JyfGP1JBComifZ5U6/fcl
+# ungcPod7Az3PfJkwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIEnF4GPd/IlP
-# 9wbFf1NDcYj3iyKV9WH1xPdEIsGIGHqxAiEApUxOFIYwgtd2ns9ms1G1zOT4gVnN
-# QJMO+gQI+ZTU/2U=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQDXdmzGcPD2
+# uN7cBnW3pb1DFfXYW1aWahfZzczqUU9xdgIhAON5KV6w0qUQq+keVKOO5D32RgYP
+# YslKB/TbIJN7ic4P
 # SIG # End signature block

@@ -780,7 +780,7 @@ Describe 'A plan check that fails' {
     It 'keeps the sentence of the engine when the cause is not known, and says a known cause in its own words' {
         Get-MbtGuiPlanFailureText -Raw 'error stopped GET x -> 404 ErrorItemNotFound: gone' -Message 'The task stopped because of an error.' | Should -Be 'The task stopped because of an error.'
         Get-MbtGuiPlanFailureText -Raw 'error stopped GET x -> 400 Bad' | Should -Be 'The service did not accept the request.'
-        Get-MbtGuiPlanFailureText -Raw 'ErrorAccessDenied: Access is denied' -Message 'stopped' | Should -BeLike 'This sign-in is not allowed*'
+        Get-MbtGuiPlanFailureText -Raw 'ErrorAccessDenied: Access is denied' -Message 'stopped' | Should -BeLike 'Your account is not allowed*DELEGATED permissions*'
     }
     It 'does not take a number that is only inside an identifier for a status' {
         (ConvertTo-MbtGuiMessage 'GET https://graph.microsoft.com/v1.0/x/folders/AAMk5025Yw -> 404 ErrorItemNotFound').Temporary | Should -Be ''
@@ -1256,5 +1256,18 @@ Describe 'The console starts in a process where its closures find its functions'
         (& $pwsh -NoProfile -File (Join-Path $dir 'outer.ps1')) | Should -Be 'lost'
         $text = Get-Content -LiteralPath (Join-Path $script:Package 'Start-MailboxTransferConsole.ps1') -Raw
         $text | Should -Match '(?s)\$script:ScopeProbe = 1\s+if \(\[Threading\.Thread\]::CurrentThread\.GetApartmentState\(\) -ne ''STA'' -or \$null -eq \(Get-Variable -Name ScopeProbe -Scope Global.*?-STA.*?-File.*?\$PSCommandPath'
+    }
+}
+
+Describe 'The blocks of the console that outlive the function that made them' {
+    It 'never read a $script: variable (a block made with GetNewClosure() has a script scope of its own, where the state of the console is $null)' {
+        $found = foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:Package 'module') -Filter 'MailboxTransfer.Gui*.ps1') {
+            $tokens = $null; $errors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($call in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and "$($n.Member)" -eq 'GetNewClosure' }, $true)) {
+                foreach ($v in $call.Expression.FindAll({ param($n) $n -is [Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.IsScript }, $true)) { "$($file.Name):$($v.Extent.StartLineNumber) $($v.Extent.Text)" }
+            }
+        }
+        @($found | Select-Object -Unique) | Should -BeNullOrEmpty
     }
 }

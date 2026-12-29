@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5i: events of a job for the console (JSON lines), stop request, keep awake
+//  Mailbox Transfer - engine: events of a job for the console (JSON lines), stop request, keep awake
 // -----------------------------------------------------------------------------
 //  The console never parses text: a job (the entry script in a child process) appends one JSON object per line to events.jsonl in
 //  its job folder and the console reads the new lines (EventTail) with a timer. The format is documented in

@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5: readable summary of an exported message
+//  Mailbox Transfer - engine: readable summary of an exported message
 // -----------------------------------------------------------------------------
 //  Built on the elements found by FxReader (Engine.FastTransfer.cs); the exact object model (FxMessage, FxCodec) is in
 //  Engine.FxModel.cs. Properties are matched on their id only, whatever the type:
@@ -8,8 +8,6 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Text;
 
 namespace MailboxTransfer

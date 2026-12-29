@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.1
+    Version : 1.6.2
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -40,7 +40,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ToolVersion = '1.6.1'
+$script:ToolVersion = '1.6.2'
 $script:ToolRoot = $PSScriptRoot
 function Get-PathReparseTag {
     <#
@@ -882,7 +882,8 @@ function Connect-MbtGraph {
     }
     $auth = New-MbtAuth -TenantId $TenantId -ClientId $ClientId -Scopes ([string[]]$Configuration.Auth.Scopes) -CacheFile $Configuration.Auth.CacheFile -Configuration $Configuration -DeviceCode:$DeviceCode -DeviceCodeFile $DeviceCodeFile -ParentWindow $ParentWindow
     Write-MbtLog -Level INFO -Message ('sign-in: {0}, tenant {1}, application {2}, {3}' -f $(if ($UserPrincipalName) { $UserPrincipalName } else { 'no account given' }), $TenantId, $ClientId, $(if ($NoPrompt) { 'no prompt' } elseif ($auth.SignInMethod -eq 'code') { 'with a code' + $(if ($auth.BrokerProblem) { " ($($auth.BrokerProblem))" }) } else { 'with the Windows sign-in window' }))
-    $first = $auth.GetToken($(if ($UserPrincipalName) { $UserPrincipalName }), (-not $NoPrompt), $CancellationToken, [bool]$ForceRefresh)
+    try { $first = $auth.GetToken($(if ($UserPrincipalName) { $UserPrincipalName }), (-not $NoPrompt), $CancellationToken, [bool]$ForceRefresh) }
+    finally { if ($auth.CacheWarning) { Write-MbtLog -Level WARN -Message $auth.CacheWarning; Write-Warning $auth.CacheWarning } }
     $graph = [MailboxTransfer.GraphClient]::new($auth.Provider($(if ($UserPrincipalName) { $UserPrincipalName })), (New-MbtGraphOptions -Configuration $Configuration))
     $script:Session = [pscustomobject]@{
         Auth = $auth; Graph = $graph; Api = [MailboxTransfer.MailboxApi]::new($graph); Configuration = $Configuration
@@ -1179,7 +1180,7 @@ function Get-MbtPrimaryMailboxId {
             $why = "HTTP $($ge.StatusCode) $($ge.ErrorCode)"
         }
     }
-    throw ("Cannot read the primary mailbox id of $UserPrincipalName through Graph ($why; GET /users/{id}/settings/exchange needs the delegated permission User.Read.All). " +
+    throw ("Cannot read the primary mailbox id of $UserPrincipalName through Graph ($why; GET /users/{id}/settings/exchange needs the $(if (Test-MbtAppOnly) { 'application' } else { 'delegated' }) permission User.Read.All). " +
         "Give it with -PrimaryMailboxId MBX:<mailbox guid>@$TenantId. The guids come from Exchange Online PowerShell: Get-MailboxLocation -User $UserPrincipalName " +
         "(MailboxLocationType Primary, MainArchive, AuxArchive).")
 }
@@ -1220,7 +1221,7 @@ function Get-MbtAccessHint {
         signed-in user on that mailbox (FullAccess; it can take up to 60 minutes to apply) and the delegated permissions in the token.
         Mail API: Mail.Read only opens the signed-in user's own mailbox, another one needs Mail.Read.Shared (browse then falls back to the
         import-export listing). Import-export API: MailboxFolder.Read and MailboxItem.Read to browse and export, MailboxFolder.ReadWrite
-        to create folders, MailboxItem.ImportExport to import. Observed with Full Access granted and the five permissions in the token:
+        to create folders, MailboxItem.ImportExport to import. With Full Access granted and the five permissions in the token,
         reads answer, creating a folder and importItem are refused with 403.
     #>
     [CmdletBinding()]
@@ -1237,7 +1238,7 @@ function Get-MbtAccessHint {
     $missing = @($needs | Where-Object { $group = $_; -not @($group | Where-Object { $_ -in $Scopes }).Count } | ForEach-Object { $_[0] })
     $text = ' Access denied on a mailbox that is not the signed-in user''s.'
     if ($Message -match "requires the following permissions: '(?<p>[^']+)'") {
-        $text += " The service says this delegated call needs: $($Matches.p). The .Shared variants do not exist as delegated permissions on Microsoft Graph (checked on a test tenant), so delegated writes to another user's mailbox through the import-export API are not possible:" +
+        $text += " The service says this delegated call needs: $($Matches.p). The .Shared variants do not exist as delegated permissions on Microsoft Graph, so delegated writes to another user's mailbox through the import-export API are not possible:" +
             ' use application permissions (.All) with a certificate for a shared mailbox (-CertificateThumbprint, docs\MailboxTransfer-Guide.md, chapter 4.6).'
     }
     elseif ($missing -and $Scopes) { $text += ' Missing in the token: ' + ($missing -join ', ') + ' (an administrator grants it to the application with admin consent; then sign in again).' }
@@ -1669,10 +1670,17 @@ function Get-MbtBrowseFolder {
         [string[]]$RecoverableItemsFolders,
         [switch]$NoNonMailFolders,
         [switch]$AsTree,
+        # With -Lazy: a list that gets what could not be listed and why (Recoverable Items refused, or none in this mailbox). Without it these notes are warnings.
+        [Collections.Generic.List[string]]$Notes,
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
     $b = Get-MbtBrowser -Location $Location -RecoverableItems:$RecoverableItems -RecoverableItemsFolders $RecoverableItemsFolders -NoNonMailFolders:$NoNonMailFolders
-    if ($Lazy) { return $b.ListFolders($Location, $Parent, $CancellationToken) }
+    if ($Lazy) {
+        $said = if ($null -ne $Notes) { $Notes } else { [Collections.Generic.List[string]]::new() }
+        $level = $b.ListFolders($Location, $Parent, $CancellationToken, $said)
+        if ($null -eq $Notes) { foreach ($n in $said) { Write-Warning $n } }
+        return $level
+    }
     $tree = $b.GetFolderTree($Location, $CancellationToken, $null)
     if ($AsTree) { return $tree }
     foreach ($n in $tree.Notes) { Write-Warning $n }
@@ -1705,7 +1713,7 @@ function Find-MbtBrowseFolder {
     if ($found -and $current) { return $current }
     $tree = $b.GetFolderTree($Location, $CancellationToken, $null)
     $folder = $tree.Find($Path)
-    if (-not $folder) { throw "Folder '$Path' not found in this mailbox." }
+    if (-not $folder) { throw ("Folder '$Path' not found in this mailbox." + $(if ([MailboxTransfer.RecoverableItems]::IsPath($Path) -and $tree.Notes.Count) { ' ' + ($tree.Notes -join ' ') })) }
     return $folder
 }
 
@@ -1862,6 +1870,23 @@ function Read-MbtBrowseSelectionSet {
         if (-not $parts) { return [MailboxTransfer.BrowseSelection]::FromJson($text) }
         return $parts | ForEach-Object { [MailboxTransfer.BrowseSelection]::FromJson($_) }
     } finally { $doc.Dispose() }
+}
+
+function Resolve-MbtStoreSelection {
+    <# What a selection file names, as folder keys and item keys of an export store (-Kind: only what it names of that mailbox). Problems says what the store does not hold. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Store, [Parameter(Mandatory)][string]$Path, [string]$Kind)
+    $chosen = [pscustomobject]@{
+        FolderKeys = [Collections.Generic.HashSet[long]]::new(); ItemKeys = [Collections.Generic.HashSet[long]]::new(); Entries = 0; Matched = 0
+        Problems = [Collections.Generic.List[string]]::new()
+    }
+    foreach ($selection in @(Read-MbtBrowseSelectionSet -Path $Path)) {
+        if ($Kind -and $selection.Kind -ne $Kind) { continue }
+        $part = [MailboxTransfer.StoreSelection]::Resolve($Store, $selection)
+        $chosen.FolderKeys.UnionWith($part.FolderKeys); $chosen.ItemKeys.UnionWith($part.ItemKeys); $chosen.Problems.AddRange($part.Problems)
+        $chosen.Entries += $selection.Entries.Count; $chosen.Matched += $part.EntriesMatched
+    }
+    return $chosen
 }
 
 function Resolve-MbtBrowsePlan {
@@ -2506,7 +2531,7 @@ function Assert-MbtSignInSettings {
 function Write-MbtJobMessage {
     <# One message of a job (warnings and refusals in yellow, the rest in grey). #>
     param([Parameter(Mandatory)][string]$Text)
-    $status = if ($Text -match 'failed|UNKNOWN|not listed|not created|not imported|throttled|lowered|refused|Unknown') { 'WARN' } else { 'INFO' }
+    $status = if (($Text -replace '(?i)\b0 (failed|unknown|refused)\b') -match 'failed|UNKNOWN|not listed|not created|not imported|throttled|lowered|refused|Unknown') { 'WARN' } else { 'INFO' }
     Write-MbtItem $status $Text
 }
 
@@ -2520,7 +2545,6 @@ function Wait-MbtTransferJob {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Job, [int]$IntervalSeconds = 5)
     $next = [DateTime]::UtcNow.AddSeconds($IntervalSeconds)
-    $lastPhase = ''
     $nextDetail = [DateTime]::MinValue
     $stopSaid = $false
     try {
@@ -2618,7 +2642,7 @@ function Get-MbtReceivedDateAvailability {
         elseif ($token.PSObject.Properties['Scopes']) { $have = @($token.Scopes) }
     }
     if ($null -eq $have -or @($have | Where-Object { $_ -in $mail }).Count) { return [pscustomobject]@{ Available = $true; Reason = '' } }
-    return [pscustomobject]@{ Available = $false; Reason = 'the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant Mail.Read (or Mail.ReadBasic) to the application and sign in again' }
+    return [pscustomobject]@{ Available = $false; Reason = "the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant the application the $(if (Test-MbtAppOnly $Session) { 'application' } else { 'delegated' }) permission Mail.Read (or Mail.ReadBasic) and sign in again" }
 }
 
 function Get-MbtPeriodDateNote {
@@ -2703,6 +2727,7 @@ function Export-MbtMailbox {
         if ($r.ItemsWithoutDate -gt 0) { Write-MbtItem INFO ("{0} item(s) without a date were kept" -f (Format-MbtNumber $r.ItemsWithoutDate)) }
         if ($r.PeriodDate) { Write-MbtItem $(if ($r.PeriodDate -eq 'received') { 'INFO' } else { 'WARN' }) ("period date: {0}" -f $r.PeriodDateText) }
     }
+    if ($r.RecoverableItemsNotRead) { Write-MbtItem WARN "Recoverable Items were NOT read, nothing was exported from them; run the same command again. The service said: $($r.RecoverableItemsNotRead)" }
     if ($r.RecoverableFolders -gt 0) { Write-MbtItem INFO ("Recoverable Items: {0} folder(s) recorded under '{1}'. An import puts them in a normal folder named '{2}', never back into Recoverable Items." -f $r.RecoverableFolders, [MailboxTransfer.RecoverableItems]::TopName, [MailboxTransfer.RecoverableItems]::RestoredName) }
     if ($r.FoldersMoved -gt 0 -or $r.AuxMailboxes.Count -gt 0) {
         Write-MbtItem INFO ("auto-expanding archive: {0} expanded folder(s) (recorded once in the main archive tree), items recorded in {1} auxiliary archive(s): {2}{3}" -f $r.FoldersMoved, $r.AuxMailboxes.Count, ($r.AuxMailboxes -join ', '),
@@ -2756,6 +2781,7 @@ function Import-MbtMailbox {
         same paths, or following -MappingFile), then imports the items by up to 4 workers (16 into an Exchange Server) with one import session reused until it
         expires. States of the store: Pending -> InFlight -> Done / Failed / Unknown. Running again with the same -JobName resumes.
         With -WhatIf only the plan is shown: nothing is created, nothing is sent.
+        -SelectionFile imports only the folders and items it names of the source mailbox; when one of them is not in the store, nothing is imported.
         Automatic reconciliation (on by default, -NoAutoReconcile turns it off): an item whose answer is missing (timeout, 504, connection
         lost after the whole body was sent) does not stop the run. After -ReconcileDelaySeconds (default 300: the service may still be
         creating it) the target folder is listed and the item looked for (same size, not known as imported, created after the attempt began):
@@ -2771,6 +2797,7 @@ function Import-MbtMailbox {
         [string]$TargetRoot,
         [string]$MappingFile,
         [string]$SourceFolder,
+        [string]$SelectionFile,
         [string]$JobName = 'import',
         [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
@@ -2785,6 +2812,14 @@ function Import-MbtMailbox {
     $o.SourceMailboxId = $SourceMailboxId; $o.TargetMailboxId = $TargetMailboxId; $o.TargetRoot = if ($TargetRoot) { $TargetRoot }
     $o.Concurrency = $Concurrency; $o.JobName = $JobName; $o.MaxAttempts = $MaxAttempts; $o.SourceFolderPath = if ($SourceFolder) { $SourceFolder }
     if ($MappingFile) { $o.Mapping = Import-MbtMapping -Path $MappingFile }
+    if ($SelectionFile) {
+        $kind = [string]($Store.GetMailboxes() | Where-Object Id -EQ $SourceMailboxId).Kind
+        $chosen = Resolve-MbtStoreSelection -Store $Store -Path $SelectionFile -Kind $kind
+        foreach ($p in $chosen.Problems) { Write-MbtItem FAIL $p }
+        if ($chosen.Problems.Count) { throw "-SelectionFile: $($chosen.Problems.Count) problem(s), nothing was imported. Select what the store holds, and run again." }
+        if (-not $chosen.Entries) { throw "The selection $SelectionFile names nothing of the $kind mailbox." }
+        $o.FolderKeys = $chosen.FolderKeys; $o.ItemKeys = $chosen.ItemKeys
+    }
     $plan = [MailboxTransfer.ImportPlanner]::Build($Store, $o, $api.GetFolderTree($TargetMailboxId))
     Write-MbtItem INFO ("plan: {0} items ({1}) from {2} folders; {3} folders already exist in the target, {4} to create" -f $plan.Items, (Format-MbtBytes $plan.Bytes), $plan.Folders.Count, $plan.FoldersExisting, $plan.PathsToCreate.Count)
     foreach ($p in $plan.PathsToCreate | Select-Object -First 40) { Write-MbtDetail "would create folder: $p" }
@@ -3272,7 +3307,6 @@ function Show-MbtStoreStatus {
         Write-MbtStep ("{0} mailbox {1}" -f $m.Mailbox.Kind, $m.Mailbox.Id)
         if ($m.Mailbox.Kind -eq 'AuxArchive') { Write-MbtDetail 'auxiliary archive: its items belong to folders recorded once in the main archive tree (shown there, with these items counted)' }
         Write-MbtDetail (($m.Items | Where-Object { $_.Count } | ForEach-Object { "{0} {1} ({2})" -f $_.State, $_.Count, (Format-MbtBytes $_.AnnouncedBytes) }) -join ', ')
-        $shown = 0
         $walk = $null
         $walk = {
             param($node)
@@ -3597,16 +3631,11 @@ function Export-MbtPst {
         $first = Resolve-MbtPstDestination -Destination $Destination -Store $st -Options $o
         $o.Destination = $first
         if ($SelectionFile) {
-            $folderKeys = [Collections.Generic.HashSet[long]]::new(); $itemKeys = [Collections.Generic.HashSet[long]]::new(); $entryCount = 0; $matched = 0
-            foreach ($sel in @(Read-MbtBrowseSelectionSet -Path $SelectionFile)) {
-                $r = [MailboxTransfer.PstExportSelection]::Resolve($st, $sel)
-                foreach ($p in $r.Problems) { Write-MbtItem WARN $p }
-                $entryCount += $sel.Entries.Count; $matched += $r.EntriesMatched
-                $folderKeys.UnionWith($r.FolderKeys); $itemKeys.UnionWith($r.ItemKeys)
-            }
-            if ($matched -eq 0) { throw "None of the $entryCount entr(ies) of the selection $SelectionFile is in the store." }
-            $o.FolderKeys = $folderKeys
-            if ($itemKeys.Count) { $o.ItemKeys = $itemKeys }
+            $chosen = Resolve-MbtStoreSelection -Store $st -Path $SelectionFile
+            foreach ($p in $chosen.Problems) { Write-MbtItem WARN $p }
+            if ($chosen.Matched -eq 0) { throw "None of the $($chosen.Entries) entr(ies) of the selection $SelectionFile is in the store." }
+            $o.FolderKeys = $chosen.FolderKeys
+            if ($chosen.ItemKeys.Count) { $o.ItemKeys = $chosen.ItemKeys }
         }
         try { $plan = [MailboxTransfer.PstExporter]::Plan($st, $o, $CancellationToken) }
         catch {
@@ -3801,10 +3830,10 @@ Export-ModuleMember -Function @(
 )
 
 # SIG # Begin signature block
-# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDm6CSxFt+rNsId
-# qwdP9azj+2fmKTC64nKzmMCEgdbM3aCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBMrhxYrFZZFPqX
+# NevW1HCMwyE7l5TK6foTtK0MMzSPvqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -3876,28 +3905,28 @@ Export-ModuleMember -Function @(
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAYz/9hJl/T
-# 1HyA6B9LErRZUpaHN7a3b7klNZ2B7SXvYzANBgkqhkiG9w0BAQEFAASCAgAIQ2Zc
-# EIwSITfnHQ3xpYUDtrib6m61adWqolT3T6P0VUJ09ONwuU9tF0e9bmNhwqkAq9DX
-# AC4+35RUOA5MijpAucpzGc9bav6dHC8K4wh+Xz1Dl1fO+mEMaSfmxzW0ge4Qr4eD
-# 4Tmx1YlZRTJw0JwEJX/haXFYPGc8TZVa2WhYJVkKw0ElPoAisfF8UlQB3lqBVkEJ
-# 9Mg4sYXvmTOf0rrHzYdBsyfAvavFOg3TyuDBLjsB0oq4v3bXJvODTI8zOQBkpu7v
-# k+F2y+tAPr6ONuY0j+WkPSRiIAUjYiA2Do0YDySQrTH7wU5PmSlylca2IglogSTD
-# VG0smyK5zcsFQWkxAjPhbuc4TfaU+f/554ebQiZMMLZOIOVj53X4i/XEs2z631iT
-# R79HafEYBCXhmHPpRLFJFUj5IYIMW3vmdv2tUUvJzYDOSm7Oz9SGh11PUG4efzK0
-# CyBxHWzg72JOjY9puT81OHlgLCRgXdmgvEmXb5azCSevlh0iRv2iXFNeookIWn6Z
-# PIFtunsDKNoH18usYlII7C35+8dUDanG33sj8hHGIzOW+VDIu4oSAUOqYuNPfo7u
-# EnldIyJRrRnLs4TGV2WoufmOGBPeYjSBM5nbYYRfQoWQ1+pFkpiT7W+KLunTjH9k
-# NQXoptkuLO6Z8XFx6S1bviggys7zLT0Zno2XcKGCFLwwghS4BgorBgEEAYI3AwMB
-# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCAdzxNdJHb
+# jVWbCiaOAylvoEBKJ27pwIDWmlQdDLjWcjANBgkqhkiG9w0BAQEFAASCAgA8wAkU
+# eBq6WZEKeOQcAFN8Pdm66h6bZ7nMzwqcAs4CSUFXUi+4HxLi/s0+GCnxxYFZlV7z
+# pZPDCM84KphoFwIhuuB6mmSNDPclMSbaFdo8lJPoKf2PFf9QrFFq3KQDsPjfGS4s
+# XCleGxUVgy1CXvteNJ2Dx7FtIV28lyNbU5FGEC+3C3vq8SPSPNfq8zEk080Ncq8r
+# MtCpT1XZU0zomI6pC2rTQffvWvsjTIglEonLP3TuHifALLpm1AwWXZCce5fdEl0l
+# qnd1OqwhzPNN9+igTloq+XPQsFSY7GRi274haAfRaKeS824Uct29P4bzw/4NBFWf
+# w/vahupZXeGDRo9bmRRZxUVZdruNdCXwYz39kx3rIJEF8AdH5E1qjyK8RbqOtknK
+# t7wGBRwNTFHWoF7APbLfI0aOmJVsegS3X3o2/Ox5PIPBbixlOcaokTjYIM7NFplz
+# 330NKPIQJjsczNxJ+p3PoGtSdLjeVZgWlRnUrTehPaCRvEycU7K5GRxBXbO/bONi
+# GWQVEdzRYOIxixiHG87eZVodrBIG6WcCSG8eSak+TI6vwYxoU70T+9syRq2DxI0x
+# 87kXRyiteJmLyzbPnoD2thYJ2BB3r6Gi1g+743O7P6ZMdOQcQ5x/ZnC2+AAnYg0P
+# IW8pMsJ7u5/HJaAwezBVs0h73vPHBCuZw/Pbs6GCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgazpSyHspLEmhl333D5nznUYkr4tACcRLnaWVyJkkg/ECCD66eAFezj/T
-# GA8yMDI2MTIxMTE5MTcwMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg8r9i6gFdX9mljG8PQrWvh5+vo8sXR4PgAtdwzCfKgaICCAX3whwderMb
+# GA8yMDI2MTIyOTA4Mjg1NVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -3991,18 +4020,18 @@ Export-ModuleMember -Function @(
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMTkxNzAxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg/8fbIz+YCmH73AlwKjSfZAfcOv35
-# MgpGQl7AwI3HnZcwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyODU1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg4csOYMIP/La2wDlYsF79xj8OrwUY
+# 9ptSFDBZ1USEEdowgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCIQmmh0uVK
-# zc2yPx+wbIZqcbmr3tRbf2hmP0oD0KkcpQIhANx2GUmMD+t5cysz+HcdsZ+zDtBk
-# a5Jow/7Dmn1BA4lL
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCID19TwEZTZGM
+# ux7ZTVKBck9UQPU1KYTMkmgL9+9qpwyFAiEAxMTyTrPQjJE73FOgU2dT3XFNvZLm
+# IHpjTlrR/IuE3bY=
 # SIG # End signature block

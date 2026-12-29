@@ -8,8 +8,8 @@
 
       1. Window pictures, console-*-<theme>.png: the real WPF window of the console on the fake engine (tools\New-ConsoleScreens.ps1,
          package\module\MailboxTransfer.Gui.Scenarios.ps1), contoso.com names only, with numbered red callouts drawn on the key ones.
-      2. Drawings, readme-*-<theme>.png and guide-*-<theme>.png: small diagrams drawn with the same WPF classes and the same colours as the
-         window (the path, the principles, the permission matrix, the glossary, ...). They are rendered at twice their size.
+      2. Drawings, readme-*, guide-*, setup-* and permissions-*-<theme>.png: small diagrams drawn with the same WPF classes and the same colours as the
+         window (the path, the principles, the permissions of each sign-in mode, the glossary, ...). They are rendered at twice their size.
       3. The README banner, readme-banner-<theme>.svg: an SVG with the template of the ExchangeLogReport hero (same canvas, frame, accent bar, tint,
          icon, eyebrow, title, pills, footer line and stat cards).
 
@@ -34,7 +34,7 @@
 
 .EXAMPLE
     .\tools\New-DocumentationImages.ps1
-    .\tools\New-DocumentationImages.ps1 -Images Diagrams -Name readme-permissions
+    .\tools\New-DocumentationImages.ps1 -Images Diagrams -Name permissions
 
 .NOTES
     Author  : Nicolas Fabert
@@ -93,7 +93,7 @@ $screens = [ordered]@{
     ImportToExchangeServer = 'console-import-to-exchange-server'
     ExportFromExchangeServerConnect = 'console-from-exchange-server-connect'; ExportFromExchangeServer = 'console-from-exchange-server'; CopyMailboxToFromExchangeServer = 'console-copy-to-exchange-server-source'; ExportPlanExchangeServer = 'console-verify-export-exchange-server'
     RunCopyMailboxReading = 'console-run-copy-reading'; RunCopyMailbox = 'console-run-copy'; DoneCopyMailbox = 'console-done-copy-complete'; DoneCopyMailboxPartial = 'console-done-copy-partial'
-    SetupExpert = 'console-setup-expert'; StartApplication = 'console-task-application'; StartJobsMe = 'console-jobs-me'; ExportFromEverything = 'console-from-everything'; ExportFromOtherMailboxApp = 'console-from-other-mailbox-app'; ExportFromOtherMailboxArchiveUnknown = 'console-from-other-mailbox-archive-unknown'; ExportFromOtherMailboxDelegated = 'console-from-other-mailbox-me'; ExportPlanEverything = 'console-verify-export-everything'; ImportToMe = 'console-import-to-me'
+    SetupExpert = 'console-setup-expert'; StartApplication = 'console-task-application'; StartJobsMe = 'console-jobs-me'; ExportFromEverything = 'console-from-everything'; ExportFromDeletedItems = 'console-from-deleted-items'; ExportFromOtherMailboxApp = 'console-from-other-mailbox-app'; ExportFromOtherMailboxArchiveUnknown = 'console-from-other-mailbox-archive-unknown'; ExportFromOtherMailboxDelegated = 'console-from-other-mailbox-me'; ExportPlanEverything = 'console-verify-export-everything'; ImportToMe = 'console-import-to-me'
     CopyMailboxFromBoth = 'console-copy-from-both'; CopyMailboxToBoth = 'console-copy-to-both'; CopyMailboxToBothNoArchive = 'console-copy-to-both-noarchive'; CopyMailboxToBothArchiveUnknown = 'console-copy-to-both-archive-unknown'
     CopyMailboxPlanBoth = 'console-verify-copy-both'; RunCopyMailboxBoth = 'console-run-copy-both'; DoneCopyMailboxBoth = 'console-done-copy-both-complete'
 }
@@ -105,6 +105,7 @@ $callouts = @{
     ExportFromSignedOut = @(@(1, 16, 442), @(2, 30, 515), @(3, 30, 667))
     ExportFromCode = @(@(1, 16, 442), @(2, 16, 582))
     ExportFrom = @(@(1, 16, 442), @(2, 16, 684), @(3, 460, 270), @(4, 1194, 270), @(5, 16, 830), @(6, 440, 838), @(7, 446, 234))
+    ExportFromDeletedItems = @(@(1, 16, 830), @(2, 460, 344), @(3, 1182, 246))
     ExportFromExchangeServerConnect = @(@(1, 16, 278), @(2, 16, 448), @(3, 16, 643))
     ExportFromExchangeServer = @(@(1, 16, 200), @(2, 16, 452), @(3, 16, 721), @(4, 460, 270), @(5, 1194, 270))
     CopyMailboxToFromExchangeServer = @(@(1, 16, 239), @(2, 16, 427), @(3, 466, 316))
@@ -171,9 +172,11 @@ if ($Images -eq 'Console') { return }
 # ---- 2. drawings: a small toolkit over WPF -----------------------------------------------------------------------------------------------------
 $palettes = @{
     light = @{ bg = '#FFFFFF'; card = '#FFFFFF'; stroke = '#DEDEDE'; text = '#242424'; text2 = '#5C5C5C'; text3 = '#8A8A8A'; accent = '#B11F4B'; accentText = '#9A1A41'; soft = '#F7E4EA'
-        onAccent = '#FFFFFF'; ok = '#15803D'; okBg = '#EAF7EE'; warn = '#92400E'; warnBg = '#FFF7E8'; bad = '#B91C1C'; badBg = '#FDECEC'; info = '#F3F3F3'; white = '#FFFFFF'; bar = '#B11F4B'; barSoft = '#E7B9C7' }
+        onAccent = '#FFFFFF'; ok = '#15803D'; okBg = '#EAF7EE'; warn = '#92400E'; warnBg = '#FFF7E8'; bad = '#B91C1C'; badBg = '#FDECEC'; info = '#F3F3F3'; white = '#FFFFFF'; bar = '#B11F4B'; barSoft = '#E7B9C7'
+        me = '#0F5FA8'; meBg = '#E8F2FB'; app = '#6A3CA5'; appBg = '#F2EBFA'; onMode = '#FFFFFF' }
     dark  = @{ bg = '#0D1117'; card = '#2B2B2B'; stroke = '#3D3D3D'; text = '#FFFFFF'; text2 = '#C5C5C5'; text3 = '#9A9A9A'; accent = '#FD8EA1'; accentText = '#FD8EA1'; soft = '#40303A'
-        onAccent = '#0D1117'; ok = '#4ADE80'; okBg = '#24362B'; warn = '#FBBF24'; warnBg = '#3A3322'; bad = '#F87171'; badBg = '#3A2626'; info = '#2E2E2E'; white = '#FFFFFF'; bar = '#FD8EA1'; barSoft = '#6B4450' }
+        onAccent = '#0D1117'; ok = '#4ADE80'; okBg = '#24362B'; warn = '#FBBF24'; warnBg = '#3A3322'; bad = '#F87171'; badBg = '#3A2626'; info = '#2E2E2E'; white = '#FFFFFF'; bar = '#FD8EA1'; barSoft = '#6B4450'
+        me = '#7CC0F8'; meBg = '#1E3347'; app = '#C9AEF5'; appBg = '#352B48'; onMode = '#0D1117' }
 }
 $script:Canvas = $null; $script:Pal = $null; $script:Brush = @{}
 function Get-B([string]$Key) {
@@ -222,6 +225,16 @@ function Add-Pill([string]$Text, [double]$X, [double]$Y, [string]$Fill = 'okBg',
     $w = $m.DesiredSize.Width + 22; $h = $m.DesiredSize.Height + 8
     Add-Rect $X $Y $w $h $Fill '' ($h / 2)
     [void](Add-Text $Text ($X + 11) ($Y + 4) $Size $Ink 'SemiBold')
+    return $w
+}
+function Add-Chip([string]$Text, [double]$X, [double]$Y, [string]$Ink, [string]$Fill, [double]$Size = 18, [switch]$Outline) {
+    # A permission name, in a fixed-width font: filled when it is needed, dashed when it is optional.
+    Assert-PublicText $Text
+    $t = [Windows.Controls.TextBlock]::new(); $t.Text = $Text; $t.FontSize = $Size; $t.Foreground = Get-B $Ink; $t.FontWeight = [Windows.FontWeights]::SemiBold
+    $t.FontFamily = [Windows.Media.FontFamily]::new('Cascadia Mono, Consolas'); $t.Measure([Windows.Size]::new(10000, 10000))
+    $w = $t.DesiredSize.Width + 24; $h = $t.DesiredSize.Height + 10
+    if ($Outline) { Add-Rect $X $Y $w $h '' $Ink 9 1.4 -Dash } else { Add-Rect $X $Y $w $h $Fill $Ink 9 1.4 }
+    Set-Pos $t ($X + 12) ($Y + 5)
     return $w
 }
 function Add-Badge([string]$Text, [double]$X, [double]$Y, [switch]$Filled, [double]$Size = 15) {
@@ -413,48 +426,107 @@ $drawings['readme-formats'] = @{ W = 1280; H = 460; Draw = {
         [void](Add-Text 'The real folder tree. Open the file in Outlook. Keep the parts together.' 696 310 18 'text' 'Normal' 500)
     } }
 
-$drawings['readme-permissions'] = @{ W = 1280; H = 700; Draw = {
-        Add-Rect 0 0 1280 700 'bg' '' 0
-        Add-Card 20 20 1240 660
-        $cols = @('Folder.Read', 'Folder.ReadWrite', 'Item.Read', 'Item.Export', 'Item.ImportExport', 'Mail.Read', 'Mail.Read.Shared', 'Mail.ReadWrite')
-        $x0 = 440; $cw = 98
-        [void](Add-Text 'Delegated permissions (Microsoft Graph), the minimum for each task' 44 36 20 'text' 'SemiBold')
-        for ($i = 0; $i -lt $cols.Count; $i++) {
-            $label = $cols[$i]; $head = if ($label -like 'Mail.*') { 'Mail' + [char]10 + '.' + $label.Substring(5) } else { 'Mailbox' + $label.Split('.')[0] + [char]10 + '.' + $label.Split('.', 2)[1] }
-            [void](Add-Text $head ($x0 + $i * $cw) 70 13 'text2' 'SemiBold' $cw 'Center')
-        }
-        # marks: 1 required, 2 accepted instead of the required one
-        $rows = @(
-            @('Open, check or repair a PST or a store', @()),
-            @('Browse: folders, sizes, dates (no subject)', @(1, 0, 1, 0, 0, 0, 0, 0)),
-            @('Browse: subject, sender, preview', @(1, 0, 1, 0, 0, 1, 0, 0)),
-            @('Export to a store or to PST files', @(1, 0, 1, 1, 2, 0, 0, 0)),
-            @('Export EML files from the live mailbox', @(1, 0, 1, 0, 0, 1, 0, 0)),
-            @('Import a PST, a store or EML files', @(2, 1, 1, 0, 1, 0, 0, 0)),
-            @('Import EML with the Exchange conversion', @(2, 1, 1, 0, 1, 0, 0, 1)),
-            @('Browse a shared mailbox (FullAccess)', @(1, 0, 1, 0, 0, 0, 1, 0)),
-            @('Write to a shared mailbox', @('app'))
-        )
-        $y = 118
-        foreach ($r in $rows) {
-            Add-Rect 36 ($y - 6) 1208 52 $(if ($rows.IndexOf($r) % 2 -eq 0) { 'info' } else { 'card' }) '' 8
-            [void](Add-Text $r[0] 52 ($y + 4) 17 'text' 'Normal' 376)
-            $m = $r[1]
-            if ($m.Count -eq 0) { [void](Add-Pill 'no permission, no sign-in' $x0 ($y + 4) 'okBg' 'ok') }
-            elseif ($m[0] -eq 'app') { [void](Add-Pill 'application permissions (.All) and an app-only sign-in with a certificate: see the reference guide, 4.6' $x0 ($y + 4) 'warnBg' 'warn') }
-            else {
-                for ($i = 0; $i -lt 8; $i++) {
-                    $cx = $x0 + $i * $cw + $cw / 2 - 10
-                    if ($m[$i] -eq 1) { Add-Circle $cx ($y + 6) 20 'accent' }
-                    elseif ($m[$i] -eq 2) { Add-Circle $cx ($y + 6) 20 '' 'accent' }
-                }
+# The two sign-in modes have one colour each, everywhere: blue for Me (delegated permissions), violet for the application (application permissions).
+# A picture never shows the permissions of both modes in one table.
+$drawings['permissions-choose'] = @{ W = 1280; H = 640; Draw = {
+        Add-Rect 0 0 1280 640 'bg' '' 0
+        $modes = @(
+            @{ X = 30; Ink = 'me'; Bg = 'meBg'; Icon = 0xE77B; Name = 'Me'; List = 'Delegated permissions'
+                Rows = @(@('Who signs in', 'You, with your work account'), @('What it can open', 'What you can open in Outlook, never more'), @('Good for', 'Your own mailbox. Reading a shared mailbox'), @('A permission looks like', 'MailboxItem.Read')) },
+            @{ X = 655; Ink = 'app'; Bg = 'appBg'; Icon = 0xEB95; Name = 'The application'; List = 'Application permissions'
+                Rows = @(@('Who signs in', 'Nobody: a certificate on the PC'), @('What it can open', 'Every mailbox, or only those on a list you make'), @('Good for', 'Writing into another mailbox. Copies. Night jobs'), @('A permission looks like', 'MailboxItem.Read.All')) })
+        foreach ($m in $modes) {
+            $x = $m.X
+            Add-Rect $x 24 595 480 'card' $m.Ink 18 2
+            Add-Rect ($x + 1) 25 593 112 $m.Bg '' 17
+            Add-Tile $m.Icon ($x + 24) 50 62 $m.Ink 'onMode'
+            [void](Add-Text $m.Name ($x + 106) 42 30 'text' 'Bold')
+            [void](Add-Text $m.List ($x + 106) 84 21 $m.Ink 'SemiBold')
+            for ($i = 0; $i -lt 4; $i++) {
+                $y = 156 + $i * 84
+                [void](Add-Text $m.Rows[$i][0] ($x + 28) $y 17 'text2')
+                if ($i -lt 3) { [void](Add-Text $m.Rows[$i][1] ($x + 28) ($y + 25) 21 'text' 'SemiBold' 545); Add-Line ($x + 28) ($y + 68) ($x + 567) ($y + 68) }
+                else { [void](Add-Chip $m.Rows[$i][1] ($x + 28) ($y + 28) $m.Ink $m.Bg 20) }
             }
-            $y += 56
         }
-        Add-Circle 52 646 16 'accent'; [void](Add-Text 'required' 74 643 15 'text2')
-        Add-Circle 170 646 16 '' 'accent'; [void](Add-Text 'accepted instead of the filled one (the ReadWrite or ImportExport variant covers a Read or Export)' 192 643 15 'text2')
+        Add-Rect 30 528 1220 84 'warnBg' '' 16
+        Add-Icon 0xE7BA 56 554 30 'warn'
+        [void](Add-Text 'Two separate lists in the Entra portal' 106 540 22 'text' 'Bold')
+        [void](Add-Text 'A permission of one list does nothing for the other sign-in. Fill only the list of the sign-in you use.' 106 572 19 'text2')
     } }
 
+function Add-PermissionPage($Page) {
+    Add-Rect 0 0 1280 $Page.H 'bg' '' 0
+    Add-Rect 30 24 1220 104 $Page.Bg '' 18
+    Add-Tile $Page.Icon 52 44 64 $Page.Ink 'onMode'
+    [void](Add-Text $Page.Name 136 36 28 'text' 'Bold')
+    [void](Add-Text $Page.List 136 76 21 $Page.Ink 'SemiBold')
+    [void](Add-Text $Page.Lead 620 42 19 'text2' 'Normal' 610)
+    for ($i = 0; $i -lt 3; $i++) {
+        $task = $Page.Tasks[$i]; $x = 30 + $i * 412
+        Add-Card $x 148 396 372
+        Add-Icon $task.Icon ($x + 22) 170 26 $Page.Ink
+        [void](Add-Text $task.Name ($x + 62) 166 22 'text' 'Bold' 320)
+        for ($k = 0; $k -lt $task.Chips.Count; $k++) {
+            $c = $task.Chips[$k]; $y = 212 + $k * 75
+            [void](Add-Chip $c[0] ($x + 22) $y $Page.Ink $Page.Bg 18 -Outline:($c.Count -gt 2))
+            [void](Add-Text $c[1] ($x + 24) ($y + 39) 16 'text2' 'Normal' 360)
+        }
+    }
+    for ($i = 0; $i -lt 2; $i++) {
+        $n = $Page.Notes[$i]; $x = 30 + $i * 618
+        Add-Card $x 538 602 196 'info' ''
+        [void](Add-Text $n.Name ($x + 22) 552 20 'text' 'Bold')
+        for ($k = 0; $k -lt $n.Lines.Count; $k++) {
+            $l = $n.Lines[$k]; $y = 590 + $k * 45
+            $left = $x + 22
+            if ($l[0]) { $left += (Add-Chip $l[0] ($x + 22) $y $Page.Ink $Page.Bg 17 -Outline:($n.Outline)) + 12 }
+            [void](Add-Text $l[1] $left ($y + 5) 17 'text2' 'Normal' ($x + 590 - $left))
+        }
+    }
+    Add-Rect 52 754 26 18 $Page.Bg $Page.Ink 6 1.4; [void](Add-Text 'needed' 88 752 16 'text2')
+    Add-Rect 170 754 26 18 '' $Page.Ink 6 1.4 -Dash; [void](Add-Text 'optional' 206 752 16 'text2')
+}
+
+$drawings['permissions-delegated'] = @{ W = 1280; H = 790; Draw = {
+        Add-PermissionPage @{ H = 790; Ink = 'me'; Bg = 'meBg'; Icon = 0xE77B; Name = 'Me'; List = 'Delegated permissions (Microsoft Graph)'
+            Lead = 'You sign in with your work account. The tool can do what you can do in Outlook, never more.'
+            Tasks = @(
+                @{ Icon = 0xE721; Name = 'Browse'; Chips = @(@('MailboxFolder.Read', 'the folders'), @('MailboxItem.Read', 'the items: dates and sizes'), @('Mail.Read', 'the subjects, the senders, the text', 1)) },
+                @{ Icon = 0xE896; Name = 'Export'; Chips = @(@('MailboxFolder.Read', 'the folders'), @('MailboxItem.Read', 'the list of the items'), @('MailboxItem.Export', 'the items themselves'), @('Mail.Read', 'to choose a period, or to save .eml files', 1)) },
+                @{ Icon = 0xE898; Name = 'Import into your own mailbox'; Chips = @(@('MailboxFolder.ReadWrite', 'creates the folders'), @('MailboxItem.Read', 'finds an item whose answer was lost'), @('MailboxItem.ImportExport', 'adds the items (exports them too)')) })
+            Notes = @(
+                @{ Name = 'A shared mailbox'; Outline = $true; Lines = @(@('', 'Browse and export: the same permissions, and FullAccess in Exchange.'), @('Mail.Read.Shared', 'replaces Mail.Read, for its subjects'), @('', 'Import into it: not possible with Me. Use the application.')) },
+                @{ Name = 'Optional extras'; Outline = $true; Lines = @(@('User.Read.All', 'the tool finds the archive by itself'), @('Mail.ReadWrite', '.eml import with the Exchange conversion')) })
+        }
+    } }
+
+$drawings['permissions-application'] = @{ W = 1280; H = 790; Draw = {
+        Add-PermissionPage @{ H = 790; Ink = 'app'; Bg = 'appBg'; Icon = 0xEB95; Name = 'The application'; List = 'Application permissions (Microsoft Graph)'
+            Lead = 'Nobody signs in: a certificate proves who the tool is. It opens every mailbox, or only those on a list you make.'
+            Tasks = @(
+                @{ Icon = 0xE721; Name = 'Browse'; Chips = @(@('MailboxFolder.Read.All', 'the folders'), @('MailboxItem.Read.All', 'the items: dates and sizes'), @('Mail.Read', 'the subjects, the senders, the text')) },
+                @{ Icon = 0xE896; Name = 'Export'; Chips = @(@('MailboxFolder.Read.All', 'the folders'), @('MailboxItem.Read.All', 'the list of the items'), @('MailboxItem.Export.All', 'the items themselves'), @('Mail.Read', 'to choose a period, or to save .eml files', 1)) },
+                @{ Icon = 0xE898; Name = 'Import and copy'; Chips = @(@('MailboxFolder.ReadWrite.All', 'creates the folders'), @('MailboxItem.Read.All', 'finds an item whose answer was lost'), @('MailboxItem.ImportExport.All', 'adds the items (exports them too)')) })
+            Notes = @(
+                @{ Name = 'Which mailboxes?'; Outline = $false; Lines = @(@('', 'With admin consent: every mailbox of the company.'), @('', 'With an Exchange scope (RBAC): only the mailboxes you mark.'), @('Mail.Read', 'has no .All, and still opens every mailbox')) },
+                @{ Name = 'Optional extras'; Outline = $true; Lines = @(@('User.Read.All', 'the tool finds the archive by itself'), @('Mail.ReadWrite', '.eml import with the Exchange conversion')) })
+        }
+    } }
+
+$drawings['setup-two-ids'] = @{ W = 1280; H = 330; Draw = {
+        Add-Rect 0 0 1280 330 'bg' '' 0
+        Add-Card 30 24 1220 282
+        [void](Add-Text 'Overview' 60 42 24 'text' 'Bold')
+        $lines = @(@('Display name', 'Mailbox Transfer', ''), @('Application (client) ID', 'copy this one', 'ClientId'), @('Object ID', 'not this one', ''), @('Directory (tenant) ID', 'copy this one', 'TenantId'))
+        for ($i = 0; $i -lt 4; $i++) {
+            $y = 92 + $i * 51; $take = [bool]$lines[$i][2]
+            if ($take) { Add-Rect 48 ($y - 8) 1184 46 'okBg' '' 10 }
+            [void](Add-Text $lines[$i][0] 64 $y 20 $(if ($take) { 'text' } else { 'text3' }) $(if ($take) { 'SemiBold' } else { 'Normal' }))
+            [void](Add-Text $lines[$i][1] 400 $y 20 $(if ($take) { 'ok' } else { 'text3' }) $(if ($take) { 'SemiBold' } else { 'Normal' }))
+            if ($take) { Add-Arrow 580 ($y + 14) 660 ($y + 14) 'ok' 2.5; [void](Add-Text ('goes into the configuration as ' + $lines[$i][2]) 680 $y 20 'text') }
+        }
+    } }
 $drawings['guide-dictionary'] = @{ W = 1280; H = 470; Draw = {
         Add-Rect 0 0 1280 470 'bg' '' 0
         $w = @(@(0xE715, 'Mailbox', 'Your mail on the Microsoft 365 servers.'), @(0xE7B8, 'Archive', 'A second mailbox for old mail. It may be split into auxiliary archives.'),

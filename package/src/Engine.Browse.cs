@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 8: live browse of a mailbox before the export
+//  Mailbox Transfer - engine: live browse of a mailbox before the export
 // -----------------------------------------------------------------------------
 //  The user looks at a mailbox like a mailbox (folders with counts and sizes, messages with subject, sender, dates, an
 //  excerpt of the body, the attachments), ticks what to export, and the selection becomes an export plan. Nothing here
@@ -16,14 +16,13 @@
 //        It gives per-item size and dates only; the subject and the rest come after the export, from the FastTransfer stream
 //        (the previews of the store).
 //
-//  Correlation of the two APIs (measured on a test tenant, 2026-10-30):
+//  Correlation of the two APIs:
 //    folders  the Mail API folder id and the import-export folder id are the SAME string (REST id) in the primary mailbox and in the
-//             main archive: 41 of 41 folders of the Mail API tree of the primary mailbox are in the import-export tree with the same
-//             id and the same item count. Recoverable Items (and its sub-folders) are not in the top-level listing of the import-export
-//             API, but they are reachable there by their well-known name (recoverableitemsroot) and by id (measured 2026-11-09): the browse view reads their
+//             main archive, with the same item count. Recoverable Items (and its sub-folders) are not in the top-level listing of the import-export
+//             API, but they are reachable there (MailboxApi.GetRecoverableItemsRoot) and by id: the browse view reads their
 //             tree and counts from the import-export API (MailboxApi.GetRecoverableItemsTree), the messages from the Mail API, and they are exportable.
 //    items    the Mail API message id and the import-export item id are the SAME string too; PR_MESSAGE_SIZE (0x0E08, read with the
-//             message) equals the size the import-export listing announces, byte for byte (3 of 3 items of the Inbox).
+//             message) equals the size the import-export listing announces, byte for byte.
 //    Both facts are checked again when a selection becomes an export plan (ResolvePlan): a folder is looked up in the import-export
 //    API by its id (one GET); if the id is unknown there, the folder is found by its path in the import-export tree; a selected item
 //    the import-export listing of the folder does not know by id is matched by size and dates (created or last modified), or
@@ -517,7 +516,7 @@ namespace MailboxTransfer
 
     /// <summary>
     /// Recognises the same folder in the main archive and in the auxiliary archives. The folder part of an Exchange id is the same in every mailbox that holds
-    /// the folder (see <see cref="ExchangeEntryId"/>, verified live 2026-10-31); only when an id is not in that format (test ids, other layouts) the path decides.
+    /// the folder (see <see cref="ExchangeEntryId"/>); only when an id is not in that format (test ids, other layouts) the path decides.
     /// Two folders of the same path whose ids both decode to different keys are NOT the same folder (the auxiliary archive has its own "Archive" folder).
     /// Primary mailboxes are left out: nothing moves between the primary mailbox and the archive.
     /// </summary>
@@ -791,7 +790,7 @@ namespace MailboxTransfer
                 try { ReadRecoverable(location, tree, ct, progress); }
                 catch (GraphException ex) when (ex.StatusCode != 401)
                 {
-                    tree.Notes.Add("Recoverable Items were not read: " + ex.Message);
+                    tree.Notes.Add(RecoverableNote(ex));
                 }
             }
             AssignPaths(tree.Folders);
@@ -799,6 +798,12 @@ namespace MailboxTransfer
             tree.Folders.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path));
             Report(progress, "folders", tree.Folders.Count, tree.Folders.Count, "done");
             return tree;
+        }
+
+        /// <summary>Why the tree has no Recoverable Items: the mailbox has none (404), or the service refused them.</summary>
+        static string RecoverableNote(GraphException ex)
+        {
+            return ex.StatusCode == 404 ? "This mailbox has no Recoverable Items folder." : "Recoverable Items were not read: " + ex.Message;
         }
 
         void ReadMailTree(BrowseLocation location, BrowseTree tree, CancellationToken ct, Action<BrowseProgress> progress)
@@ -857,7 +862,7 @@ namespace MailboxTransfer
 
         /// <summary>
         /// A folder of the import-export API under a Mail API folder (null: at the top). Known by id: nothing to do. Not known by id but a Mail API
-        /// folder of the same name is at the same place: it is that folder under another id (a test tenant never does this, the ids are equal), its
+        /// folder of the same name is at the same place: it is that folder under another id (the service gives equal ids, so this is a safeguard), its
         /// ExportFolderId says which and a note tells. Otherwise it is a folder the Mail API does not list (with its own children).
         /// </summary>
         void MergeExportFolder(FolderInfo f, BrowseFolder mailParent, BrowseTree tree, HashSet<string> known, List<BrowseFolder> added)
@@ -910,7 +915,7 @@ namespace MailboxTransfer
         /// <summary>
         /// Recoverable Items: the tree and the item counts come from the import-export API (the Mail API counts messages only, and Recoverable Items hold appointments and others);
         /// when the tree is the Mail API's, each folder is also asked of the Mail API for its size and unread count, and its messages are listed through it (the folder ids are the same
-        /// in both APIs, measured 2026-11-09). A folder the Mail API refuses is listed through the import-export API.
+        /// in both APIs). A folder the Mail API refuses is listed through the import-export API.
         /// </summary>
         void ReadRecoverable(BrowseLocation location, BrowseTree tree, CancellationToken ct, Action<BrowseProgress> progress)
         {
@@ -924,7 +929,7 @@ namespace MailboxTransfer
                 {
                     try
                     {
-                        // no $select: sizeInBytes is returned by default but is not a property the service accepts in $select (400, measured 2026-11-09)
+                        // no $select: sizeInBytes is returned by default but is not a property the service accepts in $select (400)
                         using (JsonDocument doc = Graph.GetJson(Graph.Url(User(location) + "/mailFolders/" + Esc(f.Id)), ct))
                         {
                             BrowseFolder m = FromMail(doc.RootElement, true);
@@ -952,12 +957,12 @@ namespace MailboxTransfer
 
         /// <summary>
         /// Lazy view: the children of one folder (parent null: the first level). Opening a folder costs one request; the whole tree
-        /// (GetFolderTree) costs one request per 200 folders. Paths follow the parent's.
+        /// (GetFolderTree) costs one request per 200 folders. Paths follow the parent's. <paramref name="notes"/>, when given, gets what could not be listed and why.
         /// </summary>
-        public List<BrowseFolder> ListFolders(BrowseLocation location, BrowseFolder parent = null, CancellationToken ct = default(CancellationToken))
+        public List<BrowseFolder> ListFolders(BrowseLocation location, BrowseFolder parent = null, CancellationToken ct = default(CancellationToken), ICollection<string> notes = null)
         {
             var result = new List<BrowseFolder>();
-            if (Api.IsExchangeServer) ListEwsFolders(location, parent, result, ct);
+            if (Api.IsExchangeServer) ListEwsFolders(location, parent, result, ct, notes);
             else if (parent == null)
             {
                 bool viaMail = false;
@@ -981,26 +986,25 @@ namespace MailboxTransfer
                     }
                     catch (GraphException) when (viaMail) { }
                 }
-                if (IncludeRecoverableItems)
-                {
-                    try
-                    {
-                        FolderInfo r = Api.GetFolder(location.MailboxId, RecoverableItems.RootWellKnown, ct);
-                        r.DisplayName = RecoverableItems.TopName; r.ParentFolderId = null;
-                        result.Add(FromRecoverable(r, viaMail ? MailApi : ImportExportApi));
-                    }
-                    catch (GraphException ex) when (ex.StatusCode != 401) { }
-                }
+                if (IncludeRecoverableItems) AddRecoverableRoot(location, viaMail ? MailApi : ImportExportApi, result, notes, ct);
             }
             else if (parent.Recoverable)
             {
-                // the folders of Recoverable Items: from the import-export API; below the root only the folders asked for
+                // the folders of Recoverable Items: from the import-export API, their sizes from the Mail API; below the root only the folders asked for
                 bool isRoot = string.Equals(parent.Path, RecoverableItems.TopName, StringComparison.OrdinalIgnoreCase);
+                var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+                if (parent.Source == MailApi)
+                {
+                    try { foreach (BrowseFolder m in ListMailChildren(location, parent.Id, true, ct)) sizes[m.Id] = m.SizeBytes; }
+                    catch (GraphException ex) when (ex.StatusCode != 401) { }
+                }
                 foreach (FolderInfo c in Api.GetChildFolders(location.MailboxId, parent.ExportFolderId ?? parent.Id, ct))
                 {
                     if (isRoot && RecoverableItemsFolders != null && !RecoverableItemsFolders.Any(n => string.Equals(n, c.DisplayName, StringComparison.OrdinalIgnoreCase))) continue;
                     BrowseFolder b = FromRecoverable(c, parent.Source == MailApi ? MailApi : ImportExportApi);
                     b.ParentId = parent.Id;
+                    long size;
+                    if (sizes.TryGetValue(c.Id, out size)) b.SizeBytes = size;
                     result.Add(b);
                 }
             }
@@ -1039,22 +1043,20 @@ namespace MailboxTransfer
             return result;
         }
 
+        /// <summary>The first level of the lazy view gets the root of Recoverable Items, or a note that says why it is not there.</summary>
+        void AddRecoverableRoot(BrowseLocation location, string source, List<BrowseFolder> result, ICollection<string> notes, CancellationToken ct)
+        {
+            try { result.Add(FromRecoverable(Api.GetRecoverableItemsRoot(location.MailboxId, ct), source)); }
+            catch (GraphException ex) when (ex.StatusCode != 401) { if (notes != null) notes.Add(RecoverableNote(ex)); }
+        }
+
         /// <summary>The lazy view of a mailbox of an Exchange Server: the children of one folder (parent null: the first level, and Recoverable Items when they are asked for).</summary>
-        void ListEwsFolders(BrowseLocation location, BrowseFolder parent, List<BrowseFolder> result, CancellationToken ct)
+        void ListEwsFolders(BrowseLocation location, BrowseFolder parent, List<BrowseFolder> result, CancellationToken ct, ICollection<string> notes)
         {
             if (parent == null)
             {
                 foreach (FolderInfo f in Api.GetRootFolders(location.MailboxId, ct)) result.Add(FromEws(f));
-                if (IncludeRecoverableItems)
-                {
-                    try
-                    {
-                        FolderInfo r = Api.GetFolder(location.MailboxId, RecoverableItems.RootWellKnown, ct);
-                        r.DisplayName = RecoverableItems.TopName; r.ParentFolderId = null;
-                        result.Add(FromRecoverable(r, EwsApi));
-                    }
-                    catch (GraphException ex) when (ex.StatusCode != 401) { }
-                }
+                if (IncludeRecoverableItems) AddRecoverableRoot(location, EwsApi, result, notes, ct);
             }
             else if (parent.Recoverable)
             {
@@ -1209,7 +1211,7 @@ namespace MailboxTransfer
                 }
                 catch (GraphException ex) when (MailboxApi.IsContentNotReady(ex) && query.Token == null)
                 {
-                    // Measured live 2026-10-31: the Mail API answers 500 "Cannot query rows in a table" for a folder of the main archive whose content moved to an
+                    // The Mail API answers 500 "Cannot query rows in a table" for a folder of the main archive whose content moved to an
                     // auxiliary archive; the import-export API follows the redirect to the auxiliary archive and lists it (size and dates only).
                     BrowsePage page = ListExportItems(location, folder, query, ct, progress);
                     page.Notes.Insert(0, "The Mail API cannot read this folder now (" + MailboxApi.ServiceMessageOf(ex) + "): its content is being moved to an auxiliary archive. Showing the import-export listing (size and dates only).");
@@ -1412,11 +1414,11 @@ namespace MailboxTransfer
                 }
             }
             if (options.Attachments && (preview.Header.HasAttachments ?? true))
-                preview.Attachments = ReadAttachments(user, preview.Header.Id, options.NestedDepth, options, ct, preview.Notes);
+                preview.Attachments = ReadAttachments(user, preview.Header.Id, options.NestedDepth, ct, preview.Notes);
             return preview;
         }
 
-        List<BrowseAttachment> ReadAttachments(string user, string messageId, int depth, BrowsePreviewOptions options, CancellationToken ct, List<string> notes)
+        List<BrowseAttachment> ReadAttachments(string user, string messageId, int depth, CancellationToken ct, List<string> notes)
         {
             var list = new List<BrowseAttachment>();
             string url = Graph.Url(user + "/messages/" + Esc(messageId) + "/attachments?$select=id,name,contentType,size,isInline");
@@ -1431,7 +1433,7 @@ namespace MailboxTransfer
                 };
                 if (a.Kind == "item" && depth > 0)
                 {
-                    try { a.Item = ReadAttachedItem(user, messageId, a.Id, depth - 1, options, ct, notes); }
+                    try { a.Item = ReadAttachedItem(user, messageId, a.Id, ct); }
                     catch (GraphException ex) when (ex.StatusCode != 401) { notes.Add("Attached item '" + a.Name + "' not read: " + ex.Message); }
                 }
                 list.Add(a);
@@ -1439,7 +1441,7 @@ namespace MailboxTransfer
             return list;
         }
 
-        BrowsePreview ReadAttachedItem(string user, string messageId, string attachmentId, int depth, BrowsePreviewOptions options, CancellationToken ct, List<string> notes)
+        BrowsePreview ReadAttachedItem(string user, string messageId, string attachmentId, CancellationToken ct)
         {
             string url = Graph.Url(user + "/messages/" + Esc(messageId) + "/attachments/" + Esc(attachmentId) + "?$expand=microsoft.graph.itemAttachment/item");
             using (JsonDocument doc = Graph.GetJson(url, ct))
@@ -1531,7 +1533,7 @@ namespace MailboxTransfer
                         if (!sameId) pf.Note = "the import-export API uses another id than the browse view; matched by path when the tree was read";
                         if (f.MailboxId != null)
                         {
-                            // measured live 2026-10-31: the request for a folder that moved is redirected (308) to the auxiliary archive, which answers with its own id for the folder
+                            // the request for a folder that moved is redirected (308) to the auxiliary archive, which answers with its own id for the folder
                             pf.MailboxId = f.MailboxId; pf.Match = PlanMatch.Moved;
                             pf.Note = "the service redirected the folder to " + f.MailboxId + " (it moved to an auxiliary archive); exported from there";
                         }

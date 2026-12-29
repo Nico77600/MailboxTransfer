@@ -17,24 +17,8 @@
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
     </Style>
-    <Style x:Key="MbtLabel" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-      <Setter Property="Margin" Value="0,10,0,4"/>
-    </Style>
-    <Style x:Key="MbtHint" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-      <Setter Property="Margin" Value="0,6,0,0"/>
-    </Style>
     <Style x:Key="MbtIcon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-    </Style>
-    <Style x:Key="MbtRow" TargetType="ListViewItem" BasedOn="{StaticResource {x:Static GridView.GridViewItemContainerStyleKey}}">
-      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="Padding" Value="0,1"/>
-      <Setter Property="MinHeight" Value="28"/>
     </Style>
 
     <!-- A link: accent text, underlined. -->

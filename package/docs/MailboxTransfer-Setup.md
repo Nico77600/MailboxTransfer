@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: Setup guide
-version: 1.6.1
+version: 1.6.2
 author: Nicolas Fabert
-updated: 2026-12-11
+updated: 2026-12-29
 requires: Entra ID admin · 15 minutes · once
 scope: The tool never gets more than you grant
 ---
@@ -25,31 +25,32 @@ scope: The tool never gets more than you grant
 
 Mailbox Transfer talks to Exchange Online through Microsoft Graph. Microsoft requires an **app registration** for that: the identity of the tool in your Entra ID. A mailbox of an **Exchange Server** (on-premises), read or written, is reached through Exchange Web Services with a Windows account instead: it needs **no app registration** (chapter 12).
 
-```flow
-key | App registration | created once, by you
-arrow | consent | you choose the rights
-user | Sign-in | a person, or a certificate
-arrow | token | 1 hour, renewed
-mail | Mailboxes | only those allowed
-```
+<!-- flow: key user mail -->
+- **App registration**: created once, by you
+- *consent*: you choose the rights
+- **Sign-in**: a person, or a certificate
+- *token*: 1 hour, renewed
+- **Mailboxes**: only those allowed
 
 > [!IMPORTANT]
 > **The app registration is not an account.** It has no password and no mailbox. It is the name and the list of rights the tool may ask for. Who actually signs in is explained in the next chapter.
 
-```steps
-Register the app | Chapter 4 (script) or chapter 5 (portal). 5 to 10 minutes.
-Add a certificate | Chapter 6. **Only** for shared mailboxes, copies and scheduled jobs.
-Write the configuration | Chapter 8. One small file on the operator's PC.
-Check | Chapter 9. The console shows green lights.
-```
+<!-- steps -->
+1. **Register the app**: chapter 4 (script) **or** chapter 5 (portal). 5 to 15 minutes.
+2. **Add a certificate**: chapter 6. **Only** to write into another mailbox, to copy, or for scheduled jobs. Already done if the script ran with `-AppOnly`.
+3. **Write the configuration**: chapter 8. One small file on the operator's PC.
+4. **Check**: chapter 9. The console shows green lights.
 
 <!-- icon: people -->
 ## 2. Who signs in, and what it can reach
 
-The tool has **two sign-in modes**. The console names them **Me** and **The application (certificate)**.
+The tool has **two ways to sign in**. The console names them **Me** and **The application (certificate)**. Microsoft gives each one **its own list of permissions**:
 
-| | **Me** (delegated) | **The application** (certificate) |
+![Two ways to sign in. Me, with delegated permissions: you sign in with your work account, the tool opens what you can open in Outlook, a permission looks like MailboxItem.Read. The application, with application permissions: nobody signs in, a certificate does, it opens every mailbox or only those on a list you make, a permission looks like MailboxItem.Read.All](images/permissions-choose-light.png)
+
+| | **Me** | **The application** |
 |---|---|---|
+| Its list in the Entra portal | **Delegated permissions** | **Application permissions** |
 | Who signs in | The operator, with their own work account | Nobody: the certificate proves the identity |
 | Sign-in window | Yes, the Windows one (MFA, Conditional Access) | No |
 | What limits the reach | The operator's own Exchange rights | The consent, or an Exchange RBAC scope |
@@ -60,19 +61,30 @@ The tool has **two sign-in modes**. The console names them **Me** and **The appl
 | Scheduled or bulk jobs | — | ✓ |
 | Certificate needed | No | Yes (chapter 6) |
 
+> [!IMPORTANT]
+> **Never mix the two lists.** A delegated permission does nothing for the application. An application permission does nothing for Me. Fill only the list of the sign-in you use, or both lists if you use both.
+
+### Almost the same names
+
+| | **Me**: delegated | **The application**: application |
+|---|---|---|
+| Folders and items of the mailbox | No ending: `MailboxItem.Read` | Ends in `.All`: `MailboxItem.Read.All` |
+| Messages: the exception | `Mail.Read`: your own mailbox | **Also** `Mail.Read`, with no `.All`: every mailbox |
+| Subjects of a shared mailbox | `Mail.Read.Shared` | Nothing more: `Mail.Read` is enough |
 ### Me: the tool acts as the person
 
 The operator signs in with the account they use for Outlook. **No admin account is needed to run the tool.**
 
 The tool can do only what **both** allow:
 
-```flow
-key | App permissions | what you consented
-arrow | AND | both needed
-user | The person's rights | their mailbox, their FullAccess
-arrow | = | |
-check | What the tool can do | never more than the person
-```
+<!-- flow: key user check -->
+- **Delegated permissions**: what you consented to
+- *AND*: both are needed
+- **The person's rights**: their mailbox, their FullAccess
+- *gives*
+- **What the tool can do**: never more than the person
+
+Three consequences:
 
 - A person who cannot open a mailbox in Outlook cannot open it with the tool either.
 - Microsoft offers **no delegated right to write into another mailbox**. So with Me, imports go into the operator's own mailbox only.
@@ -92,11 +104,10 @@ Nobody signs in. The tool holds a certificate whose **private key never leaves t
 
 After consent, **any user of the tenant** can sign in to the tool. Their own rights still apply, but you may want to name the operators.
 
-```steps
-Open the enterprise application | *Entra ID* › *Enterprise applications* › **Mailbox Transfer** › *Properties*.
-Require assignment | **Assignment required: Yes** › *Save*.
-Add the operators | *Users and groups* › *Add user/group* › the operators, or their group.
-```
+<!-- steps -->
+1. **Open the enterprise application**: *Entra ID* › *Enterprise apps* › **Mailbox Transfer** › *Properties*.
+2. **Require assignment**: *Assignment required?* › **Yes** › *Save*.
+3. **Add the operators**: *Users and groups* › *Add user/group* › the operators, or their group.
 
 Anyone else now gets an error at sign-in.
 
@@ -128,12 +139,21 @@ Anyone else now gets an error at sign-in.
 <!-- icon: terminal -->
 ## 4. Register the app with the script
 
-**5 minutes.** The script is in the `setup` folder of the release ZIP, signed like the tool. Run it from the folder of the tool. It needs PowerShell 7 and `Microsoft.Graph.Authentication`, like the tool.
+**5 minutes.** The script is in the `setup` folder of the release ZIP, signed like the tool.
+
+**Get ready**, once per PC:
+
+<!-- steps -->
+1. **PowerShell 7.6 or later**: `winget install Microsoft.PowerShell`
+2. **The Microsoft module**: `Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`
+3. **Unblock the files of the ZIP**: from the folder of the tool, `Get-ChildItem . -Recurse -File -Force | Unblock-File`
+
+**Then run it** in PowerShell 7, from the folder of the tool. One line is enough: the second one for **Me**, the third one for **Me and the application**.
 
 ```powershell
 .\setup\New-MbtAppRegistration.ps1 -WhatIf      # shows what it would do
 .\setup\New-MbtAppRegistration.ps1              # Me: export and import
-.\setup\New-MbtAppRegistration.ps1 -AppOnly     # + certificate (run it on the machine that runs the tool)
+.\setup\New-MbtAppRegistration.ps1 -AppOnly     # Me and the application
 .\setup\New-MbtAppRegistration.ps1 -AppOnly -CertificateStore LocalMachine -GrantKeyAccess 'CONTOSO\gmsa-mbt$'   # server, as administrator
 ```
 
@@ -151,29 +171,86 @@ Anyone else now gets an error at sign-in.
 | `-CertificateFile <.cer>` | Uploads an existing certificate instead |
 | `-SkipApplicationConsent` | For an RBAC scope (chapter 7) |
 
-It prints the configuration to paste. Go to [chapter 8](#8-write-the-configuration).
+It prints the configuration to paste. **Skip chapters 5 and 6** and go to [chapter 8](#8-write-the-configuration).
 
 <!-- icon: settings -->
 ## 5. Register the app in the portal
 
-**10 minutes.** Same result as the script. Open [entra.microsoft.com](https://entra.microsoft.com) › *Identity* › *Applications* › **App registrations**.
+**15 minutes.** Same result as the script: skip this chapter if the script ran.
 
-```steps
-Create | *New registration* › Name `Mailbox Transfer` › *Accounts in this organizational directory only* › leave *Redirect URI* empty › **Register**.
-Copy the two ids | *Overview* › **Application (client) ID** and **Directory (tenant) ID**.
-Add the sign-in window address | *Authentication* › *Add a platform* › **Mobile and desktop applications** › *Custom redirect URI* › the address below › **Configure**.
-Allow public client flows | Same page, bottom › *Advanced settings* › **Allow public client flows: Yes** › **Save**.
-Add the permissions | *API permissions* › *Add a permission* › *Microsoft Graph* › **Delegated permissions** › tick the table below › **Add permissions**.
-Grant consent | **Grant admin consent for <your tenant>** › *Yes*. Every line shows a green tick.
-```
+Open [entra.microsoft.com](https://entra.microsoft.com). In the menu on the left: **Entra ID** › **App registrations**.
 
-The redirect URI of step 3, with your application id at the end:
+> [!NOTE]
+> The pictures show the portal of December 2026. Microsoft moves a button now and then: look for the same words.
+
+### Step 1 · Create the app
+
+1. Click **New registration**.
+
+<img src="images/setup-portal-app-registrations.png" width="620" alt="The page App registrations. New registration is the first button, at the top left">
+
+2. **Name**: type `Mailbox Transfer`.
+3. **Supported account types**: keep **Single tenant only**.
+4. **Redirect URI**: leave it empty.
+5. Click **Register**.
+
+<img src="images/setup-portal-register.png" width="620" alt="The page Register an application, with the name typed. Register is at the bottom">
+
+### Step 2 · Copy two numbers
+
+The page **Overview** opens. Copy two of its numbers into a note: you need them in chapter 8.
+
+![Overview: copy the Application (client) ID, it goes into the configuration as ClientId; copy the Directory (tenant) ID, it goes in as TenantId; the Object ID is not needed](images/setup-two-ids-light.png)
+
+### Step 3 · Add the address of the sign-in window
+
+1. In the menu of the app, click **Authentication**, then **Add Redirect URI**.
+
+<img src="images/setup-portal-authentication.png" width="620" alt="The page Authentication. Add Redirect URI is on the right">
+
+2. Find the **last** tile, **Mobile and desktop applications** (Windows, UWP, Console), and click its **Select**.
+
+<img src="images/setup-portal-platform.png" width="620" alt="The page Select a platform. The tile to choose is the last one, Mobile and desktop applications">
+
+3. Tick nothing. In the **empty box**, type this address, with your application id at the end:
 
 ```text
 ms-appx-web://microsoft.aad.brokerplugin/<application (client) id>
 ```
 
-**Delegated permissions** (Microsoft Graph):
+4. Click **Configure**.
+
+### Step 4 · Allow the sign-in window
+
+1. Still in **Authentication**, open the tab **Settings**. If you do not see it, click **…** at the end of the tabs.
+2. **Allow public client flows**: switch it to **Enabled**.
+3. Click **Save**.
+
+<img src="images/setup-portal-public-client.png" width="620" alt="Authentication, tab Settings: Allow public client flows is Enabled. Save is at the bottom">
+
+> [!NOTE]
+> An older version of this page says *Add a platform* instead of *Add Redirect URI*, and shows *Allow public client flows* at its bottom, without tabs.
+
+### Step 5 · Choose the permissions of Me
+
+1. In the menu of the app, click **API permissions**, then **Add a permission**, then **Microsoft Graph**.
+
+<img src="images/setup-portal-api-permissions.png" width="620" alt="The page API permissions. Add a permission and Grant admin consent are at the bottom right">
+
+2. The portal asks which list. For **Me**, click **Delegated permissions**.
+
+<img src="images/setup-portal-two-lists.png" width="620" alt="The question of the portal: Delegated permissions, for the signed-in user (Me), or Application permissions, without a signed-in user (the application)">
+
+3. Type a name in the search box, open its group, tick the permission. Do it again for each one.
+4. Click **Add permissions**.
+
+<img src="images/setup-portal-delegated-list.png" width="620" alt="The delegated list, filtered on MailboxItem, with MailboxItem.Export and MailboxItem.Read ticked. No name ends in .All">
+
+**Which ones?** It depends on what the operators do:
+
+![The delegated permissions of Me. Browse: MailboxFolder.Read, MailboxItem.Read, optional Mail.Read. Export: the same, and MailboxItem.Export. Import into your own mailbox: MailboxFolder.ReadWrite, MailboxItem.Read, MailboxItem.ImportExport. A shared mailbox: Mail.Read.Shared for its subjects, and no import. Optional: User.Read.All, Mail.ReadWrite](images/permissions-delegated-light.png)
+
+The same list as a table, to copy the names. **Delegated permissions** (Microsoft Graph):
 
 | Permission | Export | Import | Why |
 |---|:-:|:-:|---|
@@ -182,9 +259,16 @@ ms-appx-web://microsoft.aad.brokerplugin/<application (client) id>
 | `MailboxItem.Read` | ✓ | ✓ | List the items |
 | `MailboxItem.Export` | ✓ | | Export the items |
 | `MailboxItem.ImportExport` | | ✓ | Import (covers export too) |
-| `Mail.Read` | ✓ | ✓ | Subjects while browsing, date filter |
-| `User.Read.All` | ○ | ○ | Optional: finds the archive by itself |
+| `Mail.Read` | ○ | ○ | Recommended: subjects while browsing, a period, `.eml` files |
 | `Mail.Read.Shared` | ○ | | Optional: subjects while browsing a shared mailbox |
+| `User.Read.All` | ○ | ○ | Optional: finds the archive by itself |
+
+The portal added `User.Read` by itself: leave it.
+
+### Step 6 · Say yes for the company
+
+1. Click **Grant admin consent for** *your company*, then **Yes**.
+2. Check: every line shows a green tick.
 
 > [!TIP]
 > **Export and import?** Take the *Import* column. Every permission is explained in the [Reference guide](MailboxTransfer-Guide.md).
@@ -199,7 +283,7 @@ Add `Mail.ReadWrite`. The tool creates a draft, exports it, then deletes its own
 <!-- icon: lock -->
 ## 6. Add a certificate (only if needed)
 
-**For:** import into another mailbox, copy, scheduled jobs. Skip this chapter otherwise.
+**For:** import into another mailbox, copy, scheduled jobs. **Skip this chapter** otherwise, and also if the script ran with `-AppOnly`: it did all of this.
 
 ### 6.1 Where will the certificate live?
 
@@ -278,25 +362,37 @@ Export-Certificate -Cert $cert -FilePath "$HOME\Desktop\MailboxTransfer.cer"
 $cert.Thumbprint      # the third value: write it down
 ```
 
-```steps
-Pick the account | For a scheduled task, a **group managed service account** (gMSA): no password to store or rotate. For operators, a small AD group.
-Grant only Read | The account can sign with the key. It cannot export it or change its rights.
-Allow the scheduled task | A scheduled task account also needs **Log on as a batch job** (local security policy or GPO).
-Check | `certlm.msc` › *Personal* › *Certificates* › the certificate › *All Tasks* › **Manage Private Keys**: the account is listed with *Read*.
-```
+<!-- steps -->
+1. **Pick the account**: for a scheduled task, a **group managed service account** (gMSA): no password to store or rotate. For operators, a small AD group.
+2. **Grant only Read**: the account can sign with the key. It cannot export it or change its rights.
+3. **Allow the scheduled task**: a scheduled task account also needs **Log on as a batch job** (local security policy or GPO).
+4. **Check**: `certlm.msc` › *Personal* › *Certificates* › the certificate › *All Tasks* › **Manage Private Keys**: the account is listed with *Read*.
 
 > [!CAUTION]
 > Every **administrator of the server** can also use the key, and so reach every mailbox in scope. Keep that group small, or limit the mailboxes (chapter 7).
 
 ### 6.4 Upload it and add the rights
 
-```steps
-Upload | App registration › *Certificates & secrets* › *Certificates* › **Upload certificate** › `MailboxTransfer.cer` › **Add**.
-Add the application permissions | *API permissions* › *Add a permission* › *Microsoft Graph* › **Application permissions** › tick the table below.
-Grant consent, or scope | **Grant admin consent** for all mailboxes, **or** skip it and limit the mailboxes (chapter 7).
-```
+**First, the certificate.**
 
-**Application permissions** (Microsoft Graph):
+1. In the menu of the app, click **Certificates & secrets**. On the tab **Certificates**, click **Upload certificate**.
+
+<img src="images/setup-portal-certificates.png" width="620" alt="The page Certificates and secrets, tab Certificates. Upload certificate is above the list">
+
+2. Choose `MailboxTransfer.cer`, then click **Add**.
+
+<img src="images/setup-portal-upload.png" width="620" alt="The panel Upload certificate: the file to choose, a description, and Add at the bottom">
+
+**Then, the permissions of the application.**
+
+3. **API permissions** › **Add a permission** › **Microsoft Graph**. This time, click **Application permissions**.
+4. Tick the names below, then click **Add permissions**.
+
+<img src="images/setup-portal-application-list.png" width="620" alt="The application list, filtered on MailboxItem, with MailboxItem.Export.All and MailboxItem.Read.All ticked. Every name ends in .All">
+
+![The application permissions. Browse: MailboxFolder.Read.All, MailboxItem.Read.All, Mail.Read. Export: MailboxFolder.Read.All, MailboxItem.Read.All, MailboxItem.Export.All, optional Mail.Read. Import and copy: MailboxFolder.ReadWrite.All, MailboxItem.Read.All, MailboxItem.ImportExport.All. Mail.Read has no .All and still opens every mailbox. Optional: User.Read.All, Mail.ReadWrite](images/permissions-application-light.png)
+
+The same list as a table, to copy the names. **Application permissions** (Microsoft Graph):
 
 | Permission | Export | Import, copy |
 |---|:-:|:-:|
@@ -308,17 +404,28 @@ Grant consent, or scope | **Grant admin consent** for all mailboxes, **or** skip
 | `Mail.Read` | ✓ | ✓ |
 | `User.Read.All` | ○ | ○ |
 
+**Last, the consent.** You choose which mailboxes the application may open:
+
+5. **Every mailbox**: click **Grant admin consent for** *your company*, then **Yes**. Every line shows a green tick.
+6. **Only some mailboxes**: do **not** consent. Go to chapter 7.
+
+<img src="images/setup-portal-consent.png" width="620" alt="After the consent: a message says it was granted, and every line of the list shows Granted, with a green tick">
+
+> [!TIP]
+> **Which list is a permission in?** On the page **API permissions**, read the column **Type**: *Delegated* is for Me, *Application* is for the application. `Mail.Read` may be there twice, once for each.
+
+<img src="images/setup-portal-types.png" width="620" alt="An app that uses both sign-ins. The column Type says Delegated or Application on each line. Mail.Read is there twice">
+
 <!-- icon: target -->
 ## 7. Limit the application to some mailboxes (optional)
 
 Admin consent opens **every mailbox**. To allow only some, an Exchange admin gives the same rights through **Exchange RBAC for Applications**, limited to a management scope.
 
-```steps
-Do not consent | Leave the application permissions of chapter 6 without admin consent.
-Create the scope | For example, the mailboxes whose `CustomAttribute1` is `MailboxTransfer`.
-Assign the roles | One Exchange role per permission, on that scope.
-Test | `Test-ServicePrincipalAuthorization` must say **InScope: True** for each mailbox.
-```
+<!-- steps -->
+1. **Do not consent**: leave the application permissions of chapter 6 without admin consent.
+2. **Create the scope**: for example, the mailboxes whose `CustomAttribute1` is `MailboxTransfer`. Take an attribute your organisation does not use yet.
+3. **Assign the roles**: one Exchange role per permission, on that scope.
+4. **Test**: `Test-ServicePrincipalAuthorization` must say **InScope: True** for each mailbox.
 
 The four commands and the role table are in the [Reference guide, Sign-in and permissions](MailboxTransfer-Guide.md). A change takes **30 minutes to 2 hours** to apply.
 
@@ -350,12 +457,11 @@ The console reads it at every start: nobody types the ids again.
 <!-- icon: check -->
 ## 9. Check
 
-```steps
-Open the console | Double-click `Start-MailboxTransferConsole.cmd`.
-Read the Setup page | Every light is green.
-Sign in | **Me**: the Windows sign-in window opens. **The application**: no window.
-Choose a task | The mailbox appears.
-```
+<!-- steps -->
+1. **Open the console**: double-click `Start-MailboxTransferConsole.cmd`.
+2. **Read the Setup page**: every light is green.
+3. **Sign in**: with **Me**, the Windows sign-in window opens. With **The application**, no window.
+4. **Choose a task**: the mailbox appears.
 
 ![The Setup page. 1: the box This computer, with its lights. 2: the box Sign-in. 3: the box Files and folders. 4: the button Choose a task](images/console-setup-light.png)
 
@@ -384,12 +490,11 @@ Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\My | Where-Object Subject
     Format-Table PSParentPath, NotAfter, Thumbprint
 ```
 
-```steps
-Create a new one | Chapter 6.2 (workstation) or 6.3 (server), on the same machine. On a server, grant the key again.
-Upload it | Chapter 6.4, step 1. Keep the old one until the new one works.
-Update the configuration | Put the new thumbprint in `CertificateThumbprint` (chapter 8).
-Remove the old one | From the app registration, then from the PC.
-```
+<!-- steps -->
+1. **Create a new one**: chapter 6.2 (workstation) or 6.3 (server), on the same machine. On a server, grant the key again.
+2. **Upload it**: chapter 6.4, first part. Keep the old one until the new one works.
+3. **Update the configuration**: put the new thumbprint in `CertificateThumbprint` (chapter 8).
+4. **Remove the old one**: from the app registration, then from the PC.
 
 <!-- icon: server -->
 ## 12. Exchange Server (on-premises): reading and writing
@@ -434,6 +539,9 @@ New-ManagementRoleAssignment -Name 'MailboxTransfer impersonation' -Role Applica
 Set-Mailbox 'alex@contoso.com' -CustomAttribute1 'MailboxTransfer'
 ```
 
+> [!WARNING]
+> `Set-Mailbox -CustomAttribute1` **replaces** the value this attribute already has. This command lists the mailboxes that have one: `Get-Mailbox -ResultSize Unlimited -Filter 'CustomAttribute1 -ne $null' | Format-Table Name, CustomAttribute1`. If your organisation uses it, take a free one (`CustomAttribute2` to `CustomAttribute15`), in the scope and in the mark.
+
 Check what the account has:
 
 ```powershell
@@ -456,11 +564,10 @@ Add-MailboxPermission 'alex@contoso.com' -User 'svc-mailboxtransfer' -AccessRigh
 Get-WebServicesVirtualDirectory | Format-List Server, InternalUrl, ExternalUrl, WindowsAuthentication
 ```
 
-```steps
-Windows authentication | `WindowsAuthentication` is `True` (the default).
-The address | The tool takes the server name (`mail.contoso.com`) and adds `/EWS/Exchange.asmx`. **https only.**
-The certificate | The PC that runs the tool must **trust** the certificate of that address: issuer in the trusted roots, the name in the certificate.
-```
+<!-- steps -->
+1. **Windows authentication**: `WindowsAuthentication` is `True` (the default).
+2. **The address**: the tool takes the server name (`mail.contoso.com`) and adds `/EWS/Exchange.asmx`. **https only.**
+3. **The certificate**: the PC that runs the tool must **trust** the certificate of that address: issuer in the trusted roots, the name in the certificate.
 
 ### 12.4 Run the tool as that account
 

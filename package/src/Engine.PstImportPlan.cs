@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5i: import from PST - sources, folder plan and scan
+//  Mailbox Transfer - engine: import from PST - sources, folder plan and scan
 // -----------------------------------------------------------------------------
 //  PstImportFiles       the PST files of an import: files and folders, split parts (name.pst, name-0002.pst, ...) in order
 //  PstImportPrepare     integrity check of each file with our checker; a damaged file is refused unless a repair is asked for
@@ -378,14 +378,8 @@ namespace MailboxTransfer
 
         /// <summary>
         /// The folders of one source mapped to the target. <paramref name="tree"/> is the tree of the target (null: nothing is known about it, every folder is to create).
-        /// Reads the folder tree of the PST only (no message).
+        /// Reads the folder tree of the PST only (no message). A caller that maps several files gives them one filter, to learn which patterns matched nothing at all.
         /// </summary>
-        public static List<PstFolderPlan> MapFolders(PstImportOptions o, PstImportSource src, IEnumerable<FolderInfo> tree, string storeName, out string note)
-        {
-            return MapFolders(o, src, tree, storeName, FolderFilter.Create(o.IncludeFolders, o.ExcludeFolders), out note);
-        }
-
-        /// <summary>Same, with the filter given (a caller that maps several files shares one filter, to learn which patterns matched nothing at all).</summary>
         public static List<PstFolderPlan> MapFolders(PstImportOptions o, PstImportSource src, IEnumerable<FolderInfo> tree, string storeName, FolderFilter filter, out string note)
         {
             note = null;

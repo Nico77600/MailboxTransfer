@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 4: FastTransfer stream reader (MS-OXCFXICS)
+//  Mailbox Transfer - engine: FastTransfer stream reader (MS-OXCFXICS)
 // -----------------------------------------------------------------------------
 //  The data of exportItems is "opaque" for Microsoft (not meant to be parsed). This reader exists to LOOK at it
 //  (what is inside, is there folder information, is there an envelope), never to rewrite it: the file that goes
@@ -18,11 +18,10 @@
 //            | code page string (type >= 0x8000, e.g. 0x84B0 = code page 1200 = UTF-16LE): 4 bytes length + bytes
 //            | object (0x000D): no bytes, a marker (StartEmbed) follows
 //
-//  The Graph export adds an envelope in front of the stream (observed in the Learn examples of importItem and on a real
-//  export of 100 MiB): records "type (4 bytes) length (4 bytes) payload", the first one being 01 00 00 00 08 00 00 00
+//  The Graph export adds an envelope in front of the stream (the Learn examples of importItem show it too): records "type (4 bytes) length (4 bytes) payload", the first one being 01 00 00 00 08 00 00 00
 //  (type 1, 8 bytes), then type 4 (6 bytes) and sometimes type 3 (24 bytes, the GUID of IMessage). The data is in the
-//  records of type 2: they are consecutive pieces of ONE FastTransfer stream (3311 pieces of 31,680 bytes, the last one
-//  shorter, for the real export of a 100 MiB attachment), a piece may end in the middle of a property, so the parser reads
+//  records of type 2: they are consecutive pieces of ONE FastTransfer stream (31,680 bytes each, the last one
+//  shorter), a piece may end in the middle of a property, so the parser reads
 //  their concatenation. This is a deduction from samples, not documented: the reader reports the records it finds and
 //  tolerates their absence.
 //

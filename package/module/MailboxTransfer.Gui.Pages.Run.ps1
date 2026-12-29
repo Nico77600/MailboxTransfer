@@ -26,6 +26,12 @@ function Get-MbtGuiTaskSelection {
     return $null
 }
 
+function Test-MbtGuiSelectionFile {
+    <# True when what is ticked goes to the engine as a selection file: folders and messages of a mailbox (export, copy) or of an export store (import). The ticks of a PST or of .eml files go as lists (Write-MbtGuiChoiceFiles). #>
+    param([Parameter(Mandatory)][string]$Task, $Selection)
+    return [bool]($Selection -and @($Selection.Entries).Count -and ($Task -in 'export', 'mailcopy' -or ($Task -eq 'import' -and $script:Gui.S.ImSrc -eq 'store')))
+}
+
 function Write-MbtGuiChoiceFiles {
     <# The folders (and messages) ticked in a PST or in .eml files, written in the job folder for the entry script (folders.txt, items.txt). #>
     param([Parameter(Mandatory)][hashtable]$Job, $Selection)
@@ -184,7 +190,7 @@ function New-MbtGuiPreviewJob {
     $sel = Get-MbtGuiTaskSelection
     $hasSel = [bool]($sel -and @($sel.Entries).Count)
     $files = @(); $folderFile = $null; $itemsFile = $null
-    if ($hasSel -and ($Task -in 'export', 'mailcopy' -or ($Task -eq 'import' -and $s.ImSrc -eq 'store'))) { $files = @("$base.json") }
+    if (Test-MbtGuiSelectionFile -Task $Task -Selection $sel) { $files = @("$base.json") }
     $source = if ($Task -eq 'copy') { 'pst' } elseif ($Task -eq 'import' -and $s.ImSrc -in 'pst', 'eml') { $s.ImSrc } else { $null }
     if ($hasSel -and $source) {
         $choice = Get-MbtGuiFolderChoice -Selection $sel -Source $source
@@ -227,7 +233,7 @@ function Start-MbtGuiPlanCheck {
         $g.PlanRun = New-MbtGuiRun -Task $s.Task; $g.PlanJob = $job
         $null = Start-MbtGuiProcess -Job $job
     }.GetNewClosure()
-    if ($sel -and $sel.Entries.Count -and $s.Task -in 'export', 'mailcopy') { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError $fail }
+    if (Test-MbtGuiSelectionFile -Task $s.Task -Selection $sel) { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError $fail }
     else { & $begin @() }
 }
 
@@ -271,9 +277,7 @@ function Start-MbtGuiRun {
         Move-MbtGuiStep 1
     }.GetNewClosure()
     $sel = Get-MbtGuiTaskSelection
-    # ticks choose folders of a mailbox (export) or of an export store (import); the folders ticked in a PST or in .eml files go to the engine as a list of folders (Write-MbtGuiChoiceFiles)
-    $needsSel = $s.Task -in 'export', 'mailcopy' -or ($s.Task -eq 'import' -and $s.ImSrc -eq 'store' -and $sel -and $sel.Entries.Count)
-    if ($needsSel) { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError { param($m) Set-MbtGuiPlanState error ((ConvertTo-MbtGuiMessage $m).Text); Show-MbtGuiPage } }
+    if (Test-MbtGuiSelectionFile -Task $s.Task -Selection $sel) { Save-MbtGuiSelectionFile -Selection $sel -Path "$base.json" -OnDone $begin -OnError { param($m) Set-MbtGuiPlanState error ((ConvertTo-MbtGuiMessage $m).Text); Show-MbtGuiPage } }
     else { & $begin @() }
 }
 
@@ -338,7 +342,6 @@ function Show-MbtGuiJobDelete {
 
 function Show-MbtGuiJobDeleteQuestion {
     param([Parameter(Mandatory)]$Entry, [Parameter(Mandatory)]$Info)
-    $g = $script:Gui
     $name = [string](Get-MbtGuiProp $Entry 'Name' '')
     if (-not [bool](Get-MbtGuiProp $Info 'Allowed' $false)) {
         Show-MbtGuiDialog -Title 'This job cannot be deleted' -Body ([string](Get-MbtGuiProp $Info 'Reason' 'The job is kept.')) -Buttons @(@{ Text = 'Close'; Accent = $true })
@@ -633,7 +636,6 @@ function New-MbtGuiDecisionPanel {
 
 function Show-MbtGuiDecisionDialog {
     param($Decision, [ValidateSet('arrived', 'again')][string]$Choice)
-    $g = $script:Gui
     if ($Choice -eq 'arrived') {
         Show-MbtGuiDialog -Title 'Mark it as done?' -Body 'You are telling us the item is already in the folder. We will not send it again.' -Buttons @(@{ Text = 'Cancel' }, @{ Text = 'It arrived: mark done'; Accent = $true; Action = { Resolve-MbtGuiDecision $Decision 'Imported' }.GetNewClosure() })
     } else {
@@ -700,7 +702,6 @@ function New-MbtGuiStepsColumn {
 
 function New-MbtGuiObjectRows {
     param($Objects, [int]$Selected)
-    $g = $script:Gui
     $stack = [Windows.Controls.StackPanel]::new()
     $i = 0
     foreach ($o in $Objects) {
@@ -869,7 +870,6 @@ function Invoke-MbtGuiContinue {
     $job = $g.Job
     if (Test-Path -LiteralPath $job.StopPath) { Remove-Item -LiteralPath $job.StopPath -Force }
     $job.StopAsked = $null; $job.PartExit = $null
-    $req = New-MbtGuiRequest -Task $s.Task
     # a job of the command line runs again by its name; the others are built again from the state of the console
     if ($job.ContainsKey('ResumeArguments') -and $job.ResumeArguments) { $job.Queue.Enqueue([pscustomobject]@{ Title = 'Continue'; Arguments = $job.ResumeArguments }) }
     else { foreach ($c in (Get-MbtGuiCommand -Task $s.Task -S $s -Job $job)) { $job.Queue.Enqueue($c) } }
@@ -1067,8 +1067,6 @@ function New-MbtGuiTiles {
 
 function New-MbtGuiErrorBlock {
     param($Run, [string]$Fallback)
-    $g = $script:Gui
-    $raw = if ($Run.Error) { $Run.Error.Msg + $(if ($Run.Error.Tech) { "`n" + $Run.Error.Tech } else { '' }) } else { $Fallback }
     $m = ConvertTo-MbtGuiMessage $(if ($Run.Error) { "$($Run.Error.Code) $($Run.Error.Msg) $($Run.Error.Tech)" } else { $Fallback })
     $text = if ($Run.Error -and $Run.Error.Msg) { $Run.Error.Msg } else { $m.Text }
     if ($Run.Result -and $Run.Result.Reason -eq 'signin-required') { $text = 'Your sign-in has expired. Sign in again to continue. Nothing is lost.' }
@@ -1154,8 +1152,8 @@ function New-MbtGuiImportDone {
             $list = @($run.Decisions | ForEach-Object {
                     $d = $_
                     $btns = [Windows.Controls.WrapPanel]::new(); $btns.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
-                    $btns.Children.Add((New-GuiButton -Text 'It arrived' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'arrived' }.GetNewClosure())) | Out-Null
-                    $btns.Children.Add((New-GuiButton -Text 'Send it again' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'again' }.GetNewClosure())) | Out-Null
+                    $btns.Children.Add((New-GuiButton -Text 'It arrived: mark done' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'arrived' }.GetNewClosure())) | Out-Null
+                    $btns.Children.Add((New-GuiButton -Text 'It did not arrive: send again' -Small -OnClick { Show-MbtGuiDecisionDialog $d 'again' }.GetNewClosure())) | Out-Null
                     New-GuiMessage -Kind warn -Icon warn -Text "**$($d.Title)**: $($d.Msg) Is it already in the mailbox?" -After @($btns)
                 })
             $bulk = New-GuiButton -Text 'Send again every item that was not found' -Small -OnClick { Show-MbtGuiBulkDialog }
@@ -1288,10 +1286,10 @@ function New-MbtGuiRepairDone {
 #endregion
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAFT5RjUDKL+UDc
-# rNSoYDg0G1BPE2XMK/qbERFnoxG0CaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBSGq1GS2hYBFDb
+# 2V5s1fF/jUD/ZZ3UJqiGMkvRLHG2nqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1363,28 +1361,28 @@ function New-MbtGuiRepairDone {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCC+G35g6BuH
-# pYOt0dQHEobol9GA0ld0ycVzgcU+FzCw6jANBgkqhkiG9w0BAQEFAASCAgA/XXj0
-# 3fvVsQrROn4jjdEse1du25VTjwRFY48gKeYJj8cSsITwZ7HUvA88L584r/nUn9Ct
-# 4zvQU3VxQ/DDpfKdMtCZf0jofqNRA+cSTbzV1rqaq6hRQzNOakzgI+KakrPNQaEv
-# qwuEMgsimhPN2MnujFzPi/w5ECjHJnEH/M3ktKFX30P/5peRF5nqrff3DsLQjDwu
-# 5PuO4615TzwYks3UG540vOnWTHSrmTVNKBkV5wOCY6P73dj0Gl0zZU5o1F5ejr3I
-# oC84jqYBc1S55oe7BVda+si+XMA2DEfVU6oeivHe1Ap97CC7qSzdnR35EcchX35J
-# e5au701MSTfiaOjQ08ktqsetNEbm33YlZUA9TUK2E+6QbCKUYzKiHcnM8mhg7Jyd
-# oQT02DfYQsz1TkqRkJGtUo5ce8jjkYbfXIZ5gZOaQVQj8mYReH91Ny4pBo8G1Wsj
-# S0+SAtdEcUMgbjujxodYIFc4cjyaXPDqS31Ab3tI4ace7qzGP1BVCV0+NrQONi7Y
-# NOj0zIGgQ9jVfCQyBXtUdpLZ4fW1vXJy3BKlbB0IPcbAOaVgDlmYC8x9T3zR7ns2
-# zIeReFNl40Hz03rF3XUBw4Teh2jQ8J87zgyD9IhnIxqmEt9g5LGO8YgPXE0kNNo5
-# IDFL1YHjSDUGPj8dM4XYrkIkB1hHdWGDbKaVx6GCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBSfqsbEziS
+# La9/bnX3yKeW0SN5zVMG7h0SZEsWLNZAQjANBgkqhkiG9w0BAQEFAASCAgA39KFU
+# 4btjZgPpdUzH9e7T4ZVdEeHMQKaPe4MrdeR6TDMPGGWxzYnodr5O8VtjdphQ4fXK
+# fDEAWqG5oPhxF4w5U/VG5rMpBanv7WJbtRKgsmZaAJQ3pyg+OZ6WyvJyqZTlc+fc
+# lca32X23Ee+kMPPLe1wSHeJ3NP0AbJz/wbFfxij2zlD38nyihxocvTNUwjrwRuVC
+# kQIJ8NeupgyxlmcYs0/ip3fBy/dDvm3he0yqUTJ7R0DLKk4ZA9ZtUr3EEN6RC2rD
+# VYTUl1cknHo7AYk1nSLYUvU+D8jOs+0RI37SykQT/BHLsKOAOgiiZ7NEJCr2bKyv
+# dS4bqaPrJWi3vgyjFlVdhTEmOTVVkAyOHWjQGL1nNFEWo48Pt9R4axcGE7LVgoEG
+# qGt6Yj7xYbNfiryPPkdIyFhD/sblp3Nu0lFHL25rsgdwY0TvVD6hy3sm9bbk6A2D
+# NzVSFmQXK8ma2bL1gRgeEj19kLYxinxeuj6IL8q5CDp1h5cn6t66xSDPt4ga1kuB
+# gnYPS/b45SEX6h2tLplsDWpUC+DiSZgUkAjT85abts5mU0mXP/bhPHy5LJ37DhCi
+# yoFhCsznFHKGZozuqmjHHp+Plf6hw0DItAasljXuwiN9ZZSGi0X9bym18eMAyW49
+# /wEDR57bfixiSSQWmyxlt66lzh0dhI85/tIeaKGCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgpk4fchdAYyWKsqfLhH+bjgF/cKE3ayMNdJ7dkpR474sCCHlUFtW/k9cK
-# GA8yMDI2MTIxMTA3MjQyMlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgIw4GLXUEr13jU2Kq+aewAAUKDHQo8+9I8uOUYp341FICCBnHJgFT0xi+
+# GA8yMDI2MTIyOTA4MjkwNFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1478,18 +1476,18 @@ function New-MbtGuiRepairDone {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDIyWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgAlVc8ZIJeXfmPK8OKp4yoCRWCd13
-# xbkDaL5ZWe2xVbUwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTA0WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgqr2nBq9bbeoylUMohctXt2SRwWB5
+# 8EyYf5ZbgKIEj80wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIG1IAGiFBzot
-# kuCha5rDQZx3WNyJ/fMPJNFpI35r/nYkAiEAwflFxeyi8SlBgo4v9N2jYXlaM8ia
-# SRJWSU0NrLtKamc=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQCk+uHm/5i3
+# rxSw1igIBs3dDPicfXDH1FvXJtNzeyd5tAIhAIgkZD0lXsIaqQOffMijOUuY2zTF
+# kgh6p4V7fQws/Rhk
 # SIG # End signature block

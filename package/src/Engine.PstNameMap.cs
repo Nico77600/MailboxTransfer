@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5j: the name-to-id map in a damaged PST (reading it as far as it goes, finding it again without its node)
+//  Mailbox Transfer - engine: the name-to-id map in a damaged PST (reading it as far as it goes, finding it again without its node)
 // -----------------------------------------------------------------------------
 //  Named properties are stored in a message only by id (0x8000 and up); the GUID and the LID or the name of each id are in one place, the
 //  name-to-id map (NID 0x61), a property context: PidTagNameidBucketCount (0x0001), GUID stream (0x0002), entry stream (0x0003),
@@ -16,7 +16,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading;
 
 namespace MailboxTransfer
 {

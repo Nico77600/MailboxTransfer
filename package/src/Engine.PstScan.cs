@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5i: scan of a damaged PST for valid blocks and pages (salvage)
+//  Mailbox Transfer - engine: scan of a damaged PST for valid blocks and pages (salvage)
 // -----------------------------------------------------------------------------
 //  PstScan.Scan(file) reads the whole file once, 4 MiB at a time, and finds
 //    * every block: a block ends on a 64-byte boundary with a 16-byte trailer (cb, signature, CRC of the data, BID) and starts
@@ -18,7 +18,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace MailboxTransfer
 {
@@ -40,7 +39,6 @@ namespace MailboxTransfer
         List<ulong> _headsDamaged = new List<ulong>();
         /// <summary>Block lookups also find the damaged blocks (they fail the CRC check unless PstFile.CorrectBlocks is set and one byte is wrong).</summary>
         public bool UseDamagedBlocks;
-        public long DamagedBlocks { get { return _damagedS.Length; } }
         Blk[] _blocks = new Blk[0];
         PstNbtEntry[] _nodes = new PstNbtEntry[0];
         public long BytesScanned, BlocksFound, DuplicateBlocks, NbtLeafPages, BbtLeafPages, OtherPages, NodeEntries, NodesKept, StaleEntries, DamagedNodes;

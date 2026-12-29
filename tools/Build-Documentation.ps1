@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Builds a self-contained HTML guide of Mailbox Transfer (package\docs\MailboxTransfer-*.html) from its Markdown.
@@ -11,10 +11,11 @@
       - sticky sidebar with the parts and chapters, highlighting the chapter being read,
       - each chapter ("## ...") in its own card, with an icon and a number badge,
       - callouts from GitHub alerts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]),
-      - three custom blocks written as fenced code in the Markdown:
-          ```cards   icon | title | text          (grid of small cards)
-          ```steps   title | text                 (numbered timeline)
-          ```flow    icon | title | subtitle      (diagram; "arrow | label | text" = connector)
+      - three custom blocks, written as ordinary lists so that they also read well on GitHub. A comment on the line before names the block:
+          <!-- steps -->                   1. **Title**: text                   (numbered timeline)
+          <!-- cards: icon icon ... -->    - **Title**: text                    (grid of small cards, one icon per item)
+          <!-- flow: icon icon ... -->     - **Title**: text                    (diagram, one icon per item)
+                                           - *label*: text                      (connector between two items, no icon)
       - code blocks with a language label and a Copy button,
       - images embedded (the HTML file can be sent alone) with a zoom on click,
       - light / dark theme, print layout.
@@ -91,14 +92,10 @@ $Icons = @{
     lock      = '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
 }
 function Get-Icon([string]$Name, [string]$Class = 'icon') {
-    $path = $Icons[$Name]; if (-not $path) { $path = $Icons['info'] }
+    $path = $Icons[$Name]; if (-not $path) { throw "No icon named '$Name'." }
     "<svg class=""$Class"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""1.7"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true"">$path</svg>"
 }
-function ConvertTo-Inline([string]$Text) {
-    # Inline Markdown (code, bold, links) inside a custom block field.
-    $h = (ConvertFrom-Markdown -InputObject $Text.Trim()).Html.Trim()
-    return ($h -replace '^<p>', '' -replace '</p>$', '')
-}
+
 
 # ---- Front matter --------------------------------------------------------------------------------
 $markdown = [IO.File]::ReadAllText($Source) -replace "`r`n", "`n"
@@ -112,41 +109,36 @@ if ($front.Success) {
 $html = (ConvertFrom-Markdown -InputObject $markdown).Html
 
 # ---- Custom blocks -----------------------------------------------------------------------------------
-$html = [regex]::Replace($html, '(?s)<pre><code class="language-(cards|steps|flow)">(.*?)</code></pre>', {
+function Get-BlockItem([string]$List) {
+    # The items of a rendered list: "<strong>title</strong>: text", or "<em>label</em>: text" for a connector.
+    foreach ($li in [regex]::Matches($List, '(?s)<li>\s*(?:<p>)?(.*?)(?:</p>)?\s*</li>')) {
+        $item = [regex]::Match($li.Groups[1].Value.Trim(), '(?s)^<(?<tag>strong|em)>(?<title>.*?)</\k<tag>>(?::\s*(?<text>.*))?$')
+        if (-not $item.Success) { throw "An item of a steps, cards or flow list must start with a bold title: $($li.Groups[1].Value)" }
+        [pscustomobject]@{ Arrow = $item.Groups['tag'].Value -eq 'em'; Title = $item.Groups['title'].Value; Text = $item.Groups['text'].Value.Trim() }
+    }
+}
+$html = [regex]::Replace($html, '(?s)<!-- (steps|cards|flow)(?:: ([\w ]+?))? -->\s*<(ol|ul)>(.*?)</\3>', {
         param($m)
         $kind = $m.Groups[1].Value
-        $lines = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value) -split "`n" | Where-Object { $_.Trim() }
-        switch ($kind) {
-            'cards' {
-                $items = foreach ($l in $lines) {
-                    $icon, $title, $text = $l.Split('|', 3).ForEach({ $_.Trim() })
-                    "<div class=""card-item""><div class=""card-icon"">$(Get-Icon $icon)</div><div><div class=""card-title"">$(ConvertTo-Inline $title)</div><div class=""card-text"">$(ConvertTo-Inline $text)</div></div></div>"
-                }
-                "<div class=""cards"">$($items -join '')</div>"
+        $iconNames = @($m.Groups[2].Value -split ' ' | Where-Object { $_ })
+        $list = @(Get-BlockItem $m.Groups[4].Value)
+        $n = 0
+        if ($kind -ne 'steps' -and $iconNames.Count -ne @($list | Where-Object { -not $_.Arrow }).Count) { throw "A $kind block needs one icon per item: $($m.Groups[2].Value)" }
+        $items = foreach ($i in $list) {
+            if ($i.Arrow) {
+                "<div class=""flow-arrow""><span class=""flow-label"">$($i.Title)</span><svg viewBox=""0 0 40 12"" aria-hidden=""true""><path d=""M0 6h36M31 1l6 5-6 5"" fill=""none"" stroke=""currentColor"" stroke-width=""1.6""/></svg><span class=""flow-sub"">$($i.Text)</span></div>"
+                continue
             }
-            'steps' {
-                $n = 0
-                $items = foreach ($l in $lines) {
-                    $n++
-                    $title, $text = $l.Split('|', 2).ForEach({ $_.Trim() })
-                    "<li><span class=""step-num"">$n</span><div class=""step-body""><div class=""step-title"">$(ConvertTo-Inline $title)</div><div class=""step-text"">$(ConvertTo-Inline $text)</div></div></li>"
-                }
-                "<ol class=""steps"">$($items -join '')</ol>"
-            }
-            'flow' {
-                $items = foreach ($l in $lines) {
-                    $icon, $title, $sub = $l.Split('|', 3).ForEach({ $_.Trim() })
-                    if ($icon -eq 'arrow') {
-                        "<div class=""flow-arrow""><span class=""flow-label"">$(& $enc $title)</span><svg viewBox=""0 0 40 12"" aria-hidden=""true""><path d=""M0 6h36M31 1l6 5-6 5"" fill=""none"" stroke=""currentColor"" stroke-width=""1.6""/></svg><span class=""flow-sub"">$(& $enc $sub)</span></div>"
-                    } else {
-                        "<div class=""flow-node""><div class=""flow-icon"">$(Get-Icon $icon)</div><div class=""flow-title"">$(& $enc $title)</div><div class=""flow-text"">$(& $enc $sub)</div></div>"
-                    }
-                }
-                "<div class=""flow"">$($items -join '')</div>"
+            $n++
+            switch ($kind) {
+                'cards' { "<div class=""card-item""><div class=""card-icon"">$(Get-Icon $iconNames[$n - 1])</div><div><div class=""card-title"">$($i.Title)</div><div class=""card-text"">$($i.Text)</div></div></div>" }
+                'steps' { "<li><span class=""step-num"">$n</span><div class=""step-body""><div class=""step-title"">$($i.Title)</div><div class=""step-text"">$($i.Text)</div></div></li>" }
+                'flow' { "<div class=""flow-node""><div class=""flow-icon"">$(Get-Icon $iconNames[$n - 1])</div><div class=""flow-title"">$($i.Title)</div><div class=""flow-text"">$($i.Text)</div></div>" }
             }
         }
+        if ($kind -eq 'steps') { "<ol class=""steps"">$($items -join '')</ol>" } else { "<div class=""$kind"">$($items -join '')</div>" }
     })
-
+if ($html -match '<!-- (steps|cards|flow)\b') { throw "A $($Matches[1]) comment is not followed by a list." }
 # ---- Code blocks: label + copy button ------------------------------------------------------------------
 $languages = @{ powershell = 'PowerShell'; sql = 'SQL'; text = 'Text'; json = 'JSON'; '' = 'Code' }
 $html = [regex]::Replace($html, '(?s)<pre><code(?: class="language-([\w-]+)")?>(.*?)</code></pre>', {
@@ -158,11 +150,14 @@ $html = [regex]::Replace($html, '(?s)<pre><code(?: class="language-([\w-]+)")?>(
 
 # ---- Tables, images, links, alerts -------------------------------------------------------------------------
 $html = $html.Replace('<table>', '<div class="table-wrap"><table>').Replace('</table>', '</table></div>')
-$html = [regex]::Replace($html, '<p><img src="([^"]+)" alt="([^"]*)" /></p>', {
+# ![caption](file), or <img src="file" width="620" alt="caption"> on a line of its own for a picture shown at a smaller size
+$html = [regex]::Replace($html, '(?:<p>)?<img src="(?<src>[^"]+)"(?: width="(?<width>\d+)")? alt="(?<alt>[^"]*)"\s*/?>(?:</p>)?', {
         param($m)
-        $path = Join-Path $docs ([Uri]::UnescapeDataString($m.Groups[1].Value))
-        $src = if (Test-Path -LiteralPath $path) { 'data:image/png;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) } else { $m.Groups[1].Value }
-        "<figure><img loading=""lazy"" src=""$src"" alt=""$($m.Groups[2].Value)"" title=""Click to enlarge""><figcaption>$($m.Groups[2].Value)</figcaption></figure>"
+        $path = Join-Path $docs ([Uri]::UnescapeDataString($m.Groups['src'].Value)); $alt = $m.Groups['alt'].Value
+        if (-not (Test-Path -LiteralPath $path)) { throw "Picture that does not exist: $($m.Groups['src'].Value)" }
+        $src = 'data:image/png;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $size = if ($m.Groups['width'].Success) { " style=""width: $($m.Groups['width'].Value)px; margin: 0 auto""" } else { '' }
+        "<figure><img loading=""lazy""$size src=""$src"" alt=""$alt"" title=""Click to enlarge""><figcaption>$alt</figcaption></figure>"
     })
 $html = $html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
 
@@ -381,6 +376,7 @@ td.c, th.c, td:has(> .ok) { text-align: center; }
 .card-icon { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--cp-accent-soft); color: var(--cp-accent); flex-shrink: 0; }
 .card-title { font-weight: 700; font-size: 14.5px; line-height: 1.3; margin: 2px 0 4px; }
 .card-text { font-size: 13.5px; line-height: 1.5; color: var(--cp-text-muted); }
+.card-text code { white-space: normal; overflow-wrap: anywhere; }
 
 /* Steps */
 .steps { list-style: none; padding: 0; margin: 18px 0 22px; position: relative; }

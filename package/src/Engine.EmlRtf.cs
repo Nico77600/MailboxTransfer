@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 13: compressed RTF (PR_RTF_COMPRESSED, MS-OXRTFCP) and its two uses for a MIME body
+//  Mailbox Transfer - engine: compressed RTF (PR_RTF_COMPRESSED, MS-OXRTFCP) and its two uses for a MIME body
 // -----------------------------------------------------------------------------
 //  Rtf.Decompress     LZFu / MELA container -> RTF bytes
 //  Rtf.ExtractHtml    RTF that encapsulates HTML (\fromhtml1, MS-OXRTFEX) -> the HTML, null when the RTF does not carry any

@@ -1,10 +1,10 @@
 #Requires -Version 7.6
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
-    Mailbox Transfer - regression tests of the findings of the independent review (probes in the review folder, one Describe per finding).
+    Mailbox Transfer - tests of the robustness and security rules: stops, time limits, journals, files that must not be touched, values that must not leak.
     Nothing here reaches the network or a mailbox.
 
-    Run:  Invoke-Pester -Path .\tests\ReviewFixes.Tests.ps1 -Output Detailed
+    Run:  Invoke-Pester -Path .\tests\Robustness.Tests.ps1 -Output Detailed
 #>
 
 BeforeAll {
@@ -14,7 +14,7 @@ BeforeAll {
     Import-StoreEngine -PackageRoot $script:Root -WithTestSupport
     . (Join-Path $PSScriptRoot 'support\Import-TestFixtures.ps1')
     Import-TestFixtures -TestsRoot $PSScriptRoot
-    $script:Tmp = Join-Path ([IO.Path]::GetTempPath()) ("mbt-review-tests-" + [guid]::NewGuid().ToString('N'))
+    $script:Tmp = Join-Path ([IO.Path]::GetTempPath()) ("mbt-robustness-tests-" + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $script:Tmp
 
     function New-TestClient {
@@ -26,11 +26,11 @@ BeforeAll {
         return [MailboxTransfer.GraphClient]::new([Func[string]] { 'test-token' }, $o, $Handler)
     }
 
-    if (-not ('ReviewHangingStream' -as [type])) {
+    if (-not ('HangingStream' -as [type])) {
         Add-Type -ReferencedAssemblies 'System.Net.Http', 'System.Runtime', 'System.Threading.Tasks', 'System.Threading', 'netstandard', 'System.Net.Primitives', 'System.Memory' -TypeDefinition @'
 using System; using System.IO; using System.Net; using System.Net.Http; using System.Threading; using System.Threading.Tasks;
 // A body that delivers "ab" and then goes silent. IgnoresToken: the read does not look at its token (only Dispose releases it).
-public class ReviewHangingStream : Stream {
+public class HangingStream : Stream {
     public bool IgnoresToken; int _sent; readonly ManualResetEventSlim _released = new ManualResetEventSlim(false);
     public override int Read(byte[] b, int o, int c) { if (_sent == 0) { _sent = 2; b[o] = 97; b[o + 1] = 98; return 2; } _released.Wait(); throw new ObjectDisposedException("hang"); }
     public override async Task<int> ReadAsync(byte[] b, int o, int c, CancellationToken ct) {
@@ -44,10 +44,10 @@ public class ReviewHangingStream : Stream {
     public override void Flush() { } public override long Seek(long a, SeekOrigin b) { throw new NotSupportedException(); } public override void SetLength(long v) { throw new NotSupportedException(); }
     public override void Write(byte[] b, int o, int c) { throw new NotSupportedException(); }
 }
-public class ReviewHangingHandler : HttpMessageHandler {
+public class HangingHandler : HttpMessageHandler {
     public bool IgnoresToken;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) {
-        var m = new HttpResponseMessage(HttpStatusCode.OK); m.Content = new StreamContent(new ReviewHangingStream { IgnoresToken = IgnoresToken }); return Task.FromResult(m);
+        var m = new HttpResponseMessage(HttpStatusCode.OK); m.Content = new StreamContent(new HangingStream { IgnoresToken = IgnoresToken }); return Task.FromResult(m);
     }
 }
 '@
@@ -58,7 +58,7 @@ AfterAll {
     Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Describe 'Review 5: a stop is honoured during the retry waits' {
+Describe 'a stop is honoured during the retry waits' {
     It 'a Retry-After of 30 s ends within a few seconds once the token is cancelled' {
         $h = [MailboxTransfer.Tests.FakeHandler]::new()
         $h.Enqueue(429, '{}', '30')
@@ -85,9 +85,9 @@ Describe 'Review 5: a stop is honoured during the retry waits' {
     }
 }
 
-Describe 'Review 8: a streamed response does not stall' {
+Describe 'a streamed response does not stall' {
     It 'a body that goes silent ends with an inactivity error (<Mode>)' -ForEach @(@{ Mode = 'read honours its token'; Ignores = $false }, @{ Mode = 'read ignores its token'; Ignores = $true }) {
-        $h = [ReviewHangingHandler]::new(); $h.IgnoresToken = $Ignores
+        $h = [HangingHandler]::new(); $h.IgnoresToken = $Ignores
         $o = [MailboxTransfer.GraphOptions]::new(); $o.ReadInactivityTimeout = [TimeSpan]::FromMilliseconds(400)
         $client = [MailboxTransfer.GraphClient]::new([Func[string]] { 't' }, $o, $h)
         $resp = $client.Send('GET', 'https://graph.microsoft.com/v1.0/x/$value', $null, $true, $true, [Net.Http.HttpCompletionOption]::ResponseHeadersRead)
@@ -100,7 +100,7 @@ Describe 'Review 8: a streamed response does not stall' {
         $s.Dispose(); $resp.Dispose()
     }
     It 'a cancellation releases a silent read (<Mode>)' -ForEach @(@{ Mode = 'read honours its token'; Ignores = $false }, @{ Mode = 'read ignores its token'; Ignores = $true }) {
-        $h = [ReviewHangingHandler]::new(); $h.IgnoresToken = $Ignores
+        $h = [HangingHandler]::new(); $h.IgnoresToken = $Ignores
         $client = [MailboxTransfer.GraphClient]::new([Func[string]] { 't' }, [MailboxTransfer.GraphOptions]::new(), $h)
         $cts = [Threading.CancellationTokenSource]::new()
         $resp = $client.Send('GET', 'https://graph.microsoft.com/v1.0/x/$value', $null, $true, $true, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $cts.Token)
@@ -124,7 +124,7 @@ Describe 'Review 8: a streamed response does not stall' {
     }
 }
 
-Describe 'Review 16: the request timeout follows the size of the body' {
+Describe 'the request timeout follows the size of the body' {
     It 'is the request timeout for a small body and grows with the body' {
         $o = [MailboxTransfer.GraphOptions]::new()
         $o.RequestTimeout = [TimeSpan]::FromMinutes(15); $o.MinUploadBytesPerSecond = 100000
@@ -139,7 +139,7 @@ Describe 'Review 16: the request timeout follows the size of the body' {
     }
 }
 
-Describe 'Review 18: the whole query string of a pre-authenticated URL is redacted' {
+Describe 'the whole query string of a pre-authenticated URL is redacted' {
     It '<Url>' -ForEach @(
         @{ Url = "https://outlook.office365.com/api/gv1.0/Mailboxes('x')/importItem?authtoken=SECRET"; Expected = "https://outlook.office365.com/api/gv1.0/Mailboxes('x')/importItem?***" }
         @{ Url = "https://outlook.office365.com/api/gv1.0/x?a=1&AuthToken=SECRET&b=2"; Expected = 'https://outlook.office365.com/api/gv1.0/x?***' }
@@ -163,7 +163,7 @@ Describe 'Review 18: the whole query string of a pre-authenticated URL is redact
     }
 }
 
-Describe 'Review 6: the PST export deletes only the files it wrote' {
+Describe 'the PST export deletes only the files it wrote' {
     BeforeAll {
         $script:PG = '11111111-2222-3333-4444-555555555555'
         $script:P = "MBX:$($script:PG)@cccccccc-dddd-eeee-ffff-000000000000"
@@ -245,7 +245,7 @@ Describe 'Review 6: the PST export deletes only the files it wrote' {
     }
 }
 
-Describe 'Review 7: the console starts its children without manual quoting' {
+Describe 'the console starts its children without manual quoting' {
     BeforeAll {
         foreach ($f in 'Core', 'Run', 'Jobs') { . (Join-Path $script:Root "module\MailboxTransfer.Gui.$f.ps1") }
         $script:Echo = Join-Path $script:Tmp 'echo-args.ps1'
@@ -293,7 +293,7 @@ Describe 'Review 7: the console starts its children without manual quoting' {
     }
 }
 
-Describe 'Review 17: report.csv does not carry formulas' {
+Describe 'report.csv does not carry formulas' {
     BeforeAll { foreach ($f in 'Core', 'Run', 'Jobs') { . (Join-Path $script:Root "module\MailboxTransfer.Gui.$f.ps1") } }
     It 'a message that starts with = + - @ gets an apostrophe in the CSV and stays as it is in the JSON' {
         $r = New-MbtGuiRun -Task import
@@ -313,7 +313,7 @@ Describe 'Review 17: report.csv does not carry formulas' {
     }
 }
 
-Describe 'Review 9, 11, 15: the import journal' {
+Describe 'the import journal' {
     BeforeAll {
         $script:Tenant = 'cccccccc-dddd-eeee-ffff-000000000000'
         $script:Dst = "MBX:99999999-8888-7777-6666-555555555555@$($script:Tenant)"
@@ -351,7 +351,7 @@ Describe 'Review 9, 11, 15: the import journal' {
         }
     }
 
-    It '15: a second open of a journal that is open is refused, and works once it is closed' {
+    It 'a second open of a journal that is open is refused, and works once it is closed' {
         $path = Join-Path $script:Tmp 'lock\j.db'
         $j1 = [MailboxTransfer.PstImportJournal]::new($path)
         try {
@@ -360,7 +360,7 @@ Describe 'Review 9, 11, 15: the import journal' {
         $j2 = [MailboxTransfer.PstImportJournal]::new($path); $j2.Dispose()
         Test-Path -LiteralPath "$path.lock" | Should -BeFalse
     }
-    It '15: the lock file of an open journal is refused to another pwsh process too' {
+    It 'the lock file of an open journal is refused to another pwsh process too' {
         $path = Join-Path $script:Tmp 'lock2\j.db'
         $j1 = [MailboxTransfer.PstImportJournal]::new($path)
         try {
@@ -369,7 +369,7 @@ Describe 'Review 9, 11, 15: the import journal' {
             (& (Get-Process -Id $PID).Path -NoProfile -File $f $path) | Should -Be 'REFUSED'
         } finally { $j1.Dispose() }
     }
-    It '9: the journal writes with synchronous=FULL' {
+    It 'the journal writes with synchronous=FULL' {
         $path = Join-Path $script:Tmp 'sync\j.db'
         $j = [MailboxTransfer.PstImportJournal]::new($path)
         try {
@@ -378,7 +378,7 @@ Describe 'Review 9, 11, 15: the import journal' {
             [int]$cmd.ExecuteScalar() | Should -Be 2
         } finally { $j.Dispose() }
     }
-    It '9: the import rows of the store go through FULL and come back to NORMAL (ImportSyncFull = <Full>)' -ForEach @(@{ Full = $true }, @{ Full = $false }) {
+    It 'the import rows of the store go through FULL and come back to NORMAL (ImportSyncFull = <Full>)' -ForEach @(@{ Full = $true }, @{ Full = $false }) {
         $dir = Join-Path $script:Tmp ("st9-$Full")
         $opt = [MailboxTransfer.StoreOptions]::new(); $opt.ImportSyncFull = $Full
         $store = [MailboxTransfer.ExportStore]::Create($dir, 'st9', 'tests', $opt)
@@ -402,7 +402,7 @@ Describe 'Review 9, 11, 15: the import journal' {
             [int]$cmd.ExecuteScalar() | Should -Be 1 -Because 'the connection is back on NORMAL after an import commit'
         } finally { $store.Dispose() }
     }
-    It '11: two different PST files with the same name and the same size do not get the same identity' {
+    It 'two different PST files with the same name and the same size do not get the same identity' {
         $a = Join-Path $script:Tmp 'id11\a\Archive.pst'; $b = Join-Path $script:Tmp 'id11\b\Archive.pst'
         New-SmallPst $a @('aaaa 1', 'aaaa 2'); New-SmallPst $b @('bbbb 1', 'bbbb 2')
         (Get-Item $a).Length | Should -Be (Get-Item $b).Length
@@ -410,7 +410,7 @@ Describe 'Review 9, 11, 15: the import journal' {
         [MailboxTransfer.PstImportFiles]::IdOf($a) | Should -Not -Be ([MailboxTransfer.PstImportFiles]::IdOf($b))
         [MailboxTransfer.PstImportFiles]::IdOf($a) | Should -Be ([MailboxTransfer.PstImportFiles]::IdOf($a))
     }
-    It '11: a journal that knows a file by name and length keeps that key' {
+    It 'a journal that knows a file by name and length keeps that key' {
         $a = Join-Path $script:Tmp 'id11b\Old.pst'; New-SmallPst $a @('x')
         $legacy = [MailboxTransfer.PstImportFiles]::LegacyIdOf($a)
         $known = [Func[string, MailboxTransfer.PstImportSource]] { param($id) if ($id -eq $legacy) { [MailboxTransfer.PstImportSource]@{ PstId = $legacy; SourcePath = $a } } else { $null } }
@@ -420,7 +420,7 @@ Describe 'Review 9, 11, 15: the import journal' {
         $unknown = [Func[string, MailboxTransfer.PstImportSource]] { param($id) $null }
         ([MailboxTransfer.PstImportPrepare]::Run($o, $unknown, (Join-Path $script:Tmp 'id11b\work'), $false, $null, [Threading.CancellationToken]::None))[0].PstId | Should -Be ([MailboxTransfer.PstImportFiles]::IdOf($a))
     }
-    It '11: a PST that changed between two runs of the same job is reported' {
+    It 'a PST that changed between two runs of the same job is reported' {
         $pst = Join-Path $script:Tmp 'id11c\Old.pst'; $journal = Join-Path $script:Tmp 'id11c\j.db'; $work = Join-Path $script:Tmp 'id11c\work'
         New-SmallPst $pst @('one', 'two')
         $first = Invoke-SmallJob $pst $journal $work
@@ -434,11 +434,11 @@ Describe 'Review 9, 11, 15: the import journal' {
     }
 }
 
-Describe 'Review 13: the token cache file is safe across processes' -Skip:(-not (Get-Module -ListAvailable Microsoft.Graph.Authentication)) {
+Describe 'the token cache file is safe across processes' -Skip:(-not (Get-Module -ListAvailable Microsoft.Graph.Authentication)) {
     BeforeAll {
         Initialize-MbtAuthEngine
-        if (-not ('ReviewFileHolder' -as [type])) {
-            Add-Type -TypeDefinition 'using System; using System.IO; using System.Threading; public static class ReviewFileHolder { public static void Hold(string path, int ms) { var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); var t = new Thread(() => { Thread.Sleep(ms); fs.Dispose(); }); t.IsBackground = true; t.Start(); } }'
+        if (-not ('FileHolder' -as [type])) {
+            Add-Type -TypeDefinition 'using System; using System.IO; using System.Threading; public static class FileHolder { public static void Hold(string path, int ms) { var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); var t = new Thread(() => { Thread.Sleep(ms); fs.Dispose(); }); t.IsBackground = true; t.Start(); } }'
         }
         $script:Hashes = foreach ($v in 0, 65, 66) { $b = [byte[]]::new(300000); [Array]::Fill($b, [byte]$v); [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)) }
         $script:ChildScript = Join-Path $script:Tmp 'cache-writer.ps1'
@@ -478,7 +478,7 @@ for ($i = 0; $i -lt $Count; $i++) { $f.Enter(); try { $null = $f.Read(); $f.Writ
         $p = Join-Path $script:Tmp 'tc3\token.cache'
         $f = [MailboxTransfer.TokenCacheFile]::new($p)
         $f.Write([byte[]](5, 6, 7))
-        [ReviewFileHolder]::Hold($p, 250)
+        [FileHolder]::Hold($p, 250)
         $f.Read() | Should -Be ([byte[]](5, 6, 7))
         $f.Warning | Should -BeNullOrEmpty
     }
@@ -510,7 +510,7 @@ for ($i = 0; $i -lt $Count; $i++) { $f.Enter(); try { $null = $f.Read(); $f.Writ
     }
 }
 
-Describe 'Review 14: a message moved during the export is recorded once on the primary mailbox' {
+Describe 'a message moved during the export is recorded once on the primary mailbox' {
     BeforeAll {
         $script:PG = '11111111-2222-3333-4444-555555555555'
         $script:Prim = "MBX:$($script:PG)@cccccccc-dddd-eeee-ffff-000000000000"
@@ -581,7 +581,7 @@ Describe 'Review 14: a message moved during the export is recorded once on the p
     }
 }
 
-Describe 'Review 19: the Exchange conversion cleans up and streams the base64' {
+Describe 'the Exchange conversion cleans up and streams the base64' {
     BeforeAll {
         $script:Src19 = "MBX:11111111-2222-3333-4444-555555555555@cccccccc-dddd-eeee-ffff-000000000000"
         function New-World19 {
@@ -637,7 +637,7 @@ Describe 'Review 19: the Exchange conversion cleans up and streams the base64' {
     }
 }
 
-Describe 'Review 3: no silent default to the lab identity' {
+Describe 'no silent default to the lab identity' {
     BeforeAll {
         Import-Module (Join-Path $script:Root 'MailboxTransfer.psd1') -Force
         $script:Cfg = [pscustomobject]@{ Lab = @{ TenantId = 'contoso.onmicrosoft.com'; ClientId = '00000000-1111-2222-3333-444444444444'; UserPrincipalName = 'Adele@contoso.com'

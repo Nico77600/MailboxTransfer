@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: User guide
-version: 1.6.1
+version: 1.6.2
 author: Nicolas Fabert
-updated: 2026-12-11
+updated: 2026-12-29
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---
@@ -45,13 +45,12 @@ scope: Export only reads · Import only adds
 
 You set up the PC once (chapter 3). After that, every task follows the same five pages.
 
-```steps
-Setup | Is this PC ready? How do you sign in? Nothing to type if the configuration file is filled in.
-Task | **What** you want to do, **From** where, **To** where.
-Verify | Read the checks and the plan. Nothing starts before you press **Start**.
-Run | Wait. You can stop and continue later.
-Next steps | Read the result in plain words. Buttons offer what to do next.
-```
+<!-- steps -->
+1. **Setup**: is this PC ready? How do you sign in? Nothing to type if the configuration file is filled in.
+2. **Task**: **what** you want to do, **from** where, **to** where.
+3. **Verify**: read the checks and the plan. Nothing starts before you press **Start**.
+4. **Run**: wait. You can stop and continue later.
+5. **Next steps**: read the result in plain words. Buttons offer what to do next.
 
 ![The path in five pages: Setup, Task (What, From, To), Verify, Run, Next steps](images/readme-path-light.png)
 
@@ -161,7 +160,13 @@ Also ask for:
 <details>
 <summary>Which permission does each task need? (for your admin)</summary>
 
-| Permission (Microsoft Graph) | Export | Import | What happens without it |
+Each sign-in mode has its own list in the Entra portal. A permission of one list does nothing for the other mode.
+
+**With Me: delegated permissions**
+
+![The delegated permissions of Me, by task: browse, export, import into your own mailbox, a shared mailbox, and the optional ones](images/permissions-delegated-light.png)
+
+| Delegated permission | Export | Import | What happens without it |
 |---|:-:|:-:|---|
 | `MailboxFolder.Read` | ✓ | | Export fails |
 | `MailboxFolder.ReadWrite` | | ✓ | Import fails |
@@ -169,12 +174,15 @@ Also ask for:
 | `MailboxItem.Export` | ✓ | | Export fails |
 | `MailboxItem.ImportExport` | | ✓ | Import fails (it also covers export) |
 | `Mail.Read` | ✓ | ✓ | No subjects in the list; the period uses the arrival date |
+| `Mail.Read.Shared` (optional) | ✓ | | No subjects in the list of a **shared** mailbox |
 | `User.Read.All` (optional) | ✓ | ✓ | You type the archive id once (3.6) |
 | `Mail.ReadWrite` | | `.eml` with Exchange conversion only | That option fails |
 
-With **The application (certificate)**, the same names end in `.All`. The exact list is in the [Setup guide](MailboxTransfer-Setup.md).
+**With The application (certificate): application permissions**
 
-![Which task needs which permission: a table with one row per task and one column per permission](images/readme-permissions-light.png)
+![The application permissions, by task: browse, export, import and copy, which mailboxes they open, and the optional ones](images/permissions-application-light.png)
+
+How to give them, picture by picture: [Setup guide, chapter 5](MailboxTransfer-Setup.md#5-register-the-app-in-the-portal) for Me, [chapter 6](MailboxTransfer-Setup.md#6-add-a-certificate-only-if-needed) for the application.
 
 </details>
 
@@ -192,7 +200,7 @@ With **The application (certificate)**, the same names end in `.All`. The exact 
 **Do:**
 
 1. Open **https://github.com/Nico77600/MailboxTransfer/releases/latest**.
-2. Under **Assets**, click **`MailboxTransfer-1.6.1.zip`** (the number may be newer). Not *Source code*.
+2. Under **Assets**, click **`MailboxTransfer-1.6.2.zip`** (the number may be newer). Not *Source code*.
 3. Right-click the ZIP › **Extract All** into a folder such as `C:\Tools\MailboxTransfer`.
 
 **You should see:** `Start-MailboxTransferConsole.cmd` directly in that folder, not one level deeper.
@@ -389,7 +397,7 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 
 ![Connected to the Exchange Server. 1: Where is the mailbox? 2: the card Exchange Server, connected. 3: Where to look. 4: the folders. 5: the messages and the reading pane, as for a mailbox in Microsoft 365](images/console-from-exchange-server-light.png)
 
-**If not:** a red message, in plain words, says what is missing: the account, its right, the address of the mailbox or the server. Send it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails) lists every case.
+**If not:** a red message, in plain words, says what is missing: the account, its right, the address of the mailbox or the server. Send it to your Exchange administrator; [Setup guide, 12.6](MailboxTransfer-Setup.md#126-if-it-fails) lists every case.
 
 <details>
 <summary>What is different with an Exchange Server</summary>
@@ -421,7 +429,9 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 <summary>Another mailbox, or deleted items</summary>
 
 - **A shared or other mailbox.** Click **A shared mailbox, or another user's mailbox** and type its address. With **Me** you need FullAccess, and only its Primary is listed. With **The application (certificate)**, its archive is listed too.
-- **Deleted items.** Tick **Include deleted items (Recoverable Items)** to also get what was emptied from *Deleted Items*. Exchange keeps it 14 days by default, up to 30. Tick it first: changing it reloads the list. Those items are saved apart, in a *Recoverable Items* folder.
+- **Deleted items.** Tick **Include deleted items (Recoverable Items)** in **Where to look**. The folder **Recoverable Items** comes first in the list, in the Primary and in the archive. Open it to read what was emptied from *Deleted Items*: *Deletions* (deleted by the person) and *Purges* (removed from there too). Exchange keeps it 14 days by default, up to 30. What you ticked before stays ticked. Those items are saved apart, in a *Recoverable Items* folder.
+
+![Deleted items. 1: the box in Where to look. 2: the folder Recoverable Items, first in the list, with Deletions and Purges. 3: a deleted message, open for reading](images/console-from-deleted-items-light.png)
 
 </details>
 
@@ -434,7 +444,7 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 
 **You should see:** the line at the bottom counts your choice, for example *3 folders ticked: 1,240 items*. A half-filled box means "part of this folder".
 
-![Browsing. 1: Mailbox. 2: Where to look. 3: folders and messages. 4: reading pane. 5: deleted items and your selection. 6: Period. 7: Everything or Only what I tick](images/console-from-browse-light.png)
+![Browsing. 1: Mailbox. 2: Where to look. 3: folders and messages. 4: reading pane. 5: deleted items. 6: Period. 7: Everything or Only what I tick](images/console-from-browse-light.png)
 
 **If not:** messages without a subject mean `Mail.Read` is missing; you can still export. A very big archive may show only sizes and dates for some folders: that is normal.
 
@@ -620,7 +630,7 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 **If not:** an amber line *the file has errors* means the file is damaged. Repair it first (chapter 6), or import anyway: unreadable items are listed and skipped.
 
 > [!TIP]
-> **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. Nothing ticked still means everything.
+> **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. In an export store you can also tick single messages, in the Primary or in the Archive, one of them at a time. Nothing ticked still means everything.
 
 ### 5.2 Choose the destination
 
@@ -659,7 +669,7 @@ For a mailbox of Exchange 2016, 2019 or Subscription Edition in your own servers
 
 **You should see:** on Verify, the line **Exchange Server** turns green once the tool has signed in and opened the mailbox.
 
-**If not:** the message says what is missing, in Exchange words: the account, the right, the address. Give it to your Exchange administrator; [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails) lists every case.
+**If not:** the message says what is missing, in Exchange words: the account, the right, the address. Give it to your Exchange administrator; [Setup guide, 12.6](MailboxTransfer-Setup.md#126-if-it-fails) lists every case.
 
 <details>
 <summary>Deleted items in the source</summary>
@@ -834,13 +844,14 @@ The level is **Automatic**. It starts at the level the check recommends and goes
 
 ### How it works
 
-```flow
-mail | Source mailbox | only read
-arrow | 1 | read into a store
-database | Store on this PC | stays as proof
-arrow | 2 | add to the target
-mail | Target mailbox | only gets new items
-```
+<!-- flow: mail database mail -->
+- **Source mailbox**: only read
+- *first*: read into a store
+- **Store on this PC**: stays as proof
+- *then*: add to the target
+- **Target mailbox**: only gets new items
+
+Good to know:
 
 - The store in the middle is what lets you stop and continue.
 - Copying Primary **and** Archive uses one store, added once per part, the Primary part first.
@@ -1150,7 +1161,7 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 | *Your sign-in has expired* | Your company asks for a new sign-in | Sign in again, then **Continue** |
 | **Continue to destination** grey, *Sign in first.* | You are not signed in | Sign in on **From** (4.2) |
 | **From** of a copy says *Needs the application sign-in* | You chose **Me** and a mailbox of Microsoft 365 | Choose **The application (certificate)** on Setup, or read the mailbox from an Exchange Server |
-| **Exchange Server** red on Verify, or a red message after **Connect to the Exchange Server** | The Windows account, its right, the server or the address of the mailbox | The message names it; see [Setup guide, 12.5](MailboxTransfer-Setup.md#126-if-it-fails) |
+| **Exchange Server** red on Verify, or a red message after **Connect to the Exchange Server** | The Windows account, its right, the server or the address of the mailbox | The message names it; see [Setup guide, 12.6](MailboxTransfer-Setup.md#126-if-it-fails) |
 | *This job was started with a password … which is never saved* (from the command line) | A job started with `-SourceCredential`, `-TargetCredential` or a certificate password | Run its command again with it. In the console, **Another account** asks for the password again |
 | The certificate sign-in fails | The certificate may have expired | Check its end date (chapter 2), then ask your admin |
 

@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 6: delegated sign-in (MSAL.NET)
+//  Mailbox Transfer - engine: delegated sign-in (MSAL.NET)
 // -----------------------------------------------------------------------------
 //  Why MSAL.NET and not Connect-MgGraph: the engine calls Microsoft Graph with its own HttpClient (the answer of
 //  exportItems must be streamed to disk, which Invoke-MgGraphRequest cannot do) and needs a bearer token for each
@@ -22,7 +22,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.IO;
 using System.Threading.Tasks;

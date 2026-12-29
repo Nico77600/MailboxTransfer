@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 14: MAPI object model (FxMessage) <-> MIME (MimeEntity)
+//  Mailbox Transfer - engine: MAPI object model (FxMessage) <-> MIME (MimeEntity)
 // -----------------------------------------------------------------------------
 //  MapiToMime.Build   FxMessage (export store, PST, any FastTransfer stream) -> MimeEntity -> .eml
 //  MimeToMapi.Build   MimeEntity (parsed .eml)                                -> FxMessage  -> FastTransfer stream -> importItem
@@ -22,7 +22,6 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -227,7 +226,7 @@ namespace MailboxTransfer
             if (!haveTransport && Bool(p, Pid.ReadReceiptRequested) && !has("Disposition-Notification-To") && fromEmail != null) add("Disposition-Notification-To", fromEmail);
 
             CheckSkeleton(m, notes);
-            MimeEntity body = BuildBody(m, options, notes);
+            MimeEntity body = BuildBody(m, notes);
             var root = body;
             // message headers first, then the content headers the body already carries
             var content = root.Headers;
@@ -272,7 +271,7 @@ namespace MailboxTransfer
 
         /// <summary>
         /// PR_MIME_SKELETON (0x64F0) is the MIME of a message created from MIME, with a placeholder (X-Exchange-Mime-Skeleton-Content-Id) for each part whose content
-        /// lives in the message. When it lists more attachments than the message holds, the attachments were lost before this export (observed live: an import
+        /// lives in the message. When it lists more attachments than the message holds, the attachments were lost before this export (an import
         /// without the FXDelProp markers keeps the skeleton and drops the attachments, and the Mail API $value then shows empty attachment parts). Reported in the notes.
         /// </summary>
         static void CheckSkeleton(FxMessage m, List<string> notes)
@@ -300,7 +299,7 @@ namespace MailboxTransfer
             public int Method;
         }
 
-        static MimeEntity BuildBody(FxMessage m, MimeBuildOptions options, List<string> notes)
+        static MimeEntity BuildBody(FxMessage m, List<string> notes)
         {
             List<FxProperty> p = m.Properties;
             string plain = Str(p, Pid.Body);
@@ -367,7 +366,7 @@ namespace MailboxTransfer
                 (info.Inline ? inlines : files).Add(info);
             }
 
-            MimeEntity bodyPart = null;
+            MimeEntity bodyPart;
             MimeEntity plainPart = plain != null ? TextPart("plain", Encoding.UTF8.GetBytes(plain), "utf-8") : null;
             MimeEntity htmlPart = htmlBytes != null ? TextPart("html", htmlBytes, htmlCharset) : null;
             if (htmlPart != null && inlines.Count > 0)

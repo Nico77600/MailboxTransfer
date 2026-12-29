@@ -21,7 +21,7 @@
     "tests/PstExport.Tests.ps1",
     "tests/PstImport.Tests.ps1",
     "tests/PstRepair.Tests.ps1",
-    "tests/ReviewFixes.Tests.ps1",
+    "tests/Robustness.Tests.ps1",
     "tests/Gui.Logic.Tests.ps1",
     "tests/Gui.Smoke.Tests.ps1",
     "tests/Gui.CommandLine.Tests.ps1",

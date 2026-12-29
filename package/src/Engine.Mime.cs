@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 12: MIME parser and writer (RFC 5322 / 2045-2049 / 2047 / 2231), no third-party code
+//  Mailbox Transfer - engine: MIME parser and writer (RFC 5322 / 2045-2049 / 2047 / 2231), no third-party code
 // -----------------------------------------------------------------------------
 //  MimeParser.Parse   bytes of an .eml  ->  MimeEntity tree (tolerant: it never throws on broken MIME, it notes what it repaired)
 //  MimeWriter.Write   MimeEntity tree   ->  bytes of an .eml (CRLF, folded headers, RFC 2047 / 2231 for non-ASCII, base64 / quoted-printable)
@@ -193,7 +193,6 @@ namespace MailboxTransfer
             int bodyStart = end;
             bool sawBlank = false;
             MimeHeader current = null;
-            var raw = new StringBuilder();
             int firstHeaderPos = pos, lastHeaderEnd = pos;
             while (pos < end)
             {
@@ -232,7 +231,7 @@ namespace MailboxTransfer
                         pos = end;
                         break;
                     }
-                    if (!sawBlank && e.Headers.Count > 0 && !LooksLikeHeaderLine(d, pos, ce))
+                    if (!sawBlank && e.Headers.Count > 0)
                     {
                         // junk inside the header block: a body that starts without the blank line is the likely cause
                         e.Warnings.Add("line without colon inside the headers, taken as the start of the body");
@@ -286,12 +285,6 @@ namespace MailboxTransfer
             }
             e.Content = new FxBytesBlob(content);
             return e;
-        }
-
-        static bool LooksLikeHeaderLine(byte[] d, int pos, int ce)
-        {
-            // "Name:" with a plausible name was handled above; here anything else is junk
-            return false;
         }
 
         static void ParseMultipart(MimeEntity e, byte[] d, int bodyStart, int end, string boundary, int depth)
@@ -731,7 +724,6 @@ namespace MailboxTransfer
             {
                 string charset = null;
                 var bytes = new MemoryStream();
-                var plain = new StringBuilder();
                 bool first2 = true;
                 bool anyEncoded = false;
                 foreach (var part in kv.Value)

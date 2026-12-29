@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 4b: FastTransfer object model, encoder and round-trip validator (MS-OXCFXICS)
+//  Mailbox Transfer - engine: FastTransfer object model, encoder and round-trip validator (MS-OXCFXICS)
 // -----------------------------------------------------------------------------
 //  FxReader (Engine.FastTransfer.cs) LOOKS at a stream (flat list of elements, previews, never keeps an attachment).
 //  This file is the exact side, the foundation of a shared MAPI object model:

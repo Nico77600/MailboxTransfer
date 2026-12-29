@@ -20,10 +20,10 @@
 </p>
 
 **Author:** Nicolas Fabert  
-**Version:** 1.6.1 ([changelog](CHANGELOG.md))
+**Version:** 1.6.2 ([changelog](CHANGELOG.md))
 
 > [!TIP]
-> **Download** **`MailboxTransfer-1.6.1.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
+> **Download** **`MailboxTransfer-1.6.2.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
 
 > [!IMPORTANT]
 > **PowerShell 7.6 or later** (`pwsh.exe`) is required, for the console and the command line. Windows PowerShell 5.1 is refused. Install it once: `winget install Microsoft.PowerShell`.
@@ -76,15 +76,33 @@ Free disk: about **twice** the size of the data. Not needed: Outlook, Exchange O
 | **The application** (certificate) | Nobody: a certificate on the operator's PC or server | Every mailbox, or only those an Exchange admin allows |
 | **Exchange Server** (on-premises) | The Windows account that runs the tool | The mailboxes its Impersonation or Full Access right covers, to read or to write |
 
+**Me** and **The application** each have their own list of permissions in the Entra portal: *delegated permissions* for Me, *application permissions* for the application. A permission of one list does nothing for the other.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/permissions-choose-dark.png">
+  <img alt="Two ways to sign in. Me, with delegated permissions: you sign in with your work account, the tool opens what you can open in Outlook, a permission looks like MailboxItem.Read. The application, with application permissions: nobody signs in, a certificate does, it opens every mailbox or only those on a list you make, a permission looks like MailboxItem.Read.All" src="package/docs/images/permissions-choose-light.png">
+</picture>
+
 The tool never gets more than the person, the certificate or the account is allowed. Details: [Setup guide, chapter 2](package/docs/MailboxTransfer-Setup.md#2-who-signs-in-and-what-it-can-reach).
 
 <details>
-<summary><b>Minimum permissions</b> · one row per task</summary>
+<summary><b>Minimum permissions</b> · one list per sign-in</summary>
 <br>
+**Me: delegated permissions**
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-permissions-dark.png">
-  <img alt="The delegated permissions (Microsoft Graph), the minimum for each task: a table with one row per task (open, check or repair a PST needs none; browse; export to a store or PST files; export EML; import; import EML with the Exchange conversion; browse a shared mailbox) and one column per permission; writing to a shared mailbox needs application permissions and an app-only sign-in with a certificate" src="package/docs/images/readme-permissions-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/permissions-delegated-dark.png">
+  <img alt="The delegated permissions of Me. Browse: MailboxFolder.Read, MailboxItem.Read, optional Mail.Read. Export: the same, and MailboxItem.Export. Import into your own mailbox: MailboxFolder.ReadWrite, MailboxItem.Read, MailboxItem.ImportExport. A shared mailbox: Mail.Read.Shared for its subjects, and no import. Optional: User.Read.All, Mail.ReadWrite" src="package/docs/images/permissions-delegated-light.png">
 </picture>
+
+**The application: application permissions**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/permissions-application-dark.png">
+  <img alt="The application permissions. Browse: MailboxFolder.Read.All, MailboxItem.Read.All, Mail.Read. Export: MailboxFolder.Read.All, MailboxItem.Read.All, MailboxItem.Export.All, optional Mail.Read. Import and copy: MailboxFolder.ReadWrite.All, MailboxItem.Read.All, MailboxItem.ImportExport.All. Mail.Read has no .All and still opens every mailbox. Optional: User.Read.All, Mail.ReadWrite" src="package/docs/images/permissions-application-light.png">
+</picture>
+
+Opening, checking or repairing a PST needs no permission and no sign-in.
 
 The exact rights, call by call: [reference guide, chapter 4](package/docs/MailboxTransfer-Guide.md#4-sign-in-permissions-and-scope).
 </details>
@@ -195,7 +213,7 @@ Every task goes through the same five pages. One question per page, the safe cho
   </tr>
   <tr>
     <td width="50%" valign="top"><a href="package/docs/images/console-verify-import-light.png"><img alt="The Verify page of an import: the target in big letters, the box that names what, where and how much, the Start button grey until the box is ticked" src="package/docs/images/console-verify-import-light.png"></a><br><sub><b>Verify</b> &middot; the box to tick to unlock Start</sub></td>
-    <td width="50%" valign="top"><a href="package/docs/images/console-done-import-decision-light.png"><img alt="The Next steps page of an import that needs a decision: two items could be the one, with the buttons It arrived and Send it again" src="package/docs/images/console-done-import-decision-light.png"></a><br><sub><b>Next steps</b> &middot; the tool never guesses</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-done-import-decision-light.png"><img alt="The Next steps page of an import that needs a decision: two items could be the one, with the buttons It arrived: mark done and It did not arrive: send again" src="package/docs/images/console-done-import-decision-light.png"></a><br><sub><b>Next steps</b> &middot; the tool never guesses</sub></td>
   </tr>
 </table>
 </details>

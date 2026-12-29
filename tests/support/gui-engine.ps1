@@ -107,7 +107,7 @@ Initialize-MbtGuiTypes
 
 # What the engine calls answer: the same parameters as the real functions (a parameter the real one has not is an error), a body that answers from $script:Stub.
 # Set after the engine is made: Import-Module -Force (New-MbtGuiRealEngine) puts the real functions in this scope again.
-$script:Stub = @{ Session = $null; Locations = @(); LocationsError = $null; ArchiveState = 'Unknown'; LocationParams = $null; ResolveFails = $false; Folders = @(); Page = $null; Preview = $null }
+$script:Stub = @{ Session = $null; Locations = @(); LocationsError = $null; ArchiveState = 'Unknown'; LocationParams = $null; ResolveFails = $false; Folders = @(); FolderNotes = @(); AskedRecoverable = $null; Page = $null; Preview = $null }
 function Set-Stub([string]$Name, [scriptblock]$Body) {
     $real = Get-Command -Name $Name -CommandType Function -Module MailboxTransfer
     $params = foreach ($p in $real.Parameters.Values) {
@@ -122,11 +122,13 @@ Set-Stub Connect-MbtGraph { param($p) & $script:Stub.Session }
 Set-Stub Get-MbtBrowseLocation { param($p) if ($script:Stub.LocationsError) { throw $script:Stub.LocationsError }; $script:Stub.LocationParams = $p; if ($p.ContainsKey('ArchiveStatus')) { $p.ArchiveStatus.Value = [pscustomobject]@{ State = $script:Stub.ArchiveState; Detail = '' } }; $script:Stub.Locations }
 Set-Stub Resolve-MbtMailboxAddress { param($p) if ($script:Stub.ResolveFails) { throw 'The address is not known.' } else { 'MBX:resolved@contoso' } }
 Set-Stub Get-MbtSession { param($p) [pscustomobject]@{ TenantId = 'contoso.onmicrosoft.com' } }
-Set-Stub Get-MbtBrowseFolder { param($p) $script:Stub.Folders }
+Set-Stub Get-MbtBrowseFolder { param($p) $script:Stub.AskedRecoverable = [bool]$p.RecoverableItems; foreach ($n in $script:Stub.FolderNotes) { $p.Notes.Add($n) }; $script:Stub.Folders }
 Set-Stub Get-MbtBrowseItem { param($p) $script:Stub.Page }
 Set-Stub Get-MbtBrowsePreview { param($p) $script:Stub.Preview }
 # the code of a device-code sign-in is not part of these checks
 function Step-MbtGuiSignInCode { }
+# the pages are not loaded: the name of the target in the title of a run
+function Get-MbtGuiImportTarget { $script:Gui.S.Mailbox }
 # no child process is started (the command is taken off the queue, as the console does when it starts it)
 function Start-MbtGuiProcess { param($Job) if ($Job.Queue.Count -eq 0) { return $false }; $null = $Job.Queue.Dequeue(); return $true }
 
@@ -378,6 +380,27 @@ foreach ($count in 0, 1, 2) {
         $root.SetChildren([MailboxTransferGui.FolderNode[]]@($r.Got))
     }
 }
+Check 'children: the option "Include deleted items" of the console is what the module is asked for' {
+    $script:Stub.Folders = @(New-TestFolder 'f1' 'Inbox' -Count 5)
+    try {
+        foreach ($on in $true, $false) {
+            $script:Gui.S.RecoverableItems = $on
+            $r = Invoke-Call { param($ok, $bad) & $engine.Children (New-TestRoot) $ok $bad }
+            Assert-That (-not $r.Err -and $script:Stub.AskedRecoverable -eq $on) "asked $($script:Stub.AskedRecoverable), the box is $on"
+        }
+    } finally { $script:Gui.S.RecoverableItems = $false }
+}
+Check 'children: Recoverable Items come first, marked, and what the module says about them is handed to the page' {
+    $rec = New-TestFolder 'rec' 'Recoverable Items' -Children 3; $rec.Recoverable = $true
+    $script:Stub.Folders = @((New-TestFolder 'f1' 'Inbox' -Count 5), (New-TestFolder 'f2' 'Old Mail' -Count 9), $rec)
+    $script:Stub.FolderNotes = @('one note')
+    try {
+        $handed = [Collections.Generic.List[object]]::new()
+        $r = Invoke-Call { param($ok, $bad) $box = $handed; & $engine.Children (New-TestRoot) { param($kids, $notes) foreach ($n in $notes) { $box.Add($n) }; & $ok $kids }.GetNewClosure() $bad }
+        Assert-That ($handed.Count -eq 1 -and $handed[0] -eq 'one note') "notes: $($handed -join ' | ')"
+        Assert-That ($r.Got.Count -eq 3 -and $r.Got[0].IsRecoverable -and $r.Got[0].Name -eq 'Recoverable Items' -and $r.Got[1].Name -eq 'Inbox' -and -not $r.Got[1].IsRecoverable) 'the order of the folders'
+    } finally { $script:Stub.FolderNotes = @() }
+}
 Check 'children: a folder that Microsoft is still moving is dimmed with its reason' {
     $script:Stub.Folders = @(New-TestFolder 'f1' 'Old Mail' -Count 9 -NotAvailable)
     $r = Invoke-Call { param($ok, $bad) & $engine.Children (New-TestRoot) $ok $bad }
@@ -409,6 +432,13 @@ Check 'items: a folder the service cannot read yet says so in the note and has n
     $folder = New-TestFolderNode 9
     $r = Invoke-Call { param($ok, $bad) & $engine.Items $folder $null $ok $bad }
     Assert-That ($r.Got.Rows.Count -eq 0 -and $r.Got.Note -like 'Not ready*') "note: $($r.Got.Note)"
+}
+Check 'items: a note of the listing (items that are not messages) is given to the page as information' {
+    $script:Stub.Page = New-TestPage 2 ''
+    $script:Stub.Page.Notes.Add('2 item(s) are not messages')
+    $folder = New-TestFolderNode 2
+    $r = Invoke-Call { param($ok, $bad) & $engine.Items $folder $null $ok $bad }
+    Assert-That ($r.Got.Rows.Count -eq 2 -and $r.Got.Note -eq '2 item(s) are not messages' -and $r.Got.NoteKind -eq 'info') "note: $($r.Got.Note) ($($r.Got.NoteKind))"
 }
 Check 'items: a message without a date or a size is a row all the same' {
     $script:Stub.Page = New-TestPage 1 ''
@@ -783,6 +813,55 @@ foreach ($count in 0, 1, 2) {
             try { $ro.SetPreview([long]$items.Got.Rows[0].Tag.Key, [MailboxTransfer.StorePreview]@{ ItemKey = [long]$items.Got.Rows[0].Tag.Key; Subject = 'A subject'; From = 'Alice'; To = 'Bob'; MessageClass = 'IPM.Note'; AttachmentNames = ''; BodyPreview = 'Hello' }) } catch { } finally { $ro.Dispose() }
         }
     }
+}
+Check 'store: what is ticked in a store is a selection file of its mailbox: a folder with the folders below it, a folder alone, picked messages' {
+    $dir = Join-Path $Work ('storeticks-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $store = [MailboxTransfer.ExportStore]::Create($dir, 'test', 'tests')
+    try {
+        $store.UpsertMailbox([MailboxTransfer.StoreMailbox]@{ Id = 'mb1'; Kind = 'Archive'; Upn = 'mb1@contoso.test'; DisplayName = 'mb1' }) | Out-Null
+        $store.UpsertFolders(@(foreach ($f in 'inbox', 'sent', 'old') { [MailboxTransfer.StoreFolder]@{ MailboxId = 'mb1'; FolderId = $f; DisplayName = $f; SourceItemCount = 2; SourceSize = 3000 } })) | Out-Null
+        $store.UpsertItems(@(1..2 | ForEach-Object { [MailboxTransfer.StoreItemEntry]@{ MailboxId = 'mb1'; ItemId = "item$_"; FolderId = 'inbox'; ChangeKey = "c$_"; ItemType = 'IPM.Note'; Size = 1000 * $_ } })) | Out-Null
+    } finally { $store.Dispose() }
+    $root = (Open-Test 'store' $dir).Got.Roots[0]
+    $node = @{}; foreach ($n in $root.Children) { $node[$n.Id] = $n }
+    $page = Invoke-Call { param($ok, $bad) & $engine.SourceItems $root $node['inbox'] $null $ok $bad }
+    $row = @($page.Got.Rows | Where-Object { $_.SizeBytes -eq 2000 })[0]
+    $node['inbox'].PickRows[$row.Id] = $row.Tag
+    $selection = [pscustomobject]@{ Entries = @(@{ Node = $node['old']; Kind = 'tree' }, @{ Node = $node['sent']; Kind = 'own' }, @{ Node = $node['inbox']; Kind = 'picks' }) }
+    $path = Join-Path $Work ('sel-' + [guid]::NewGuid().ToString('N') + '.json')
+    $r = Invoke-Call { param($ok, $bad) Save-MbtGuiSelectionFile -Selection $selection -Path $path -OnDone $ok -OnError $bad }
+    Assert-That ($r.Calls -eq 1 -and -not $r.Err) "OnDone $($r.Calls), OnError $($r.Err)"
+    $saved = Read-MbtBrowseSelection -Path $path
+    Assert-That ($saved.Kind -eq 'Archive' -and $saved.MailboxId -eq 'mb1') "the mailbox: $($saved.Kind) $($saved.MailboxId)"
+    Assert-Equal @($saved.Entries | ForEach-Object { "$($_.FolderId) $($_.FolderPath) $($_.IncludeSubfolders) $(@($_.Items | Where-Object { $_ } | ForEach-Object Id) -join ',')".Trim() }) @('old old True', 'sent sent False', 'inbox inbox False item2') 'the entries'
+}
+Check 'store: the plan of an import and the import itself take the same selection file, only when something is ticked' {
+    $dir = Join-Path $Work ('storeplan-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $store = [MailboxTransfer.ExportStore]::Create($dir, 'test', 'tests')
+    try {
+        $store.UpsertMailbox([MailboxTransfer.StoreMailbox]@{ Id = 'mb1'; Kind = 'Primary'; Upn = 'mb1@contoso.test'; DisplayName = 'mb1' }) | Out-Null
+        $store.UpsertFolders(@(foreach ($f in 'inbox', 'old') { [MailboxTransfer.StoreFolder]@{ MailboxId = 'mb1'; FolderId = $f; DisplayName = $f; SourceItemCount = 2; SourceSize = 3000 } })) | Out-Null
+    } finally { $store.Dispose() }
+    $root = (Open-Test 'store' $dir).Got.Roots[0]
+    $g = $script:Gui; $s = $g.S
+    $kept = @{}; foreach ($k in 'Task', 'ImSrc', 'ImPath', 'ImSelMode', 'TgtName') { $kept[$k] = $s[$k] }
+    $starts = @{ Start = (Get-Item Function:\Start-MbtGuiProcess).ScriptBlock; Move = (Get-Item Function:\Move-MbtGuiStep).ScriptBlock; Busy = (Get-Item Function:\Set-MbtGuiPrimaryBusy).ScriptBlock }
+    $commands = [Collections.Generic.List[object]]::new()
+    try {
+        Set-Item Function:script:Start-MbtGuiProcess { param($Job) $commands.Add($Job.Queue.Dequeue()); return $true }.GetNewClosure()
+        Set-Item Function:script:Move-MbtGuiStep { param($By) }
+        Set-Item Function:script:Set-MbtGuiPrimaryBusy { param($Text, $Footer) }
+        $s.Task = 'import'; $s.ImSrc = 'store'; $s.ImPath = $dir; $s.TgtName = 'Imported'; $g.Browsers['import'] = @{ Roots = @($root) }
+        (@($root.Children) | Where-Object Id -EQ 'old').Check = $true
+        foreach ($mode in 'ticks', 'all') { $s.ImSelMode = $mode; Start-MbtGuiPlanCheck; Start-MbtGuiRun }
+    } finally {
+        Set-Item Function:script:Start-MbtGuiProcess $starts.Start; Set-Item Function:script:Move-MbtGuiStep $starts.Move; Set-Item Function:script:Set-MbtGuiPrimaryBusy $starts.Busy
+        foreach ($k in $kept.Keys) { $s[$k] = $kept[$k] }; $g.Browsers.Remove('import'); $g.PlanJob = $null; $g.Job = $null; $g.Run = $null
+    }
+    $files = @($commands | ForEach-Object { $i = [array]::IndexOf([string[]]$_.Arguments, '-SelectionFile'); if ($i -ge 0) { [string]$_.Arguments[$i + 1] } else { '' } })
+    Assert-That ($files.Count -eq 4 -and $files[0] -and $files[0] -eq $files[1]) "the plan and the import: $($files -join ' | ')"
+    Assert-Equal $files[2..3] @('', '') 'everything'
+    Assert-Equal @((Read-MbtBrowseSelection -Path $files[0]).Entries | ForEach-Object FolderPath) @('old') 'what is ticked'
 }
 Check 'store: the preview of a message the store holds is one object the pane reads' {
     $dir = Join-Path $Work ('storeprev-' + [guid]::NewGuid().ToString('N').Substring(0, 8))

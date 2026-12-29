@@ -1,10 +1,10 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5f: export store -> PST files (the real folder tree, split by size, resumable)
+//  Mailbox Transfer - engine: export store -> PST files (the real folder tree, split by size, resumable)
 // -----------------------------------------------------------------------------
 //    PstExportOptions     what to convert (mailboxes, selection), where, how big a PST may be, merge of the auxiliary archives
 //    PstExporter.Plan     read only: locations, folders, item counts, announced sizes, estimated number of PST files
 //    PstExporter.Run      writes <name>.pst, <name>-002.pst, ... and <name>.manifest.json; resumes an interrupted run
-//    PstExportSelection   a browse selection (BrowseSelection) turned into folder keys / item keys of a store
+//    StoreSelection       a browse selection (BrowseSelection) turned into folder keys / item keys of a store
 //    PstWellKnown         the standard folders of a mailbox (Inbox, Sent Items, Calendar...) recognised by name, for their container class and order
 //
 //  The engine writes nothing to the console: progress goes through IProgress<PstExportProgress>, cancellation through a
@@ -381,7 +381,7 @@ namespace MailboxTransfer
     //  A browse selection -> keys of the store
     // ---------------------------------------------------------------------------------------------
 
-    public sealed class PstExportSelection
+    public sealed class StoreSelection
     {
         public HashSet<long> FolderKeys = new HashSet<long>();
         public HashSet<long> ItemKeys = new HashSet<long>();
@@ -393,9 +393,9 @@ namespace MailboxTransfer
         /// the main archive and in the auxiliary archives), else by its path in a mailbox of the same kind; its subfolders by path when asked; the
         /// selected items by id. An entry the store does not know is a problem, not an error.
         /// </summary>
-        public static PstExportSelection Resolve(ExportStore store, BrowseSelection selection)
+        public static StoreSelection Resolve(ExportStore store, BrowseSelection selection)
         {
-            var r = new PstExportSelection();
+            var r = new StoreSelection();
             var boxes = store.GetMailboxes();
             var folders = new Dictionary<string, List<StoreFolder>>(StringComparer.OrdinalIgnoreCase);
             foreach (StoreMailbox m in boxes) folders[m.Id] = store.GetFolders(m.Id);

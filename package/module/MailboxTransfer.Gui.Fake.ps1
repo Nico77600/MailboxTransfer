@@ -45,13 +45,18 @@ function Get-MbtGuiFakeTree {
     <# A mailbox with its two places: Primary and Archive (the part of the archive that Microsoft is still filling is merged into the Archive tree). -Recoverable: with Recoverable Items (the box "Include deleted items"). #>
     param([switch]$Recoverable)
     $f = { param($id, $name, $glyph, $count, $gib, $kids = @()) New-MbtGuiFakeNode -Id $id -Name $name -Glyph $glyph -Count $count -SizeGiB $gib -Kids $kids }
-    $deleted = @()
-    if ($Recoverable) { $deleted = @(& $f 'rec' 'Recoverable Items' folder 0 0 @((& $f 'rec-del' 'Deletions' trash 24 0.12), (& $f 'rec-pur' 'Purges' trash 4 0.02), (& $f 'rec-ver' 'Versions' folder 0 0), (& $f 'rec-dis' 'DiscoveryHolds' folder 0 0))) }
+    $deleted = @(); $deletedOld = @()
+    if ($Recoverable) {
+        $deleted = @(& $f 'rec' 'Recoverable Items' trash 0 0 @((& $f 'rec-del' 'Deletions' folder 24 0.12), (& $f 'rec-pur' 'Purges' folder 4 0.02), (& $f 'rec-ver' 'Versions' folder 0 0), (& $f 'rec-dis' 'DiscoveryHolds' folder 0 0)))
+        $deletedOld = @(& $f 'rea' 'Recoverable Items' trash 0 0 @((& $f 'rea-del' 'Deletions' folder 118 0.4), (& $f 'rea-pur' 'Purges' folder 12 0.05), (& $f 'rea-ver' 'Versions' folder 0 0)))
+        foreach ($n in @($deleted) + @($deletedOld)) { $n.IsRecoverable = $true; $n.Sub = 'Deleted mail that Exchange still keeps' }
+    }
     $primary = New-MbtGuiFakeNode -Id 'r-p' -Name 'Adele Vance - Primary mailbox' -Glyph person -Count 0 -SizeGiB 0 -Root -Kind primary -Sub 'adele.vance@contoso.com' -Kids @(
+        $deleted
         (& $f 'inbox' 'Inbox' mail 1284 2.1 @((& $f 'projects' 'Projects' folder 598 1.4 @((& $f 'p-c' 'Contoso Rollout' folder 410 1.0), (& $f 'p-f' 'Fabrikam Pilot' folder 188 0.4)))))
-        (& $f 'sent' 'Sent Items' send 842 1.2), (& $f 'drafts' 'Drafts' pencil 3 0.02), (& $f 'cal' 'Calendar' cal 214 0.05), (& $f 'contacts' 'Contacts' people 96 0.01), (& $f 'del' 'Deleted Items' trash 57 0.2)
-        $deleted)
+        (& $f 'sent' 'Sent Items' send 842 1.2), (& $f 'drafts' 'Drafts' pencil 3 0.02), (& $f 'cal' 'Calendar' cal 214 0.05), (& $f 'contacts' 'Contacts' people 96 0.01), (& $f 'del' 'Deleted Items' trash 57 0.2))
     $archive = New-MbtGuiFakeNode -Id 'r-a' -Name 'Archive' -Glyph archive -Count 0 -SizeGiB 0 -Root -Kind archive -Sub 'In-Place Archive' -Kids @(
+        $deletedOld
         (& $f 'old' 'Old Mail' folder 9210 31.4 @((& $f 'y19' '2019' folder 3120 10.1), (& $f 'y20' '2020' folder 3380 11.7), (& $f 'y21' '2021' folder 2710 9.6), (& $f 'x-18' '2018' folder 204 -1), (& $f 'x-17' '2017' folder 74 -1)))
         (& $f 'fin' 'Finance' folder 860 3.9 @((& $f 'fin-b' 'Budgets' folder 212 0.9))))
     # what Microsoft keeps in another part of a very big archive (2018, 2017) appears in the Archive tree at its path: its details come after the export
@@ -211,7 +216,9 @@ function New-MbtGuiFakeEngine {
         if ($hasArchive) { $locs += [pscustomobject]@{ Kind = 'Archive'; Label = 'Archive'; Hint = 'The In-Place archive. Counts appear as you open folders.'; Root = 'r-a'; MailboxId = "EWS:$Address#archive"; Filling = $false } }
         & $OnDone ([pscustomobject]@{ Account = $(if ($User) { $User } else { Get-MbtGuiWindowsAccount }); Url = "https://$(Get-MbtGuiServerHost $Server)/EWS/Exchange.asmx"; Locations = $locs; Archive = [pscustomobject]@{ State = $(if ($hasArchive) { 'Known' } else { 'None' }); Detail = '' } }) }.GetNewClosure()
     $engine.ExchangeDisconnect = { }
-    $engine.Children = { param($Node, $OnDone, $OnError) & $OnDone @() }
+    $engine.Children = { param($Node, $OnDone, $OnError)
+        $same = Get-MbtGuiFakeTree -Recoverable:([bool]$script:Gui.S.RecoverableItems) | Where-Object { $Node.IsRoot -and $_.Id -eq $Node.Id } | Select-Object -First 1
+        & $OnDone $(if ($same) { @($same.Children) } else { @() }) @() }
     $engine.Items = { param($Node, $Token, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Rows = (Get-MbtGuiFakeItems $Node); Next = $null; Total = $Node.Count; Note = $null }) }
     $engine.Preview = { param($Row, $Node, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakePreview $Row $Node) }
     $engine.OpenSource = { param($Kind, $Path, $OnDone, $OnError)
@@ -330,8 +337,8 @@ function New-MbtGuiFakeEngine {
 # SIG # Begin signature block
 # MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAxgFmV/CCaY5Hr
-# dU7fko0Bv90NymymNRBWxzEat5iO36CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBKrzjAhBUHUiij
+# xrjhMphI4yQX1kRKvJG1VGe5cirunqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -408,23 +415,23 @@ function New-MbtGuiFakeEngine {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCr77lGWDPI
-# +lP2I27ZH7IhKuRTZF19xTe2wN6jksKevjANBgkqhkiG9w0BAQEFAASCAgBkLzse
-# zAAkbHnF7Cvx5YQslNrYHx77V6uyTOS7a0r4XwZpdsw4FqoM8oFnioXVaXsSV7f/
-# 1EdaPlmTBYequJRIeWBIRtcTuboFDLaf7+Iq06P9vchAiwx3zs3g2kAh493VJTv4
-# yPMOcf45UPAyDIHqiDLHRtaLaBdt/LTqQQ+LS4kpQ4LqXcIJMSYfsp+A8KdpXb62
-# HdUHtFTTJeC6Eq4QkxvK5NbsaPEP6FzsA0UxdR9vrUpUqX68NVa5uZVc1QqvsFk8
-# 7SFzhRnuWGZZu11LMXukXSe4enmpNE85L6GBE7oJew0RGdgHqgdxCPiE/tm2U0im
-# 77p3x1ZGXd7A39JqBjMj+ZsEt7t/nCoxSauu20mCJW3LWTYeoGA1ewCb2q8FnC/h
-# RXSABpjpJZqj+ZMNJ7lpK/DKxomhm+4SzPcV8LbqEtKkp/+87E6b5aa7mp11dk0b
-# FMzQ4M4wwXzWnQHdcFIeuFEWg0QzHAGxy1hCEane2LbzGoD5m9ZQ9f2Qxzv6trSf
-# M4If2ygNJLz9kRFsBCuViB14x7UIFyajJXhmsCTUtK0Ja7BoaonSoAVifLHm4+2/
-# J7nZKIPHE9VpvkHZ21eYnWaJAZEUZjjg9kx8fIaGXPJrdK7Vunhi935y1crdD8HY
-# Du06yC/xMC3oMKGo7QlMxIaaRcLB2TTs4OL1qqGCFLowghS2BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAmOjeyauf3
+# QVK3qTGPX6Tf+bidW+N4bT5bi0NsHxAwDDANBgkqhkiG9w0BAQEFAASCAgCdLMc7
+# yja+nYUQ981wErIvzkmMPBDRFbGj34guDkTezA6TNIQJDOfrBj8zo7HaGrET+DZ5
+# BBtI4GvWeCZVz1QkQ5us11/CXAG2Ywagwjp0XDr6wR1TSJ7XvDFMu28zB/mqSGRh
+# 6zEulhPGR2quvlAtHv33SAIetoOOjfM/9sM/iOWp8bCHxnLf9wtQHoK9qV0JTSLB
+# 618aICl7f+0IBiWsBHo/YVKrHK8vT4DcjfBOtM4WOyHnLZF7JGVCnWDfjem+Ck6Z
+# D2TJkm7uSFn49DwRlFfxwFaMsJnVCIwT90c1J0GZHMS96j0un6xac1N0K8l1E5Kd
+# wzZ8o8EjxvWmeYefasy5cr0vplQGFXPH7kmOMgg2ddUqpux25t3EQnCKiVyJa1F8
+# PcCpjqKW5GICAL2u2/GlNMrbcK3RrQC6Yjy2ngVzv/vgkgTlzlr0oO20NMWvibrO
+# rlzqNaD6z0TG5sK6Pc7V3xV1yjsnNztjkWdKotGohkwdDAHh8Cf8kzLf4PkeS0NG
+# 7ELLMt4T7yPeOjtxoOnfOQpeM8vvHxn6c9M2nJE6VllSDcyDK3uLTj/3ZCcmfjt5
+# IiqhrpRHO1Zi2Egt4068NeJLVYpa9JfiCBddy++mOTOFfJhRmbW3yEeKxc/XZ9wH
+# RYHg0C7H7U9HHK9iZB26yfd1ncLy8j3Pn4Jc3aGCFLowghS2BgorBgEEAYI3AwMB
 # MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgngoUs0j/SYpRc7Zt7+7RFXOaO3Alo92fGteyT7vS0sECCDhwpCq7lWN4
-# GA8yMDI2MTIxMTA3MjQyMFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgqfDVTqJjZ9r6obuo4g0ZubHODa9YYfqpbUCkp9q5U9UCCDod556JO8U/
+# GA8yMDI2MTIyOTA4MjkwMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -523,13 +530,13 @@ function New-MbtGuiFakeEngine {
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDIwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgqMKJ9UY82BegpDPEHttNrAxqp0KT
-# rzqGll2a5cHzYrgwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTAxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg2lvcHTZMXKIoDpR8UnguQE17LeUE
+# dIkh3nfTOnKiKqcwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIAZLJ21nwKVd
-# 4LPniQAhCfV7kBITGbOkXmluHe+YtzoZAiBb3/ItsL5NG7PFTNuwivCPYMqqgSM/
-# eAlbG6z6hW/l1A==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIFdpxsVBivrT
+# 9xc6S4bKx8EINY8PaAYZ4JDw1dRWxMB3AiAXXRcPr3PU0MODZDGNznfhHt98yt6g
+# X0ZCmdngiM5iFQ==
 # SIG # End signature block

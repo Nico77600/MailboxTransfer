@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5j: import from PST - journal and job
+//  Mailbox Transfer - engine: import from PST - journal and job
 // -----------------------------------------------------------------------------
 //  Creation only: nothing is ever replaced, moved or deleted in the target. The items come straight from the PST (no copy in a store):
 //  each one is read with PstReader, made ready for importItem (FxImportStream) and streamed as base64 into the request (bounded memory).
@@ -27,7 +27,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 

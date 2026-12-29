@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 19: copy folders and messages of a PST into new PST files (PST -> PST)
+//  Mailbox Transfer - engine: copy folders and messages of a PST into new PST files (PST -> PST)
 // -----------------------------------------------------------------------------
 //  PstCopier.Plan   what would be copied: folders, items, an estimate of the size and of the number of files (reads the folder tree and the contents tables only)
 //  PstCopier.Run    reads each chosen message with PstReader and writes it with PstWriter (our own writer), split on item boundaries at MaxPartBytes
@@ -62,7 +62,6 @@ namespace MailboxTransfer
         public long EstimatedBytes;
         public int EstimatedParts;
         public List<string> Notes = new List<string>();
-        public int FoldersChosen { get { return Folders.Count; } }
     }
 
     public sealed class PstCopyResult

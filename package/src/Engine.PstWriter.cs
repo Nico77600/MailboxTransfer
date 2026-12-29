@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 5d: MS-PST writer, Messaging layer (message store, folders, messages, named properties)
+//  Mailbox Transfer - engine: MS-PST writer, Messaging layer (message store, folders, messages, named properties)
 // -----------------------------------------------------------------------------
 //    PstConvert      FxProperty <-> PstProp (strings in UTF-16 without terminator, Boolean on one byte, string8 turned into Unicode)
 //    PstNameMap      the Name-to-ID map (2.4.7): GUID stream, entry stream, string stream, hash buckets; ids 0x8000+ per PST
@@ -241,7 +241,6 @@ namespace MailboxTransfer
         internal byte[] ReplId = Guid.NewGuid().ToByteArray();
         public string Name { get; internal set; }
         public string ContainerClass { get; internal set; }
-        public int MessageCount { get { return ContentCount; } }
         public uint FolderNid { get { return Nid; } }
     }
 
@@ -293,7 +292,6 @@ namespace MailboxTransfer
         readonly List<PstFolder> _folders = new List<PstFolder>();
         readonly Random _rnd = new Random();
         public readonly PstFolder Root, IpmSubtree, DeletedItems, SearchRoot;
-        PstFolder _spam;
         readonly List<KeyValuePair<byte[], uint>> _hmp = new List<KeyValuePair<byte[], uint>>();
         long _pendingBytes;
         bool _closed;
@@ -312,7 +310,7 @@ namespace MailboxTransfer
             IpmSubtree = NewFolder(Root, !string.IsNullOrEmpty(_opts.IpmSubtreeName) ? _opts.IpmSubtreeName : _displayName.Length > 0 ? _displayName : "Top of Personal Folders", null, 0, false);
             SearchRoot = NewFolder(Root, "Search Root", null, 0, false);
             DeletedItems = NewFolder(IpmSubtree, "Deleted Items", "IPF.Note", 0, false);
-            if (_opts.SpamSearchFolder) _spam = NewFolder(Root, "SPAM Search Folder 2", null, PstFormat.Nid(PstFormat.NtSearchFolder, 0x111), true);
+            if (_opts.SpamSearchFolder) NewFolder(Root, "SPAM Search Folder 2", null, PstFormat.Nid(PstFormat.NtSearchFolder, 0x111), true);
         }
 
         public static PstWriter Create(string path, string displayName) { return new PstWriter(path, displayName, null); }
@@ -416,7 +414,7 @@ namespace MailboxTransfer
             return n;
         }
 
-        Built BuildMessage(FxMessage m, bool embedded)
+        Built BuildMessage(FxMessage m)
         {
             List<PstProp> props = ConvertProps(m.Properties, false);
             long size = 0;
@@ -475,7 +473,7 @@ namespace MailboxTransfer
                     long asize = 0;
                     if (a.Embedded != null)
                     {
-                        Built eb = BuildMessage(a.Embedded, true);
+                        Built eb = BuildMessage(a.Embedded);
                         ap.RemoveAll(x => x.Id == 0x3701);
                         ap.Add(new PstProp { Id = 0x3701, Type = 0x000D, Object = eb.Node, ObjectSize = eb.Node.TotalLength, ObjectNid = Fault("embedded-nid-type") ? 0 : PstFormat.Nid(PstFormat.NtNormalMessage, ++_ndb.Rgnid[PstFormat.NtNormalMessage]) });
                         asize = eb.Node.TotalLength;
@@ -597,7 +595,7 @@ namespace MailboxTransfer
             if (_closed) throw new InvalidOperationException("The PST is closed.");
             if (folder == null) throw new ArgumentNullException("folder");
             if (folder.IsSearchFolder) throw new ArgumentException("Messages cannot be added to a search folder.");
-            Built b = BuildMessage(message, false);
+            Built b = BuildMessage(message);
             uint nid = b.Fai
                 ? PstFormat.Nid(PstFormat.NtAssocMessage, ++_ndb.Rgnid[PstFormat.NtAssocMessage])
                 : PstFormat.Nid(PstFormat.NtNormalMessage, ++_ndb.Rgnid[PstFormat.NtNormalMessage]);

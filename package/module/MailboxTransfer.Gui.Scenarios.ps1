@@ -20,7 +20,7 @@ function Get-MbtGuiScenarioName {
         'RepairFromDamaged', 'RepairFromClean', 'RepairTo', 'RepairPlan', 'DoneRepair', 'Open',
         'ImportFromChoice', 'ImportPlanChoice', 'DoneImportRefused', 'OpenPreview', 'CopyTo', 'CopyPlan', 'DoneCopy', 'ExportPlanShared', 'Setup', 'SetupApplication', 'TaskWhat', 'ExportToMore', 'ExportPlanExpert', 'ImportPlanTicked', 'ImportPlanChanged', 'ExportPlanChecking', 'RunExportPreparing', 'ExportFromPeriod', 'ExportFromPeriodOpen', 'ExportPlanPeriod', 'RunExportPeriod', 'DoneExportPeriod',
         'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial',
-        'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
+        'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportFromDeletedItems', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
         'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer',
         'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer')
 }
@@ -227,7 +227,7 @@ function New-MbtGuiScenarioDone {
     }
     if ($Period -and $Task -eq 'export') {
         $dateNote = switch ($PeriodDate) {
-            'arrival' { 'arrival date in the mailbox (the date the item arrived in this mailbox, not the received date): the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant Mail.Read (or Mail.ReadBasic) to the application and sign in again' }
+            'arrival' { 'arrival date in the mailbox (the date the item arrived in this mailbox, not the received date): the token has neither Mail.Read nor Mail.ReadBasic, so the Mail API cannot give the received date: grant the application the delegated permission Mail.Read (or Mail.ReadBasic) and sign in again' }
             'mixed' { 'received date of the messages; 2 folder(s) filtered on the arrival date: ''Recoverable Items/Purges'' (the Mail API answered HTTP 404 ErrorItemNotFound); ''Archive/Old projects'' (the Mail API answered HTTP 403 ErrorAccessDenied)' }
             default { 'received date of the messages; 212 item(s) that are not messages (calendar items, contacts, tasks, notes) have no received date: their arrival date decided' }
         }
@@ -345,8 +345,8 @@ function Initialize-MbtGuiScenarioExchangeSource {
 }
 
 function Initialize-MbtGuiScenarioCopy {
-    <# A copy to another mailbox: a shared mailbox is read, the signed-in account receives, the folder is named. -Ticks: the ticks, in one place. -Application: the application signs in, the target is typed. -Archive: the target is the archive. #>
-    param([switch]$Ticks, [switch]$Application, [switch]$Archive, [switch]$Both, [switch]$Everything, [ValidateSet('Known', 'None', 'Unknown')][string]$TargetArchive = 'Known')
+    <# A copy to another mailbox: a shared mailbox is read, the signed-in account receives, the folder is named. -Ticks: the ticks, in one place. -Archive: the target is the archive. #>
+    param([switch]$Ticks, [switch]$Archive, [switch]$Both, [switch]$Everything, [ValidateSet('Known', 'None', 'Unknown')][string]$TargetArchive = 'Known')
     $g = $script:Gui; $s = $g.S
     # "Copy to another mailbox" is a task of the application: the pages of its scenarios are the ones of that sign-in
     if ($Both) { Initialize-MbtGuiScenarioExport -Ticks -BothPlaces -Everything:$Everything }
@@ -475,7 +475,7 @@ function Set-MbtGuiScenario {
         'CopyMailboxFrom' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
         'CopyMailboxFromSeveralPlaces' { Initialize-MbtGuiScenarioExport -Ticks; $s.Task = 'mailcopy'; $s.Sel = 'mailcopy'; $s.AuthMode = 'app'; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'exFrom'); Show-MbtGuiPage }
         'CopyMailboxTo' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
-        'CopyMailboxToApplication' { Initialize-MbtGuiScenarioCopy -Ticks -Application; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
+        'CopyMailboxToApplication' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxToSame' { Initialize-MbtGuiScenarioCopy -Ticks; $s.McTarget = $s.Mailbox; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxToArchive' { Initialize-MbtGuiScenarioCopy -Ticks -Archive; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcTo'); Show-MbtGuiPage }
         'CopyMailboxPlan' { Initialize-MbtGuiScenarioCopy -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'mailcopy' 'mcPlan'); Show-MbtGuiPage }
@@ -498,6 +498,19 @@ function Set-MbtGuiScenario {
         'ExportFromOtherMailboxArchiveUnknown' { Initialize-MbtGuiScenarioExport -Ticks -Shared projects@contoso.com -Application -Archive Unknown; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromOtherMailboxDelegated' { Initialize-MbtGuiScenarioExport -Ticks -Shared projects@contoso.com; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromEverything' { Initialize-MbtGuiScenarioExport; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
+        'ExportFromDeletedItems' {
+            Initialize-MbtGuiScenarioExport -Ticks; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage
+            Set-MbtGuiRecoverable $true
+            $browser = Get-MbtGuiBrowser 'export'
+            $nodes = @($browser.Roots[0].Descendants())
+            ($nodes | Where-Object { $_.Id -eq 'inbox' }).IsExpanded = $false
+            ($nodes | Where-Object { $_.Id -eq 'rec' }).IsExpanded = $true
+            $deletions = $nodes | Where-Object { $_.Id -eq 'rec-del' }
+            $browser.C.FolderTree.UpdateLayout()   # the tree draws the folders just opened: only a drawn folder can be selected
+            $deletions.IsSelected = $true
+            Open-MbtGuiFolder $deletions
+            $browser.C.MessageList.SelectedIndex = 0
+        }
         'ExportFromEverythingTicksIgnored' { Initialize-MbtGuiScenarioExport -Ticks -Everything; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage; Update-MbtGuiBrowseTrays }
         'ExportFromEverythingNoPlace' { Initialize-MbtGuiScenarioExport -Kinds None; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
         'ExportFromEverythingArchive' { Initialize-MbtGuiScenarioExport -Kinds Archive; $s.Step = (Get-MbtGuiScenarioStep 'export' 'exFrom'); Show-MbtGuiPage }
@@ -605,18 +618,6 @@ function Expand-MbtGuiScenarioFold {
     $script:Gui.Window.Content.UpdateLayout()
 }
 
-function Get-MbtGuiFlowShots {
-    <# The screens of the flow of the console, in order: the file name and the scenario that draws it. #>
-    @(
-        @{ File = '01-setup'; Scenario = 'Setup' }, @{ File = '02-task-what'; Scenario = 'TaskWhat' }, @{ File = '03-task-from'; Scenario = 'ExportFrom' }, @{ File = '04-task-to'; Scenario = 'ExportTo' }
-        @{ File = '05-verify-export'; Scenario = 'ExportPlan' }, @{ File = '06-verify-import-unticked'; Scenario = 'ImportPlan' }, @{ File = '07-verify-import-ticked'; Scenario = 'ImportPlanTicked' }
-        @{ File = '08-run-export'; Scenario = 'RunExport' }, @{ File = '09-next-export-complete'; Scenario = 'DoneExportComplete' }, @{ File = '10-next-import-partial'; Scenario = 'DoneImportPartial' }
-        @{ File = '11-setup-application'; Scenario = 'SetupApplication' }, @{ File = '12-task-from-signed-out'; Scenario = 'ExportFromSignedOut' }, @{ File = '13-task-to-more-options'; Scenario = 'ExportToMore' }
-        @{ File = '14-verify-export-expert'; Scenario = 'ExportPlanExpert' }, @{ File = '15-repair-from-damaged'; Scenario = 'RepairFromDamaged' }, @{ File = '16-verify-repair'; Scenario = 'RepairPlan' }
-        @{ File = '17-next-repair-complete'; Scenario = 'DoneRepair' }, @{ File = '18-task-from-copy'; Scenario = 'CopyMailboxFrom' }, @{ File = '19-task-to-copy'; Scenario = 'CopyMailboxTo' }, @{ File = '20-verify-copy'; Scenario = 'CopyMailboxPlanTicked' }
-        @{ File = '21-run-copy'; Scenario = 'RunCopyMailbox' }, @{ File = '22-next-copy-complete'; Scenario = 'DoneCopyMailbox' }
-    )
-}
 function Set-MbtGuiScenarioTicks {
     <# Ticks folders of a browser by node id (a whole folder, with what is below it). #>
     param([string]$Use, [string[]]$Ids)
@@ -641,10 +642,10 @@ function Initialize-MbtGuiScenarioSignIn {
 }
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCATaQWgK1LhqDw9
-# rXyjtIeMrh+L2URtLlMfEwTqXOROH6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAol+D+B3FF1ED1
+# mCA6VHV4kH+zXx0gk2M/Ni5i7bj8r6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -716,28 +717,28 @@ function Initialize-MbtGuiScenarioSignIn {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCjevwQFhS9
-# /zkZLmf19xIkcHyzIfUP++/O4TQYpIGTtjANBgkqhkiG9w0BAQEFAASCAgB1tynk
-# rbiULrV9WVfz02p0UQbhwosYjPZShrG5boJTaQpOJdvOwKWSgnl2/LVzPi0Exnd8
-# ldGPQHSLOD9PsPozKORCg22tA0J+7ZA+uXHUEwKM6dcdq+F42CWatkBhuQQlvH4A
-# AejgfV2L9Ct+rURstySyQKv/fTlhSEDyAxrkQQkc+apjQSPbXXmWH5ffqv6JoO//
-# J7jwc0cWzw9fSU9GnSOQ8qDjf+4Snuq22J6h9jSO6TlkcNvgtxDHOFN9o8K7XVoI
-# oUg5KC57dLDu1hugZWzbvVuwokiW30daiA74UG1Ur6MkJngzGrJycq3w92gI7FL+
-# 4dmtmPekDZFHOH1njgqFAMHnopUpSSqGgGZmJ/DB+5c5M+8k8BQ7fTTsbfxg4EFx
-# OqlLjHAIdDF+BuW5a3vkEufb+uMVmiVYA5nYzX48zGzDJePr/iOCZNgS6R8zzXu2
-# a8ZkHuSzCHPnMRqSpZAsL4oNCJ1gN9CrMbSQampSosO82RLguYnYZj/m30gS7+y+
-# w/B+4Wpew3Tp8ALFVu4baE053UvEkIl0PqXPNCUS/Tkb/eRvEJhJEx8g84ELWCI+
-# ye3RIkupV3YLZBCauQ8r0Wm7zdQbAVebFQrA+g3gmKDZAryWgmVYPLl9eEA1Txhi
-# qSJXkFN80wVPpKKWNSRadoQmh6RPBryGaU21yKGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAKY0AUZ4wo
+# RXK9YZAAoc23Y2Q2pSl4z3sImF7ZiSEFOjANBgkqhkiG9w0BAQEFAASCAgCMPMU+
+# DsvahuDk+GfcFxwIrR4iddcasIvsIsujv1xjme9ZrFOOFz3JRPJ0Ae61YOowZsFR
+# BJkphceh02DVEkYxnEiEUnAdFzw0rzUCVJ6M7kpGzyP2QbeFotKn7jjTcxOCrRT4
+# wTAMAQ/78oz7C1bUgRgNtwiB8+ZV4JVqw3z0lcuT/Y8azh1w2z6VOHgrRMCBTGIX
+# rsMeQCmUTJbvCm2b51eNH5BSw8COVPJ1R3u3EmzoK2zYz2YdvMR02cMqJ1l7asJv
+# zDXnE9qmEPsVubPSj0CY60p8ZqBZZn+VLG0PIYUQuveE1gw3LwPi8xTF6c0jrltk
+# lXkZ2oG143pMQpbICjhiloDsiSZtRFsJmScZFpTZsdwNhUjr7ckwhYAURodk4mRD
+# uHXFDNYfB14Tme2/caNJ/acUiNM70SetqXGXCnoaSzalKOkVY4Ln49AHPSXxo4SU
+# Kq7n+/Ofs2G8QgDouk1E/V5vBkvM5mWknk4+oAxUncQ0Bf4nZl1M0LcaGH1GQxUC
+# +4w8FxhmO5lgAsAg/7cceo2FwsxmlTWxorwJbXejNotoxGXKj4w3cegajyQUQlVq
+# zVtEGX/hWfhECZ0YqfX7AC32IY20Ydu0xNyoBuTnpwCcXJcVlUSr5mcDjMFynfEP
+# QEAY5z9+0OKEn32/Jdbw22Mf0VKliosWtT9IM6GCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg50fAfQwCQFUH7QfAk1vZKFKeZb+zCmjqm3QBa07lA3YCCB8+1CdlRks4
-# GA8yMDI2MTIxMTA3MjQyM1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgPHsr629/5QHvbZ5s7LT5lNb52QSckwVwdL8+brRutWwCCB7hxn7yAtWb
+# GA8yMDI2MTIyOTA4MjkwNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -831,18 +832,18 @@ function Initialize-MbtGuiScenarioSignIn {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDIzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg+a5yqNimy4IlskRxPHyboIGjsSDK
-# dTVvPx21kqMfNgswgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTA1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgxzHJ0iPIv5uiQ5adK8Yaxgz3/9FJ
+# bOtXfcpykDdfpk0wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIE8CdKgqoRNs
-# ny39bz0LJLsjCMejP8KHWIZAhpKsssogAiAbyVVlekjwCQqfSZBdpXoHW1hSTdsh
-# LmTWZEKj2QF0fw==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIH3Q8p9z0vG3
+# r4FVjoRRzrqAss2f6A0DnwxntimhtfZiAiEAzc0B++hm3mC86jMgmxZoBz3/BYsL
+# gBqUjWQ14DmGQMc=
 # SIG # End signature block

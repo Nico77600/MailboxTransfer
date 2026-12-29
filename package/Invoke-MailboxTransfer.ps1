@@ -366,6 +366,8 @@
     stops the run before anything is exported. With -WhatIf only the plan is printed. A file written by the console for several locations
     (the primary mailbox, the archive, an auxiliary archive) holds one selection per mailbox: one command exports all of them into the same store,
     and with -OutputPst the PST files hold what was selected in all of them. ExportPst takes the same file to convert only what it selects.
+    Import: only the folders and items of the file are imported from the store, from the mailbox the file names (-SourceMailbox when it names two). An entry the store does not hold stops the run before
+    anything is imported. The import continues the job of -JobName: what an earlier run of that job left undone is imported too. Give another -JobName to import nothing but the selection.
 
 .PARAMETER RetryWaitSeconds
     The wait before a failed request is tried again, in seconds (default: Graph.BaseBackoffSeconds of the configuration, 2; it doubles each time up to Graph.MaxBackoffSeconds).
@@ -648,7 +650,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.1
+    Version : 1.6.2
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -1162,6 +1164,9 @@ if ($batchMode) {
     if ($DeviceCode -and $NoPrompt) { throw '-DeviceCode asks for a sign-in and -NoPrompt forbids it: give one of them.' }
 }
 elseif ($BatchName -or $PSBoundParameters.ContainsKey('ParallelMailboxes')) { throw '-BatchName and -ParallelMailboxes belong to -MailboxCsv (a batch of mailboxes).' }
+if ($PSBoundParameters.ContainsKey('SourceMailbox') -and $Mode -notin 'Import', 'Copy') { throw '-SourceMailbox chooses the Primary or the Archive of an export store: it belongs to -Mode Import. The mailbox to read is chosen with -Mailbox.' }
+if ($SelectionFile -and ($PstPath -or $Mode -notin 'Export', 'ExportPst', 'Import', 'Copy')) { throw '-SelectionFile names folders of a mailbox or of an export store: it belongs to -Mode Export, Copy, ExportPst and Import. For a PST file or a folder of .eml files, choose with -IncludeFolder and -ExcludeFolder.' }
+if ($SelectionFile -and $Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
 if ($OutputPst -and $Mode -notin 'Export', 'ExportPst') { throw '-OutputPst belongs to -Mode Export (export, then convert) and -Mode ExportPst (convert a store).' }
 if (($IncludeRecoverableItems -or $RecoverableItemsFolders) -and $Mode -notin 'Export', 'Browse', 'Copy') { throw '-IncludeRecoverableItems and -RecoverableItemsFolders belong to -Mode Export and -Mode Copy (and -Mode Browse, which has -RecoverableItems).' }
 if ($RecoverableItemsFolders) {
@@ -1199,7 +1204,6 @@ if ($Mode -eq 'Copy' -and -not $batchMode) {
         throw "-$notCopy is not for -Mode Copy: a copy reads a mailbox. Choose what to copy with -Folder or -SelectionFile."
     }
     if ($Mailbox -eq 'AuxArchive') { throw "-Mailbox AuxArchive is not for a copy: a copy reads Primary, Archive or both (-Mailbox All); the Archive already includes what Microsoft moved to other parts of it." }
-    if ($SelectionFile -and $Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
     Initialize-MbtEngine
     $copy = [ordered]@{ SourceKind = [string]$Mailbox; SourceId = ''; SourceAddress = ''; TargetKind = [string]$TargetMailbox; TargetId = ''; TargetAddress = ''; Both = $false; Layout = ''; Parts = @(); SourceIds = @{} }
     if ($SelectionFile) {
@@ -1313,11 +1317,11 @@ $runClock = [Diagnostics.Stopwatch]::StartNew()
 $bannerSubtitle = switch ($Mode) {
     'Export' { if ($batchMode) { 'Exports the mailboxes of a list, one job each' } else { 'Exports a mailbox to a verified local store, then to PST files if asked' } }
     'ExportPst' { 'Writes PST files from an export store, or from chosen folders of a PST' }
-    'Import' { if ($batchMode) { 'Imports export stores into the mailboxes of a list, one job each (items are added, never deleted)' } else { 'Puts the items of an export store into a mailbox (items are added, never deleted)' } }
-    'ImportPst' { if ($batchMode) { 'Imports PST files into the mailboxes of a list, one job each (items are added, never deleted)' } else { 'Puts the items of a PST file into a mailbox (items are added, never deleted)' } }
-    'Copy' { if ($batchMode) { 'Copies mailboxes into other mailboxes from a list, one job each (items are added, never deleted)' } else { 'Reads a mailbox into a store, then imports it into another mailbox' } }
+    'Import' { if ($batchMode) { 'Imports export stores into the mailboxes of a list (only adds items)' } else { 'Puts the items of an export store into a mailbox (only adds items)' } }
+    'ImportPst' { if ($batchMode) { 'Imports PST files into the mailboxes of a list (only adds items)' } else { 'Puts the items of a PST file into a mailbox (only adds items)' } }
+    'Copy' { if ($batchMode) { 'Copies mailboxes into other mailboxes from a list (only adds items)' } else { 'Reads a mailbox into a store, then imports it into another mailbox' } }
     'ExportEml' { 'Writes the items of a store as .eml files' }
-    'ImportEml' { if ($batchMode) { 'Imports folders of .eml files into the mailboxes of a list, one job each (items are added, never deleted)' } else { 'Puts .eml files into a mailbox (items are added, never deleted)' } }
+    'ImportEml' { if ($batchMode) { 'Imports .eml folders into the mailboxes of a list (only adds items)' } else { 'Puts .eml files into a mailbox (only adds items)' } }
     'Browse' { 'Looks inside a mailbox, read only' }
     'Status' { 'Shows the state of an export store and of its import jobs' }
     'CheckPst' { 'Checks a PST file, read only' }
@@ -1532,8 +1536,8 @@ function Connect-AppOnlyForTransfer {
     # A token without roles is normal when the permissions are granted only through Exchange RBAC for Applications (Exchange decides, nothing to see in the token): not an error.
     if (-not @($t.Roles).Count) { Write-MbtItem INFO 'the token holds no application permission (no roles): fine if they are granted only through Exchange RBAC for Applications (check: Test-ServicePrincipalAuthorization -Identity <application id> -Resource <mailbox>); otherwise admin consent has not been granted yet.' }
     elseif ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + ' (ignore it if Exchange RBAC for Applications grants it). Otherwise an administrator adds the application permission to the app registration and grants admin consent (Setup guide, chapter 6); then sign in again.') }
-    # Primary mailbox of -UserPrincipalName with no id given: found by its address like a -MailboxId address (settings/exchange needs User.Read.All, which RBAC for Applications cannot grant; the import-export API answers for a mailbox in the scope)
-    if (-not $MailboxId -and -not $PrimaryMailboxId -and -not $LocationsFile -and $Mailbox -eq 'Primary') { $script:MailboxId = $UserPrincipalName }
+    # Primary mailbox of -UserPrincipalName with no id and no selection given: found by its address like a -MailboxId address (settings/exchange needs User.Read.All, which RBAC for Applications cannot grant; the import-export API answers for a mailbox in the scope)
+    if (-not $MailboxId -and -not $PrimaryMailboxId -and -not $LocationsFile -and -not ($SelectionFile -and $Mode -in 'Export', 'Copy') -and $Mailbox -eq 'Primary') { $script:MailboxId = $UserPrincipalName }
     # -MailboxId given as an address: resolved to its physical id (User.Read.All, else the import-export API); the Exchange RBAC for Applications scope must include the mailbox
     if ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) {
         $address = $MailboxId.Trim()
@@ -1616,11 +1620,11 @@ function Connect-ForTransfer {
     $missing = @()
     if (-not ('MailboxFolder.Read' -in $t.Scopes -or 'MailboxFolder.ReadWrite' -in $t.Scopes)) { $missing += 'MailboxFolder.Read[Write]' }
     if (-not ('MailboxItem.Read' -in $t.Scopes -or 'MailboxItem.ReadWrite' -in $t.Scopes)) { $missing += 'MailboxItem.Read[Write]' }
-    if ($Mode -notin 'Browse', 'ExportEml' -and -not ('MailboxItem.ImportExport' -in $t.Scopes -or ('MailboxItem.Export' -in $t.Scopes -and $Mode -eq 'Export'))) { $missing += 'MailboxItem.ImportExport' }
+    if ($Mode -notin 'Browse', 'ExportEml' -and -not ('MailboxItem.ImportExport' -in $t.Scopes -or ('MailboxItem.Export' -in $t.Scopes -and $Mode -eq 'Export'))) { $missing += $(if ($Mode -eq 'Export') { 'MailboxItem.Export' } else { 'MailboxItem.ImportExport' }) }
     if ($browseMail -and -not (& $hasMailRead $t.Scopes)) { $missing += 'Mail.Read (without it the browse shows the import-export listing: no subject, sender or body)' }
     elseif ($periodMail -and -not (& $hasMailRead $t.Scopes)) { $missing += 'Mail.Read or Mail.ReadBasic (without it the period filters on the arrival date in the mailbox, not on the received date of the messages)' }
     if ($Mode -in 'Import', 'ImportEml', 'Copy' -and -not ('MailboxFolder.ReadWrite' -in $t.Scopes)) { $missing += 'MailboxFolder.ReadWrite (creates the folders)' }
-    if ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + '. An administrator grants these permissions to the application (admin consent); then sign in again.') }
+    if ($missing) { Write-MbtItem WARN ('missing in the token: ' + ($missing -join ', ') + '. An administrator adds these DELEGATED permissions to the application and grants admin consent; then sign in again.') }
     # -MailboxId given as an SMTP address / UPN (shared mailbox, another user's mailbox): resolved once to its physical id, the kind is Primary unless -Mailbox says otherwise
     if ($MailboxId -and (Test-MbtMailboxAddress $MailboxId)) {
         $address = $MailboxId.Trim()
@@ -1631,7 +1635,7 @@ function Connect-ForTransfer {
     if ($MailboxId -and (Test-OtherMailbox $script:MailboxId)) {
         Write-MbtItem INFO "$script:MailboxId is not a mailbox of $UserPrincipalName (shared or another user's): $UserPrincipalName needs FullAccess on it"
         if ($Mode -eq 'Browse' -and $Mailbox -ne 'AuxArchive' -and -not ('Mail.Read.Shared' -in $t.Scopes -or 'Mail.ReadWrite.Shared' -in $t.Scopes)) {
-            Write-MbtItem INFO 'Mail.Read.Shared is not in the token: the Mail API opens only the signed-in user''s own mailbox, so the browse falls back to the import-export listing (no subject, sender or body). Grant Mail.Read.Shared to the application for the full view.'
+            Write-MbtItem INFO 'Mail.Read.Shared is not in the token: the Mail API opens only the signed-in user''s own mailbox, so the browse falls back to the import-export listing (no subject, sender or body). Add the delegated permission Mail.Read.Shared to the application for the full view.'
         }
     }
     return $session
@@ -2185,13 +2189,12 @@ try {
                 $units = @([pscustomobject]@{ Plan = $null; Kind = $null; Id = $null })
                 if ($SelectionFile) {
                     # what the browse view selected: the mailbox is the one of the file (a file may hold several mailboxes); the entries are checked against the import-export API first
-                    if ($Folder) { throw '-SelectionFile and -Folder are exclusive: the selection names its folders.' }
                     $units = @()
                     foreach ($selection in @(Read-MbtBrowseSelectionSet -Path $SelectionFile)) {
                         if ($onPremSource -and -not (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of Exchange Online ($($selection.MailboxId)): with -SourceServer an export reads an Exchange Server mailbox (select it with -Mode Browse -SourceServer ...)." }
                         if (-not $onPremSource -and (Test-MbtExchangeMailboxId $selection.MailboxId)) { throw "The selection $SelectionFile names a mailbox of an Exchange Server ($($selection.MailboxId)): give -SourceServer (and -SourceAccess, -SourceCredential) to read it." }
                         $selectedId = ConvertTo-MbtMailboxId -Value $selection.MailboxId -TenantId $TenantId
-                        if ($mailboxGiven -and $Mailbox -ne $selection.Kind) { throw "-Mailbox $Mailbox does not match the selection, which is of the $($selection.Kind) mailbox." }
+                        if ($mailboxGiven -and $Mailbox -notin 'All', $selection.Kind) { throw "-Mailbox $Mailbox does not match the selection, which is of the $($selection.Kind) mailbox." }
                         if ($onPremSource -and $onPremSourceAddress -and $onPremSourceAddress -ine [MailboxTransfer.EwsMailbox]::Address($selectedId)) { throw "-MailboxId $onPremSourceAddress is not the mailbox of the selection ($([MailboxTransfer.EwsMailbox]::Address($selectedId)))." }
                         if ($onPremSource) { Test-OnPremSourceMailbox $selectedId }
                         if ($MailboxId -and (ConvertTo-MbtMailboxId -Value $MailboxId -TenantId $TenantId) -ine $selectedId) { throw "-MailboxId $MailboxId is not the mailbox of the selection ($selectedId)." }
@@ -2347,7 +2350,7 @@ try {
                 if ($failures) { $exitCode = 1; Write-MbtItem WARN "$failures export(s) of -Mailbox All failed (the others are done)" }
                 elseif ($script:resumable) {
                     $exitCode = 2
-                    Write-MbtItem WARN 'exit code 2: the export is not complete (deferred folder(s), folder(s) not listed, failed item(s) or an interrupted run): nothing was lost, run the same command again (later for a deferred folder); it does only what is left'
+                    Write-MbtItem WARN 'exit code 2: the export is not complete (deferred folder(s), folder(s) not listed, Recoverable Items not read, failed item(s) or an interrupted run): nothing was lost, run the same command again (later for a deferred folder); it does only what is left'
                 }
                 if ($OutputPst) {
                     if ($exitCode -eq 1) { Write-MbtItem WARN '-OutputPst: the export failed, the store was not converted' }
@@ -2629,10 +2632,18 @@ try {
                 if ($Mailbox -eq 'All') { throw '-Mailbox All is for Export. An import goes into one mailbox: Primary, Archive or AuxArchive (-MailboxId).' }
                 if (-not $store) { $store = Open-MbtExportStore -Path $StorePath }
                 $sourceKind = if ($SourceMailbox) { $SourceMailbox } else { $null }
+                # a copy imports its whole store: its selection was applied by the export half
+                $chosenFile = if ($Mode -eq 'Import') { $SelectionFile } else { '' }
+                if (-not $sourceKind -and $chosenFile) {
+                    $kinds = @(Read-MbtBrowseSelectionSet -Path $chosenFile | ForEach-Object { [string]$_.Kind })
+                    if ($kinds.Count -ne 1) { throw "The selection has folders of the $($kinds -join ' and the '): an import takes one of them at a time. Select folders of one, or choose with -SourceMailbox Primary|Archive." }
+                    if ($kinds[0] -eq 'AuxArchive') { throw 'The selection is of an auxiliary archive: an import takes the Primary or the Archive of a store.' }
+                    $sourceKind = $kinds[0]
+                }
                 if (-not $sourceKind) {
                     # the items of an auxiliary archive belong to the folders of the main archive: only Primary / Archive are sources
                     $kinds = @($store.GetMailboxes() | Where-Object { $_.Kind.ToString() -ne 'AuxArchive' } | ForEach-Object { $_.Kind.ToString() })
-                    if ($kinds.Count -ne 1) { throw "The store holds $($kinds.Count) mailboxes ($($kinds -join ', ')): choose with -SourceMailbox Primary|Archive." }
+                    if ($kinds.Count -ne 1) { throw "The store holds $($kinds.Count) mailboxes ($($kinds -join ', ')): choose with -SourceMailbox Primary|Archive, or select folders of one of them." }
                     $sourceKind = $kinds[0]
                 }
                 $sourceId = Get-StoreMailboxId $sourceKind
@@ -2653,8 +2664,8 @@ try {
                     # an auxiliary archive named by the operator is recorded as such (the import itself learns the others from the redirects)
                     $null = Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -AuxArchiveMailboxId $targetId -SkipGraph -Verbose:$false
                 }
-                Write-MbtItem INFO "importing the $sourceKind items of the store into the $targetKind mailbox $targetId$(if ($TargetRoot) { " below '$TargetRoot'" })"
-                $r = Import-MbtMailbox -Store $store -SourceMailboxId $sourceId -TargetMailboxId $targetId -TargetRoot $TargetRoot -MappingFile $MappingFile -SourceFolder $Folder `
+                Write-MbtItem INFO "importing the $(if ($chosenFile) { 'selected ' })$sourceKind items of the store into the $targetKind mailbox $targetId$(if ($TargetRoot) { " below '$TargetRoot'" })"
+                $r = Import-MbtMailbox -Store $store -SourceMailboxId $sourceId -TargetMailboxId $targetId -TargetRoot $TargetRoot -MappingFile $MappingFile -SourceFolder $Folder -SelectionFile $chosenFile `
                     -JobName $JobName -Concurrency $Concurrency -MaxAttempts $MaxAttempts -NoAutoReconcile:$NoAutoReconcile -ReconcileDelaySeconds $ReconcileDelaySeconds -ReconcileRounds $ReconcileRounds -IntervalSeconds $IntervalSeconds -WhatIf:$dryRun -Confirm:$false
                 if ($dryRun) { Write-MbtItem WARN 'WhatIf: nothing was created and nothing was sent.' }
                 elseif ($r.Error) { throw $r.Error.Message }
@@ -2733,10 +2744,10 @@ try {
 exit $exitCode
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDqgkoTnoFhvbmr
-# YD/kb3tSAcXF2jo1O2w0YKM4TzOUbaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBxKabuGU3Y/bGg
+# 9XuygySEm/rZagOBVB2D2Ec4kPrUoqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -2808,28 +2819,28 @@ exit $exitCode
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCxpWxgLQQ+
-# Vn1DNiLiLjQ7EppfllJEKq37TG0AcuvHkDANBgkqhkiG9w0BAQEFAASCAgB8AJaB
-# xI46g8Xxgz5GY4EPH/xh5x07njm1Uxk/uN1abN0lF+IGQ3YADBnzWVMhIPPpA+uk
-# pPlO1QrY6zku/H2nnawQR2YPO9A/QF6xGiryaYmYgPeJYo3deVVeW46lWYJiRNwP
-# 3aW+nurvpzD77a/KtMYww9XHveNWOfl8EfwxPwLFBoBqaQMjoaj0SjCudAOFc09U
-# uA1zWYPbTt0shgxVPYGzazQM/XlUv6u4JJYMrFOWYKgf/6ODXaVkrCw/jbt7+zcA
-# B9U3FxT6jzHUrtqIIqAt8WaXullNwsSQSslKPajuza8YutWLhDSNpZKyYuje/4z+
-# Mj87R9Cx9DjydnYHhUga4IbXT/+MoH3Yn2s94UgslwXsjlr7TZ72dv2ywLKJHMlH
-# 8iR6wBQstkWD+QP8bXAgoFrH6ThQqgrmtqXwjkOqiaJEXIo/P3Y6yhYKW19z9b/x
-# fKPq3DljVgJEkdXYTwB8jj/76OcOSR9bzIP0D8oMhyhko0ZZaJuKuSyRW9M2OpVJ
-# 0c19TZ47c/AL33+oZRLZvvkNcYGuYm0/gmcIQtaALhanJ0eyfK7RhBPIGrdQji/M
-# R5Y44hGA5Az4SYu3H62ZiFfSc+kbVOj2MSM3nN5PxuFeTXDxEoiRdHXK31P494Vk
-# Uuq1zd3qaa8jT4brHlV3uSjwdQWWoP8r84jwqaGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAInH+h2gYC
+# IKc3fcIObn9QL3oxct2rnL3g9MNs+SKW5zANBgkqhkiG9w0BAQEFAASCAgAnYe6o
+# pjWTKtA0q/4nJZtUlR0nenwWZGDfoxdorhERQMriwlMW5wX22wiavp7SFknZplb4
+# hseVOeRiUhYB0R2XEAKC+AyT5v/r71D8mAGkFf1f5vXAfy+05uT7p0oC5UpyJTk5
+# KtBDMAVxr033xeewquJX++oXyj9ZLpdoZmFWUdiQumpSwhci6hC7kRPr7DZ+Ea8G
+# dSJAS/0u7pbqLOLDOJN4ksFI5TQdd4k+KBKfPAmFAQQxgmVWkgZKob/Au+iRMsc2
+# OsdpNZ/aVwaABPBNsh6Vk0hKBeLmdIUfdn0olDxVJ+1wzrn35xgY/0HiIkZOJEMX
+# sgNR1oZy8ewZoz90a+a4u533PzR6m5OhoBdNwy4dLvpI6zvhNSxpp8y083mvq1tR
+# MbGcuVWDR7l/IL2iKF7lyVt2UY0Sd05abbb/O8t1/hNog92Q/X08cSRMEmUFVFNl
+# GW1+cSn5oCAg8z1nNw0C1y0jTKHAAulZUVxnQLDU15aTBTJKHy1j7DRBr/3a6Szh
+# +sXLfr/2XbJFIeYDMOOXHiU3lkxILu51AOj7wODU5OolwgiJikAIe+P43+8R1fRz
+# +AOEr6pJLoeOZM4svXvc3pWKRVWmgr9BR5m6hinLfNwOCINUUqY/QDy8krOegeJL
+# CbcBhmvrFrDFc65+ITGo0HhK36aiLW1XQ3ACHaGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg1vnJ5pBrMSlTjGRtYX0i3KASPOlGXXBW6CQo7F879q4CCB+qU0MFB2E0
-# GA8yMDI2MTIxMTE5MTY1OFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgxu3+ElfS80YMRWhCB5ypBQJ4WRc1s7ySmHNvzaIvsRUCCAbWXwYYPnpq
+# GA8yMDI2MTIyOTA4Mjg1NFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -2923,18 +2934,18 @@ exit $exitCode
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMTkxNjU4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg9M/O8/BIg7SnLQitrYxJaZDi71Gn
-# N1kKNflVOeQSCuAwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyODU0WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgNhvs1Q43WLQl9J3ybDhCcJtmefZF
+# mDVNMo0RBuE0a8MwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIAbo8+UNn+H8
-# OhJyiH/AfM/dbyVzSaBZ26kmKVKh6HVCAiEA8jxiUaPT1HveM4W1dAg1rbbQTwwp
-# QlO6DYXTK3DkaFM=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCICHZ8d+w7ZXz
+# BRTBTYfvUmKQ5XAf6CpBl35NMqaNKsBvAiAxEhbF8hY+RtFGOkXrWDQrVZ97blUb
+# RBZDb00ftp0rVg==
 # SIG # End signature block

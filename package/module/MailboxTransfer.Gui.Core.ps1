@@ -20,6 +20,11 @@ $script:Gui = $null
 # A console started from a source checkout (-DevelopmentMode) starts its jobs the same way.
 $script:GuiDevelopmentMode = $false
 
+function Get-MbtGuiCurrent {
+    <# The state of the console. A block made with GetNewClosure() has its own script scope, where $script:Gui does not exist: such a block asks here. #>
+    return $script:Gui
+}
+
 #region Types and theme ----------------------------------------------------------------------
 
 function Initialize-MbtGuiTypes {
@@ -138,10 +143,10 @@ function Get-MbtGlyph {
     return [string][char]$script:Glyphs[$Name]
 }
 
-# Figures of the Plan page and the ETA, in ONE place (spec 14.7: they are shown as ranges; to be re-measured before the guide prints them).
+# Figures of the Plan page and the ETA, in one place. They are shown as ranges.
 $script:Throughput = @{
     ImportGiBPerHour = @(3, 5)        # Microsoft lets about 4 GiB per hour into one mailbox
-    ExportGiBPerHour = @(30, 150)     # about 150 GiB/h observed, to be measured again on a second tenant
+    ExportGiBPerHour = @(30, 150)     # depends on the load of the service
     ExportMinimumMinutes = @(2, 6)    # never show less than this range for a small export
     EtaWarmupMinutes = 10             # no ETA for the first minutes of a run
     EtaWindows = 6                    # windows of 5 minutes kept
@@ -589,7 +594,7 @@ function New-GuiTile {
 
 function New-GuiTwoColumns {
     <# The house window: left column (410 px at most), right area. -Fill: the two columns take the height they are given (the page is a fill page, see New-GuiFillPage); the left column scrolls by itself when it is taller. #>
-    param([Parameter(Mandatory)]$Left, [Parameter(Mandatory)]$Right, [double]$LeftWidth = 410, [string]$RightWidth = '*', [switch]$Fill)
+    param([Parameter(Mandatory)]$Left, [Parameter(Mandatory)]$Right, [double]$LeftWidth = 410, [switch]$Fill)
     $g = [Windows.Controls.Grid]::new()
     $c1 = [Windows.Controls.ColumnDefinition]::new(); $c1.Width = [Windows.GridLength]::new($LeftWidth)
     $c2 = [Windows.Controls.ColumnDefinition]::new(); $c2.Width = [Windows.GridLength]::new(16)
@@ -802,10 +807,10 @@ function New-MbtGuiTerms {
 }
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD2WOqzsOzJxT4M
-# vqHnIePOjpy0A8tGbv5P+sLY4epGt6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAA94WAuvhhqrJT
+# oNqIZ7drsgCLzHe/TRmXuTOTtWiIWKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -877,28 +882,28 @@ function New-MbtGuiTerms {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBPjJx6NjTs
-# wdReqTVaWsdoMET86FlHx5JvgReQpESxajANBgkqhkiG9w0BAQEFAASCAgAAsPtD
-# 5tsxX6oxJXEuk5PbZo0iGrmc7k+F6WG57vwEzKJMgPgSxt20B7ibVbs8ntSYtiLJ
-# 4Typ/QJLbSHjnvzufkpK8D7gGnJp6OHP3dlRI1fBjGNM+A7giLe6RrXzTc7AI302
-# zS+fscDAFetMoYiZ5vu7mn98RxQi9OSNwP4tMS8j85ji9N303PkrDIuzGKscEjxF
-# OfzEJxmPRd89g6uvbNYFsJdHt+sBq0YlJdgb3RMzP3tUOVFQ60gQvj2PwBKBeq/b
-# DmxnyH2Ziez25cxQuv5M2DhnVixosYCZKtktVSHU4VROt+0YudKfbORKR8pcf+x5
-# bF/GbjLbZAVOWO3LnaGwW3EgnrBu4Cy/jckl3tWS8V8tqZniTqQnCQ+mORu+hszd
-# VIJUFRoUv++oazJrufiMdbImFVLXd0N+OSj5l+eyBrmSNFudhi4Q954QXoUGIbxs
-# WOqxw+gfS44R8iUjis42mPa6J9OSExfJ/2A579dMfYz7EaX3kQ0ZJ0KkkP/vvjdF
-# /S6hS+/zqBxTXpvq9yuTdP2MbVqBllt8GIrMgpw5pgCMgqPWSeQq8WTck3ApONXY
-# dzBpW2pfTvb4SXsPJDOhdSOGXX/USTySgm29dKqgnauI23Ov8QMc+0LXd+KVjadl
-# 2bUniFuWSpTg81CI9tCiyVqGj+PKqmT/KU4muKGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCA/ra+g1jE7
+# 5jBpdYIIltS9Aoq0WQGNWNtikSUwdfEmlTANBgkqhkiG9w0BAQEFAASCAgALC5wo
+# 8N5IlgA3Dk10mxFH2SK+MYQSRzreDN7viKXqtwJLLlv8LybW1ExXZG2CsRZaI6sd
+# abRQ7hMgWh6GXecuk03VwVudq7a98XDB6SKILb2rJZwnsCtqUTzxDWLhyZORpPmZ
+# Cj3+gUOCDthlMEdi3Bz4tsG1Ap07/wRlSbl8wFPfHutbk4Ikh7a2juZpXdfrUJDc
+# /ZmSwBRyDhNmlG9am8HeBtEBTAhQA8ihEN01zFDIHtXIncd9GsU62zddKFYaWr7u
+# pow+sYGHLMOp3sUYNXDbObeW5hyIluiwwWArwreMfVx3jxADtVqEt+S1YpOc2xEN
+# G66cDJ83cZZ+FlAVEN/pUk0mZYy3BnB24kUXy8tod8jjmqQJvZ9WfpXTVAJqLKUn
+# oYwpXgp/qCXdn+39tYYjBJ85JPUTBHAToNDhL4cUvorXHvVgcgVf1+Q2lCSGvu6w
+# Aj2RnPKx2V5XYeZiWyPGyP4//GeAKaCw8wwLc3cw3GDsih3YVXNnUhQggHyQNPWw
+# 65jq/epdkd4xp7Ep48FQcjqj8i9da3LljGFrP64RTQv3xPQkqnqyzdsRZx9ANQqJ
+# bvTe7V6RREmMUK5HMm9rhwTeIe5skbEO3hda5p5zFtublusvzGa1LFYJAz4Z9kY5
+# wQyxgbeBhSzie5jHIfAM+xcG8W18pQr02b390qGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgiQkVG94bt2nkL5bw2tXCDzLKpvvunDhRA9Nc6vB3Mw4CCC7nzQMFStNa
-# GA8yMDI2MTIxMTA3MjQxOVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgfuFljh+EQJZu5eiXqBbeidD6byI0CpXFigt3M0r7muECCHTxbeFHPBuS
+# GA8yMDI2MTIyOTA4MjkwMFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -992,18 +997,18 @@ function New-MbtGuiTerms {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjExMDcyNDE5WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgDBCsDjy6bSUpPWufJveYwhdqkUlV
-# 9KFv0x64AdiX0m4wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjI5MDgyOTAwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgYylQl/PS4M8y2ri4eWl2fhUNRIzk
+# x+6sSSVa0ZGxV+UwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIBr4scFawWf8
-# HHKoptmst/vgvtli6w7Titd3Vt83WuVLAiEAtKiQWftk1YNpECd1IOMWdIRwThex
-# GGFXDJ0n9CytzTk=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIFBDBDn5CzVb
+# cCSqqDB54i/fGALVXdT0+dZlKoBv+eS9AiBA0oVlvryCc9eUJqRc5Yiq3/IiArp7
+# auC1enFbxhEtBQ==
 # SIG # End signature block

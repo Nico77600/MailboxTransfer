@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 18: preview of a message of a PST (the reading pane of the console, the same model as the previews of a mailbox and of a store)
+//  Mailbox Transfer - engine: preview of a message of a PST (the reading pane of the console, the same model as the previews of a mailbox and of a store)
 // -----------------------------------------------------------------------------
 //  PstReader.GetPreview(nid)   header (subject, sender, To/Cc/Bcc, dates, class, size), the body as text (and as HTML when the message has one), the list of the
 //                              attachments (name, type, size, embedded message). Read only: nothing is written, an attachment is never loaded (its size is the size of

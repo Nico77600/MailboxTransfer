@@ -130,6 +130,13 @@ Describe 'Package' {
         Set-Content -LiteralPath $bad -Value "@{ Graph = @{ ExportBatchSize = 21 } }"
         { Import-MbtConfiguration -Path $bad } | Should -Throw '*between 1 and 20*'
     }
+    It 'the title card shows the whole subtitle of every mode' {
+        $text = Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-MailboxTransfer.ps1') -Raw
+        $block = [regex]::Match($text, '(?s)\$bannerSubtitle = switch \(\$Mode\) \{(.*?)\r?\n\}').Groups[1].Value
+        $subtitles = @([regex]::Matches($block, "\{ '([^']+)' \}") | ForEach-Object { $_.Groups[1].Value })
+        $subtitles.Count | Should -BeGreaterThan 10
+        foreach ($s in $subtitles) { $s.Length | Should -BeLessOrEqual 71 -Because $s }
+    }
     It 'Format-MbtBytes / Format-MbtRate' {
         Format-MbtBytes 512 | Should -Be '512 B'
         Format-MbtBytes (20MB) | Should -Match '^20[.,]0 MiB$'
@@ -985,7 +992,7 @@ Describe 'Device code sign-in' -Skip:(-not (Get-Module -ListAvailable Microsoft.
     }
 }
 
-Describe 'Phase 0 on the store: export, preview, read, import' {
+Describe 'On the store: export, preview, read, import' {
     BeforeAll {
         $script:Msg = New-TestMessage
         $script:MsgSha = [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($script:Msg)).Replace('-', '').ToLowerInvariant()

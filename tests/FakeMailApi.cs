@@ -2,7 +2,7 @@
 //  Mailbox Transfer - fake Microsoft Graph Mail API (tests only, no network)
 // -----------------------------------------------------------------------------
 //  An HttpMessageHandler that answers /users/MBX:<mailbox>@<tenant>/mailFolders... and /messages... for a few in-memory mailboxes (the
-//  routes and the shapes measured on the lab tenant): mailFolders/delta in pages (Prefer odata.maxpagesize), childFolders, the messages of a
+//  routes and the shapes of the service): mailFolders/delta in pages (Prefer odata.maxpagesize), childFolders, the messages of a
 //  folder with $top, $orderby, $expand of the extended properties (PR_MESSAGE_SIZE 0x0E08, PR_MESSAGE_CLASS 0x001A, PR_SENSITIVITY 0x0036)
 //  and nextLink, one message with its text body, attachments and attached items. Everything under /admin/exchange/ (the import-export API)
 //  is handed to an inner FakeMailboxService, so one client talks to both APIs as it does against Graph. It can throttle (429 with

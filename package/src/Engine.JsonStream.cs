@@ -1,5 +1,5 @@
 // =============================================================================
-//  Mailbox Transfer - engine, part 2: streaming of the exportItems response
+//  Mailbox Transfer - engine: streaming of the exportItems response
 // -----------------------------------------------------------------------------
 //  The answer of exportItems is JSON: {"value":[{"itemId","changeKey","data":"<base64>"}, ...]}.
 //  "data" is the whole item, so up to tens of megabytes per item, 20 items per request. It is never held

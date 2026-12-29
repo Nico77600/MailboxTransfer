@@ -35,7 +35,8 @@
       </Grid.ColumnDefinitions>
 
       <Grid>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <ContentControl x:Name="TreeNote" Grid.Row="2" IsTabStop="False"/>
         <TextBlock Text="Folders" FontSize="12" FontWeight="SemiBold" Margin="10,0,0,6" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
         <TreeView x:Name="FolderTree" Grid.Row="1" BorderThickness="0" Background="Transparent" FontSize="13" ItemTemplate="{DynamicResource MbtFolderTemplate}"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled">

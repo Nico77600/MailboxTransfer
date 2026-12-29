@@ -2,6 +2,24 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
+## 1.6.2 — 2026-12-29
+
+### Fixed
+- **Console**: ticking **Include deleted items (Recoverable Items)** did not show the folder in the list. It now comes first, in the Primary and in the Archive, and can be opened, read and ticked.
+- **Recoverable Items of an Exchange Online archive** can be browsed and exported: Exchange refused the way the tool asked for them.
+- **Console**: the messages of a PST file, an export store or a folder of `.eml` files are listed again.
+- **Import from an export store**: **Only what I tick** (`-SelectionFile` on the command line) imports only the folders and messages you chose. `-SelectionFile` is refused for a PST file or `.eml` files, which have `-IncludeFolder`.
+- **Signed in as the application**: folders ticked in the Archive can be exported and copied, alone or with folders of the Primary.
+- **Console**: before a copy into one place, the box **INTO** names the place and the folder you chose.
+- **Command line**: the title card is no longer cut, and a plan without any failure is no longer yellow.
+- Recoverable Items that cannot be read no longer stop an export: the rest is exported, and the result says what is missing.
+
+### Changed
+- **Console**: changing **Include deleted items** keeps what you ticked.
+- **Permissions explained in two separate lists**, in the console and in the guides: *delegated* for **Me**, *application* for **The application**, with new pictures.
+- **Setup guide**: the registration in the Entra portal is shown step by step, with pictures of the portal, and names its buttons as they are today.
+- The guides read well on GitHub: steps and diagrams are ordinary lists there.
+
 ## 1.6.1 — 2026-12-11
 
 ### Changed
