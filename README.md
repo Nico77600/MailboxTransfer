@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://nico77600.github.io/MailboxTransfer/"><b>Website</b></a> &nbsp;&middot;&nbsp;
   <a href="#what-it-does"><b>What it does</b></a> &nbsp;&middot;&nbsp;
   <a href="#before-you-start"><b>Before you start</b></a> &nbsp;&middot;&nbsp;
   <a href="#get-started"><b>Get started</b></a> &nbsp;&middot;&nbsp;
@@ -17,6 +18,10 @@
 
 <p align="center">
   <a href="https://github.com/Nico77600/MailboxTransfer/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/Nico77600/MailboxTransfer?label=Download%20the%20latest%20release&amp;style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="https://nico77600.github.io/MailboxTransfer/#tutorials"><b>Watch the tutorials</b></a>: every function of the tool, about a minute each.
 </p>
 
 **Author:** Nicolas Fabert  
