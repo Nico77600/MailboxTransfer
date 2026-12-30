@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace MailboxTransfer
 {
@@ -22,8 +23,53 @@ namespace MailboxTransfer
         public long Offset = -1;
         public ulong Bid;
         public uint Nid;
+        /// <summary>The file has the ANSI format of Outlook 97 to 2002.</summary>
+        public bool OldFormat;
         public PstFormatException(string message) : base(message) { }
         public PstFormatException(string message, long offset) : base(message + " (file offset 0x" + offset.ToString("X") + ")") { Offset = offset; }
+    }
+
+    /// <summary>The PST file cannot be reached any more (a share or a disk that went away): nothing is wrong with the message that was being read.</summary>
+    public sealed class PstFileLostException : IOException
+    {
+        public PstFileLostException(string path, Exception inner)
+            : base("The PST file " + path + " cannot be reached any more (" + inner.Message + "). Nothing is lost: run the same command again once the disk or the share is back.", inner) { }
+    }
+
+    public static class PstFileAccess
+    {
+        const int SharingViolation = 32, LockViolation = 33;
+
+        public static bool IsInUse(Exception e) { int code = e.HResult & 0xFFFF; return e is IOException && (code == SharingViolation || code == LockViolation); }
+
+        /// <summary>Opens the file and reads its store, without a check; <paramref name="why"/> says what is wrong when it is not Clean.</summary>
+        public static PstFileState Probe(string path, out string why)
+        {
+            why = null;
+            try { using (PstReader.Open(path)) return PstFileState.Clean; }
+            catch (PstFormatException e) { why = e.Message; return e.OldFormat ? PstFileState.OldFormat : PstFileState.Damaged; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { why = e.Message; return IsInUse(e) ? PstFileState.InUse : PstFileState.Unreadable; }
+        }
+
+        /// <summary>After an I/O error on a message: true when the file is gone or reads well when it is opened again (the connection was lost), false when this place of the disk cannot be read.</summary>
+        public static bool IsLost(string path, uint nid)
+        {
+            PstReader r;
+            try { r = PstReader.Open(path); } catch (PstFormatException) { return false; } catch (Exception) { return true; }
+            using (r)
+                try { using (Stream all = new FxMessageSource(r.ReadMessage(nid)).OpenRead()) all.CopyTo(Stream.Null); return true; } catch (Exception) { return false; }
+        }
+
+        /// <summary>Free space where a folder is (a share too), -1 when Windows does not say.</summary>
+        public static long FreeSpace(string folder)
+        {
+            ulong free, total, all;
+            return GetDiskFreeSpaceEx(folder.EndsWith('\\') ? folder : folder + "\\", out free, out total, out all) ? (long)Math.Min(free, long.MaxValue) : -1;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool GetDiskFreeSpaceEx(string folder, out ulong freeForCaller, out ulong total, out ulong free);
     }
 
     public static class PstCrypt
@@ -165,7 +211,7 @@ namespace MailboxTransfer
             if (h[8] != 0x53 || h[9] != 0x4D) throw new PstFormatException("Bad wMagicClient.", 8);
             Version = PstFormat.G16(h, 10);
             VersionClient = PstFormat.G16(h, 12);
-            if (Version == 14 || Version == 15) throw new PstFormatException("ANSI PST files (wVer " + Version + ") are not supported.", 10);
+            if (Version == 14 || Version == 15) throw new PstFormatException("ANSI PST files (wVer " + Version + ") are not supported.", 10) { OldFormat = true };
             if (Version < 23) throw new PstFormatException("Unknown PST version " + Version + ".", 10);
             BidNextP = PstFormat.G64(h, 32);
             DwUnique = PstFormat.G32(h, 40);

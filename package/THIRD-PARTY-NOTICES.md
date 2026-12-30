@@ -5,7 +5,7 @@ The folder `lib\sqlite` contains the SQLite libraries used by the local store (`
 
 | Component | Version | Files | License |
 |---|---|---|---|
-| Microsoft.Data.Sqlite.Core (Microsoft) | 11.0.0 | `Microsoft.Data.Sqlite.dll` | MIT — https://github.com/dotnet/efcore/blob/main/LICENSE.txt |
+| Microsoft.Data.Sqlite.Core (Microsoft) | 11.0.1 | `Microsoft.Data.Sqlite.dll` | MIT — https://github.com/dotnet/efcore/blob/main/LICENSE.txt |
 | SQLitePCLRaw.core (Eric Sink) | 3.0.5 | `SQLitePCLRaw.core.dll` | Apache-2.0 — https://github.com/ericsink/SQLitePCL.raw/blob/master/LICENSE.TXT |
 | SQLitePCLRaw.provider.e_sqlite3 | 3.0.5 | `SQLitePCLRaw.provider.e_sqlite3.dll` | Apache-2.0 |
 | SQLitePCLRaw.config.e_sqlite3 | 3.0.5 | `SQLitePCLRaw.batteries_v2.dll` | Apache-2.0 |

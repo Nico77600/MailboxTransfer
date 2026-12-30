@@ -89,13 +89,15 @@ Describe 'The overview of all the jobs' {
             @{ n = 'stopped'; s = @{ state = 'stopped'; exitCode = 2; reason = 'stopped'; next = 'continue' }; code = 2 }
             @{ n = 'decision'; s = @{ state = 'needs-decision'; exitCode = 3; next = 'decide' }; code = 3 }
             @{ n = 'refused'; s = @{ exitCode = 1; reason = 'refused-items' }; code = 6 }
+            @{ n = 'files'; s = @{ exitCode = 1; reason = 'refused-files' }; code = 6 }
+            @{ n = 'damaged'; s = @{ exitCode = 1; reason = 'damaged-items' }; code = 6 }
             @{ n = 'interrupted'; s = @{ state = 'running'; exitCode = $null; pid = 999999 }; code = 4 }
             @{ n = 'running'; s = @{ state = 'running'; exitCode = $null; pid = $PID; started = ((Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('yyyy-MM-dd\THH:mm:ss.fff\Z')) }; code = 5 }
         )
         $i = 0
         foreach ($c in $cases) { $i++; $null = New-TestJob $w ('2026111{0}-1000-export-{1:x4}' -f $i, $i) $c.s ($i * 2) }
         $o = Get-OverviewData (Get-OverviewPage $w)
-        @($o.Rows | Sort-Object { $_.id } | ForEach-Object code) | Should -Be @(0, 1, 2, 3, 6, 4, 5)
+        @($o.Rows | Sort-Object { $_.id } | ForEach-Object code) | Should -Be @(0, 1, 2, 3, 6, 6, 6, 4, 5)
         $running = $o.Rows | Where-Object code -EQ 5
         $running.result | Should -Be 'Running'
         $o.Rows | Where-Object code -EQ 4 | ForEach-Object result | Should -Be 'Interrupted'

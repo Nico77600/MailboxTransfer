@@ -41,7 +41,13 @@
     "tests/Overview.Tests.ps1",
     "tests/PstStreaming.Tests.ps1",
     "tests/Report.Tests.ps1",
-    "tests/SignIn.Tests.ps1"
+    "tests/SignIn.Tests.ps1",
+    "tests/PstFolder.Tests.ps1",
+    "tests/PstRegister.Tests.ps1",
+    "tests/JobFolders.Tests.ps1",
+    "tests/ExchangeServer.Tests.ps1",
+    "tests/AppRegistration.Tests.ps1",
+    "tests/Documentation.Tests.ps1"
   ],
   "packageBuilder": "tools/New-MailboxTransferPackage.ps1",
   "packageEntry": "Invoke-MailboxTransfer.ps1"

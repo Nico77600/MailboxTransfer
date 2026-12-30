@@ -1,6 +1,6 @@
 {
   "name": "MailboxTransfer",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "visibility": "public",
   "status": "release",
   "runtimeIdentifier": ["win-x64", "win-arm64"],
@@ -10,7 +10,7 @@
     "bundled": false
   },
   "sqlite": {
-    "Microsoft.Data.Sqlite": "11.0.0",
+    "Microsoft.Data.Sqlite": "11.0.1",
     "SQLitePCLRaw": "3.0.5",
     "SQLite": "3.55.0",
     "folder": "lib/sqlite"

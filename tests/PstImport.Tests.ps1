@@ -17,110 +17,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'support\Import-TestFixtures.ps1')
     Import-TestFixtures -TestsRoot $PSScriptRoot
     . (Join-Path $PSScriptRoot 'support\PstDamage.ps1')
-    $script:Tenant = '1a2b3c01-5e7f-4a1b-9c2d-3e4f5a6b7c8d'
-    $script:Dst = "MBX:99999999-8888-7777-6666-555555555555@$($script:Tenant)"
-    $script:P = [MailboxTransfer.FxProperty]
-
-    # A message of the PST: class, subject, one recipient, a named property, optionally a file attachment, an embedded message, a big body.
-    function New-PstMsg {
-        param([string]$Subject, [string]$Class = 'IPM.Note', [int]$AttachBytes = 0, [switch]$Embedded, [int]$BodyChars = 400)
-        $m = [MailboxTransfer.FxMessage]::new()
-        $m.Properties.Add($script:P::FromString(0x001A, $Class))
-        $m.Properties.Add($script:P::FromString(0x0037, $Subject))
-        $m.Properties.Add($script:P::FromString(0x1000, ('body ' * $BodyChars)))
-        $m.Properties.Add($script:P::FromTime(0x0039, [datetime]::new(2026, 10, 21, 9, 30, 0, [DateTimeKind]::Utc)))
-        $m.Properties.Add($script:P::FromInt32(0x0E07, 1))
-        $m.Properties.Add($script:P::FromInt32(0x8001, 5).Named([guid]'11111111-2222-3333-4444-555555555555', [uint32]0x8501))
-        $r = [MailboxTransfer.FxRecipient]::new()
-        $r.Properties.Add($script:P::FromInt32(0x0C15, 1)); $r.Properties.Add($script:P::FromString(0x3001, 'Bob')); $r.Properties.Add($script:P::FromString(0x39FE, 'bob@contoso.example'))
-        $m.Recipients.Add($r)
-        if ($AttachBytes -gt 0) {
-            $a = [MailboxTransfer.FxAttachment]::new()
-            $b = [byte[]]::new($AttachBytes); [Random]::new(7).NextBytes($b)
-            $a.Properties.Add($script:P::FromInt32(0x3705, 1)); $a.Properties.Add($script:P::FromBinary(0x3701, $b)); $a.Properties.Add($script:P::FromString(0x3707, 'file.bin'))
-            $m.Attachments.Add($a)
-        }
-        if ($Embedded) {
-            $e = [MailboxTransfer.FxMessage]::new()
-            $e.Properties.Add($script:P::FromString(0x001A, 'IPM.Note')); $e.Properties.Add($script:P::FromString(0x0037, 'Inner'))
-            $ea = [MailboxTransfer.FxAttachment]::new()
-            $ea.Properties.Add($script:P::FromInt32(0x3705, 5)); $ea.Properties.Add($script:P::Create(0x3701, 0x000D, [byte[]]@()))
-            $ea.Embedded = $e
-            $m.Attachments.Add($ea)
-        }
-        return $m
-    }
-
-    # Inbox (3, one with a 200 KB attachment, one with an embedded message), Inbox/Projects (2), Sent Items (1), Calendar (2), Contacts (1) : 9 messages.
-    function New-ImportPst {
-        param([string]$Name, [string]$Store = 'Old archive')
-        $path = Join-Path $TestDrive ($Name + '.pst')
-        $w = [MailboxTransfer.PstWriter]::Create($path, $Store)
-        $inbox = $w.CreateFolder($null, 'Inbox', 'IPF.Note'); $proj = $w.CreateFolder($inbox, 'Projects', 'IPF.Note')
-        $sent = $w.CreateFolder($null, 'Sent Items', 'IPF.Note'); $cal = $w.CreateFolder($null, 'Calendar', 'IPF.Appointment'); $con = $w.CreateFolder($null, 'Contacts', 'IPF.Contact')
-        [void]$w.AddMessage($inbox, (New-PstMsg 'in 1'))
-        [void]$w.AddMessage($inbox, (New-PstMsg 'in 2 with attachment' -AttachBytes 200000))
-        [void]$w.AddMessage($inbox, (New-PstMsg 'in 3 with embedded' -Embedded))
-        [void]$w.AddMessage($proj, (New-PstMsg 'proj 1')); [void]$w.AddMessage($proj, (New-PstMsg 'proj 2'))
-        [void]$w.AddMessage($sent, (New-PstMsg 'sent 1'))
-        [void]$w.AddMessage($cal, (New-PstMsg 'meeting 1' -Class 'IPM.Appointment')); [void]$w.AddMessage($cal, (New-PstMsg 'meeting 2' -Class 'IPM.Appointment'))
-        [void]$w.AddMessage($con, (New-PstMsg 'Contact One' -Class 'IPM.Contact'))
-        $w.Close()
-        return $path
-    }
-
-    function New-FakeClient {
-        param([Parameter(Mandatory)]$Service)
-        $o = [MailboxTransfer.GraphOptions]::new()
-        $o.DelayScale = 0
-        $o.UseJitter = $false
-        return [MailboxTransfer.GraphClient]::new([MailboxTransfer.Tests.FixedToken]::Provider, $o, $Service)
-    }
-
-    function New-TargetService {
-        $svc = [MailboxTransfer.Tests.FakeMailboxService]::new()
-        $null = $svc.AddMailbox($script:Dst)
-        $f = $svc.AddFolder($script:Dst, 'F-INBOX', 'Inbox'); $f.WellKnown = 'inbox'
-        $f = $svc.AddFolder($script:Dst, 'F-SENT', 'Sent Items'); $f.WellKnown = 'sentitems'
-        $f = $svc.AddFolder($script:Dst, 'F-CAL', 'Calendar', 'ROOT', 'IPF.Appointment'); $f.WellKnown = 'calendar'
-        return $svc
-    }
-
-    function New-Options {
-        param([string[]]$Paths, [string]$TargetFolder = 'Imported/old')
-        $o = [MailboxTransfer.PstImportOptions]::new()
-        foreach ($p in $Paths) { $o.PstPaths.Add($p) }
-        $o.TargetMailboxId = $script:Dst; $o.TargetFolder = $TargetFolder
-        $o.Concurrency = 2; $o.ReconcileDelaySeconds = 0; $o.WorkPath = Join-Path $TestDrive 'work'
-        return $o
-    }
-
-    # Runs a PstImportJob to its end; returns the job, its messages and the client.
-    function Invoke-PstJob {
-        param([Parameter(Mandatory)]$Service, [Parameter(Mandatory)]$Options, [Parameter(Mandatory)][string]$Journal, [int]$TimeoutSeconds = 90, [int]$CancelAfterMs = 0)
-        $client = New-FakeClient -Service $Service
-        $j = [MailboxTransfer.PstImportJournal]::new($Journal)
-        try {
-            $job = [MailboxTransfer.PstImportJob]::Start([MailboxTransfer.MailboxApi]::new($client), $j, $Options, (Join-Path $TestDrive 'work'), $null)
-            $messages = [System.Collections.Generic.List[string]]::new()
-            $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-            $cancelAt = if ($CancelAfterMs -gt 0) { [DateTime]::UtcNow.AddMilliseconds($CancelAfterMs) } else { $null }
-            while (-not $job.Wait(100)) {
-                foreach ($m in $job.TakeMessages()) { $messages.Add($m) }
-                if ($cancelAt -and [DateTime]::UtcNow -gt $cancelAt) { $job.Cancel(); $cancelAt = $null }
-                if ([DateTime]::UtcNow -gt $deadline) { $job.Cancel(); throw 'the PST import job did not finish in time' }
-            }
-            foreach ($m in $job.TakeMessages()) { $messages.Add($m) }
-            return [pscustomobject]@{ Job = $job; Messages = $messages; Client = $client; Result = $job.Result; Error = $job.Error }
-        } finally { $j.Dispose() }
-    }
-
-    function Get-Subjects($svc, [string]$FolderId) {
-        @($svc.ItemsOf($script:Dst, $FolderId) | ForEach-Object { [MailboxTransfer.FxCodec]::Decode($_.Data).Message.GetString(0x0037) } | Sort-Object)
-    }
-    function Get-FolderIdByName($svc, [string]$Name, [string]$ParentId) {
-        (@($svc.FoldersOf($script:Dst) | Where-Object { $_.Name -eq $Name -and ((-not $ParentId) -or $_.ParentId -eq $ParentId) }) | Select-Object -First 1).Id
-    }
+    . (Join-Path $PSScriptRoot 'support\PstImportSupport.ps1')
 }
 
 Describe 'the conversion of a PST message for importItem' {
@@ -202,6 +99,29 @@ Describe 'the files of an import' {
         $names = @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($dir.FullName)) | ForEach-Object { Split-Path $_ -Leaf })
         $names | Should -Be @('a.pst', 'a-0002.pst', 'a-0003.pst', 'a-0010.pst', 'b.pst')
     }
+    It 'takes the other parts of a split PST with its first file, up to the first number that is missing (<Given>)' -ForEach @(
+        @{ Given = 'a.pst'; Expected = 'a.pst', 'a-002.pst', 'a-003.pst'; All = 3 }
+        @{ Given = 'A.PST'; Expected = 'A.PST', 'A-002.pst', 'A-003.pst'; All = 3 }
+        @{ Given = 'a-002.pst'; Expected = @('a-002.pst'); All = 3 }
+        @{ Given = 'a-005.pst'; Expected = @('a-005.pst'); All = 1 }
+        @{ Given = 'b.pst'; Expected = @('b.pst'); All = 1 }
+        @{ Given = 'c-002.pst'; Expected = @('c-002.pst'); All = 1 }
+        @{ Given = 'd.pst'; Expected = 'd.pst', 'd-0002.pst', 'd-0003.pst'; All = 3 }
+        @{ Given = 'mail-2019.pst'; Expected = @('mail-2019.pst'); All = 1 }
+        @{ Given = 'a.bak'; Expected = @('a.bak'); All = 1 }
+    ) {
+        $dir = Join-Path $TestDrive ('whole-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); $null = New-Item -ItemType Directory -Path $dir
+        foreach ($n in 'a.pst', 'a-002.pst', 'a-003.pst', 'a-005.pst', 'a.bak', 'b.pst', 'c-002.pst', 'd.pst', 'd-0002.pst', 'd-0003.pst', 'mail.pst', 'mail-2019.pst') { Set-Content -LiteralPath (Join-Path $dir $n) -Value 'x' }
+        $file = Join-Path $dir $Given
+        @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($file), $true) | ForEach-Object { Split-Path $_ -Leaf }) | Should -Be $Expected
+        @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($file)) | ForEach-Object { Split-Path $_ -Leaf }) | Should -Be @($Given)
+        @([MailboxTransfer.PstImportFiles]::PartsOf($file)).Count | Should -Be $All
+    }
+    It 'takes a part once when it is named with the first file' {
+        $dir = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'named-twice')
+        foreach ($n in 'a.pst', 'a-002.pst') { Set-Content -LiteralPath (Join-Path $dir $n) -Value 'x' }
+        @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@((Join-Path $dir 'a.pst'), (Join-Path $dir 'a-002.pst')), $true) | ForEach-Object { Split-Path $_ -Leaf }) | Should -Be @('a.pst', 'a-002.pst')
+    }
     It 'refuses a missing file and a folder without PST' {
         { [MailboxTransfer.PstImportFiles]::Resolve([string[]]@((Join-Path $TestDrive 'nope.pst'))) } | Should -Throw '*not found*'
         $empty = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'emptydir')
@@ -226,9 +146,9 @@ Describe 'the plan' {
         ($plan.Folders | Where-Object PstPath -EQ 'Inbox/Projects').Items | Should -Be 2
         $plan.PathsToCreate[0] | Should -Be 'Imported'
         $plan.EstimatedSeconds | Should -BeGreaterThan 0
-        $plan.EstimatedSeconds | Should -BeLessThan 1   # 230 KB at 4 GiB per hour: 0.2 s
+        $plan.EstimatedSeconds | Should -BeLessThan 1   # 230 KB at 1.3 GiB per hour: 0.6 s
         $big = [MailboxTransfer.PstImportPlanner]::Build((New-Options @($script:Pst)), $null, $null, [Threading.CancellationToken]::None)
-        [math]::Abs($big.EstimatedSeconds - $big.Bytes / (4 * 1GB) * 3600) | Should -BeLessThan 1e-9
+        [math]::Abs($big.EstimatedSeconds - $big.Bytes / (1.3 * 1GB) * 3600) | Should -BeLessThan 1e-9
     }
     It 'recognises the well-known folders of the PST and, with MergeWellKnown, maps them to the folders of the mailbox' {
         $svc = New-TargetService
@@ -327,14 +247,105 @@ Describe 'the import job' {
         $more.Result.JobTotal | Should -Be 10
         $svc.RequestsOf('/importItem?') | Should -Be 10
     }
-    It 'imports the parts of a split PST in order as one tree' {
-        $dir = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'split')
+    It 'waits when the mailbox is full (<Status> <Code>), refuses nothing and sends the rest once there is room' -ForEach @(
+        @{ Status = 403; Code = 'ErrorQuotaExceeded' }, @{ Status = 400; Code = 'ErrorQuotaExceeded' }, @{ Status = 413; Code = 'QuotaExceeded' }, @{ Status = 500; Code = '' }, @{ Status = 507; Code = 'InsufficientStorage' }) {
+        $pst = New-ImportPst "full$Status"; $svc = New-TargetService
+        $svc.FullStatus = $Status; $svc.FullCode = $Code; $svc.Quota = 220000
+        $journal = Join-Path $TestDrive "full$Status.db"
+        $o = New-Options @($pst)
+        $first = Invoke-PstJob $svc $o $journal
+        $first.Error | Should -BeNullOrEmpty
+        $first.Job.Paused | Should -Be 'mailbox-full'
+        $first.Result.Completed | Should -BeFalse
+        $first.Result.ExitCode | Should -Be 2
+        $first.Result.JobDone | Should -BeGreaterThan 0
+        $first.Result.JobPending | Should -Be (9 - $first.Result.JobDone)
+        $j = [MailboxTransfer.PstImportJournal]::new($journal)
+        try { @($j.GetItems(1, 'Pending') | Where-Object { $_.Attempts }).Count | Should -Be 0 } finally { $j.Dispose() }
+        $again = Invoke-PstJob $svc $o $journal
+        $again.Job.Paused | Should -Be 'mailbox-full'
+        $svc.Quota = $null
+        $last = Invoke-PstJob $svc $o $journal
+        $last.Job.Paused | Should -BeNullOrEmpty
+        $last.Result.JobClean | Should -BeTrue
+        $svc.ItemsOf($script:Dst).Count | Should -Be 9
+    }
+    It 'waits when the mailbox is full before the first folder is created' {
+        $pst = New-ImportPst 'full-start'; $svc = New-TargetService; $svc.Quota = 0
+        $journal = Join-Path $TestDrive 'full-start.db'
+        $first = Invoke-PstJob $svc (New-Options $pst) $journal
+        $first.Error | Should -BeNullOrEmpty
+        $first.Job.Paused | Should -Be 'mailbox-full'
+        $first.Result.ExitCode | Should -Be 2
+        $svc.RequestsOf('POST') | Should -Be 1
+        $svc.Quota = $null
+        (Invoke-PstJob $svc (New-Options $pst) $journal).Result.JobClean | Should -BeTrue
+        $svc.ItemsOf($script:Dst).Count | Should -Be 9
+    }
+    It 'stops at the size limit of an archive, Recoverable Items counted, and goes on when Exchange has made room' {
+        $pst = New-ImportPst 'limit'; $svc = New-TargetService
+        $null = $svc.Archives.Add($script:Dst)
+        $ri = $svc.AddFolder($script:Dst, 'F-RI', 'Recoverable Items'); $ri.Hidden = $true; $ri.WellKnown = 'archiverecoverableitemsroot'
+        $del = $svc.AddFolder($script:Dst, 'F-DEL', 'Deletions', 'F-RI'); $del.Hidden = $true
+        $null = $svc.AddItem($script:Dst, 'F-DEL', 'OLD1', [byte[]]::new(300000)); $null = $svc.AddItem($script:Dst, 'F-INBOX', 'OLD2', [byte[]]::new(400000))
+        $journal = Join-Path $TestDrive 'limit.db'
+        $o = New-Options $pst; $o.StopAtBytes = 900000
+        $smallest = [MailboxTransfer.MailboxRoom]::SmallestImport
+        [MailboxTransfer.MailboxRoom]::SmallestImport = 1
+        try {
+            $first = Invoke-PstJob $svc $o $journal
+            $first.Error | Should -BeNullOrEmpty
+            $first.Job.Paused | Should -Be 'archive-limit'
+            $first.Result.JobDone | Should -BeGreaterThan 0
+            $first.Result.JobPending | Should -BeGreaterThan 0
+            $first.Result.ExitCode | Should -Be 2
+            $sent = $svc.RequestsOf('/importItem')
+            $again = Invoke-PstJob $svc $o $journal
+            $again.Job.Paused | Should -Be 'archive-limit'
+            $svc.RequestsOf('/importItem') | Should -Be $sent
+            $svc.ChangeItem($script:Dst, 'OLD2', [byte[]]::new(10), 'ck2')
+            $last = Invoke-PstJob $svc $o $journal
+            $last.Job.Paused | Should -BeNullOrEmpty
+            $last.Result.JobClean | Should -BeTrue
+            $svc.ItemsOf($script:Dst).Count | Should -Be 11
+        } finally { [MailboxTransfer.MailboxRoom]::SmallestImport = $smallest }
+    }
+    It 'follows a folder that lives in an auxiliary archive (<Status>), remembers it for the next run, and looks for a lost item there' -ForEach @(@{ Status = 409 }, @{ Status = 308 }) {
+        $pst = New-ImportPst "aux$Status"
+        $svc = New-TargetService
+        $null = $svc.AddMailbox($script:Aux)
+        $svc.ImportMoved308 = $Status -eq 308
+        $journal = Join-Path $TestDrive "aux$Status.db"
+        $o = New-Options @($pst) ''
+        $o.MergeWellKnown = $true; $o.IncludeFolders.Add('Inbox'); $o.ExcludeFolders.Add('Inbox/*'); $o.Concurrency = 1
+        $svc.MovedFolderToMailbox['F-INBOX'] = $script:Aux
+        # the auxiliary archive lists the folder under another id
+        $f = $svc.AddFolder($script:Aux, 'X-INBOX', 'Inbox'); $f.WellKnown = 'inbox'
+        foreach ($status in 0, 0, 0, 504) { $svc.ImportFailures.Enqueue($status) }
+        $first = Invoke-PstJob -Service $svc -Options $o -Journal $journal
+        $first.Error | Should -BeNullOrEmpty
+        $first.Result.JobDone | Should -Be 3 -Because ($first.Messages -join ' | ')
+        $first.Result.JobRefused | Should -Be 0
+        $svc.ItemsOf($script:Aux, 'X-INBOX').Count | Should -Be 3
+        $svc.ItemsOf($script:Dst).Count | Should -Be 0
+        ($first.Messages | Where-Object { $_ -like "the folder lives in the auxiliary archive $($script:Aux)*" }).Count | Should -Be 1
+        $pst2 = Join-Path $TestDrive "aux$Status-0002.pst"
+        $w = [MailboxTransfer.PstWriter]::Create($pst2, 'Second'); $i = $w.CreateFolder($null, 'Inbox', 'IPF.Note'); [void]$w.AddMessage($i, (New-PstMsg 'later')); $w.Close()
+        $o.PstPaths.Add($pst2)
+        $again = Invoke-PstJob -Service $svc -Options $o -Journal $journal
+        $again.Result.Done | Should -Be 1
+        $svc.ItemsOf($script:Aux, 'X-INBOX').Count | Should -Be 4
+        ($again.Messages | Where-Object { $_ -like 'routes: 1 folder(s)*' }).Count | Should -Be 1
+        ($again.Messages | Where-Object { $_ -like 'the folder lives in the auxiliary archive*' }).Count | Should -Be 0
+    }
+    It 'imports the parts of a split PST in order as one tree (<Given>)' -ForEach @(@{ Given = 'the folder' }, @{ Given = 'the first file' }) {
+        $dir = New-Item -ItemType Directory -Path (Join-Path $TestDrive ('split-' + ($Given -replace ' ', '-')))
         $w = [MailboxTransfer.PstSplitWriter]::new((Join-Path $dir 'big.pst'), 'Big', 120000)
         foreach ($i in 1..8) { [void]$w.AddMessage('Inbox', 'IPF.Note', (New-PstMsg "msg $i" -AttachBytes 60000)) }
         $w.Close()
         $w.Files.Count | Should -BeGreaterThan 1
         $svc = New-TargetService
-        $run = Invoke-PstJob -Service $svc -Options (New-Options @($dir.FullName)) -Journal (Join-Path $TestDrive 'split.db')
+        $run = Invoke-PstJob -Service $svc -Options (New-Options @($(if ($Given -eq 'the folder') { $dir.FullName } else { Join-Path $dir 'big.pst' }))) -Journal (Join-Path $dir 'split.db')
         $run.Result.JobComplete | Should -BeTrue
         $run.Result.JobDone | Should -Be 8
         $inbox = Get-FolderIdByName $svc 'Inbox' (Get-FolderIdByName $svc 'old')
@@ -568,7 +579,26 @@ Describe 'the import job' {
         $first = Invoke-PstJob -Service $svc -Options $o -Journal $journal -CancelAfterMs 1200
         $first.Result.Completed | Should -BeFalse
         $first.Result.JobDone | Should -BeLessThan 9
+        # the request in flight went on to its answer: nothing is left in doubt
+        $first.Result.JobUnknown | Should -Be 0
+        $first.Result.JobDone | Should -Be $svc.RequestsOf('/importItem?')
         $svc.LatencyMs = 5
+        $second = Invoke-PstJob -Service $svc -Options (New-Options @($pst)) -Journal $journal
+        $second.Result.JobComplete | Should -BeTrue
+        @($svc.ItemsOf($script:Dst) | Where-Object { $_.FolderId -ne 'F-INBOX' }).Count | Should -Be 9
+    }
+    It 'a stop during a long wait asked by the service ends the wait: the item was not created, it is sent by the next run' {
+        $pst = New-ImportPst 'cancel-wait'
+        $svc = New-TargetService
+        $svc.Throttle(1, 300, '/importItem?')
+        $o = New-Options @($pst); $o.Concurrency = 1
+        $journal = Join-Path $TestDrive 'cancel-wait.db'
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $first = Invoke-PstJob -Service $svc -Options $o -Journal $journal -CancelAfterMs 2500 -DelayScale 1
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 30
+        $svc.RequestsOf('/importItem?') | Should -Be 1
+        $first.Result.JobUnknown | Should -Be 0
+        $first.Result.JobPending | Should -Be 9
         $second = Invoke-PstJob -Service $svc -Options (New-Options @($pst)) -Journal $journal
         $second.Result.JobComplete | Should -BeTrue
         @($svc.ItemsOf($script:Dst) | Where-Object { $_.FolderId -ne 'F-INBOX' }).Count | Should -Be 9
@@ -579,7 +609,7 @@ Describe 'the import job' {
         $run = Invoke-PstJob -Service $svc -Options (New-Options @($bad)) -Journal (Join-Path $TestDrive 'bad.db')
         $run.Error | Should -Not -BeNullOrEmpty
         $run.Error.Message | Should -BeLike '*damaged*'
-        $run.Error.Message | Should -BeLike '*-Repair*'
+        $run.Error.Message | Should -BeLike '*without -NoRepair*'
         $run.Result.JobComplete | Should -BeFalse
         @($svc.ItemsOf($script:Dst)).Count | Should -Be 0
         $svc.RequestsOf('/importItem?') | Should -Be 0
@@ -595,12 +625,12 @@ Describe 'the import job' {
         $run.Error | Should -BeNullOrEmpty
         $run.Result.Sources[0].Repaired | Should -BeTrue
         $run.Result.Sources[0].WorkPath | Should -BeLike '*.repaired.pst'
-        (Test-Path -LiteralPath $run.Result.Sources[0].WorkPath) | Should -BeTrue
+        (Test-Path -LiteralPath $run.Result.Sources[0].WorkPath) | Should -BeFalse   # deleted: every item is settled
         $run.Result.Sources[0].Note | Should -BeLike '*repaired*'
         (Get-FileHash -LiteralPath $bad).Hash | Should -Be $hashBefore
         $run.Result.JobComplete | Should -BeTrue
         $run.Result.JobDone | Should -Be 56
-        # the same copy is read again by the next run: nothing is imported twice
+        # the file is finished: the next run does not repair it again, and nothing is imported twice
         $again = Invoke-PstJob -Service $svc -Options $o -Journal $journal
         $again.Result.Done | Should -Be 0
         $again.Result.JobTotal | Should -Be 56
@@ -746,6 +776,57 @@ Describe 'PST import: nothing the operator types is case sensitive' {
     }
 }
 
+Describe 'An import stopped with Ctrl+C' {
+    It 'the job says that it was stopped and can go on; the same command does the rest' {
+        $pst = New-ImportPst 'ctrl-c'
+        $svc = New-TargetService; $svc.LatencyMs = 400
+        $dir = Join-Path $TestDrive 'ctrl-c'; $null = New-Item -ItemType Directory -Path $dir
+        $parameters = @{
+            Mode = 'ImportPst'; PstPath = $pst; PrimaryMailboxId = $script:Dst; TargetRoot = 'Imported'; Concurrency = 1; IntervalSeconds = 1; DevelopmentMode = $true; NoPrompt = $true; Confirm = $false; ReconcileDelaySeconds = 0
+            WorkFolder = $dir; StorePath = (Join-Path $dir 'store'); TempPath = (Join-Path $dir 'temp'); LogFolder = (Join-Path $dir 'logs'); EventsFile = (Join-Path $dir 'job\events.jsonl')
+        }
+        $run = {
+            param($Entry, $Parameters, $Module, $Client)
+            Import-Module $Module
+            function global:Connect-Fake {
+                $session = Set-MbtSession -Graph $Client
+                $session.Token = [pscustomobject]@{
+                    Account = 'adele.vance@contoso.com'; Name = 'Adele Vance'; TenantId = '1a2b3c01-5e7f-4a1b-9c2d-3e4f5a6b7c8d'; AppId = '1a2b3c02-5e7f-4a1b-9c2d-3e4f5a6b7c8d'
+                    Audience = 'https://graph.microsoft.com'; Scopes = @('MailboxFolder.ReadWrite', 'MailboxItem.Read', 'MailboxItem.ImportExport'); ExpiresOn = [DateTimeOffset]::UtcNow.AddHours(1)
+                }
+                $session
+            }
+            $global:Client = $Client
+            Set-Alias -Name Connect-MbtGraph -Value Connect-Fake -Scope Global
+            & $Entry @Parameters *>&1
+        }
+        $start = {
+            $ps = [powershell]::Create()
+            $null = $ps.AddScript($run.ToString()).AddArgument((Join-Path $script:Root 'Invoke-MailboxTransfer.ps1')).AddArgument($parameters).AddArgument((Join-Path $script:Root 'MailboxTransfer.psd1')).AddArgument((New-FakeClient -Service $svc))
+            $ps
+        }
+        $ps = & $start
+        try {
+            $wait = $ps.BeginInvoke()
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            while ($svc.RequestsOf('/importItem?') -lt 2 -and -not $wait.IsCompleted -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+            $svc.RequestsOf('/importItem?') | Should -BeGreaterOrEqual 2
+            $ps.Stop()
+        } finally { $ps.Dispose() }
+        $events = @(Get-Content -LiteralPath $parameters.EventsFile | ConvertFrom-Json)
+        $events[-1].e | Should -Be 'result'
+        $events[-1].exit | Should -Be 2; $events[-1].reason | Should -Be 'stopped'; $events[-1].next | Should -Be 'continue'
+        $status = Get-Content -LiteralPath (Join-Path $dir 'job\status.json') -Raw | ConvertFrom-Json
+        $status.reason | Should -Be 'stopped'; $status.exitCode | Should -Be 2
+        $svc.ItemsOf($script:Dst).Count | Should -BeLessThan 9
+        $svc.LatencyMs = 0
+        $ps = & $start
+        try { $text = $ps.Invoke() | Out-String } finally { $ps.Dispose() }
+        @(Get-Content -LiteralPath $parameters.EventsFile | ConvertFrom-Json)[-1].exit | Should -Be 0 -Because $text
+        $svc.ItemsOf($script:Dst).Count | Should -Be 9
+    }
+}
+
 Describe 'Import-MbtPst' {
     It 'shows the plan with -WhatIf and creates nothing, then imports through the function' {
         $pst = New-ImportPst 'cmdlet'
@@ -762,6 +843,31 @@ Describe 'Import-MbtPst' {
         $r.Result.ExitCode | Should -Be 0
         $r.Result.JobDone | Should -Be 9
         { Import-MbtPst -Path $pst -MailboxId $script:Dst -JournalPath $journal -Confirm:$false } | Should -Throw '*-TargetFolder is required*'
+        Disconnect-MbtGraph
+    }
+    It 'repairs a damaged file by default; -NoRepair leaves it out' {
+        $dir = Join-Path $TestDrive 'cmdlet-damaged'; $null = New-Item -ItemType Directory -Path $dir
+        $bad = New-TestPst $dir 'damaged' -Faults @('dangling-nid')
+        $null = Set-MbtSession -Graph (New-FakeClient -Service (New-TargetService))
+        $common = @{ Path = $bad; MailboxId = $script:Dst; ReconcileDelaySeconds = 0; Confirm = $false }
+        (Import-MbtPst @common -TargetFolder 'Imported/left' -JournalPath (Join-Path $dir 'left.db') -NoRepair 6>$null).Error.Message | Should -BeLike 'Nothing was imported.*is damaged*without -NoRepair*'
+        $plan = (Import-MbtPst @common -TargetFolder 'Imported/repaired' -JournalPath (Join-Path $dir 'repaired.db') -WhatIf 6>$null).Plan
+        $plan.Sources[0].WillRepair | Should -BeTrue
+        $r = Import-MbtPst @common -TargetFolder 'Imported/repaired' -JournalPath (Join-Path $dir 'repaired.db') 6>$null
+        $r.Result.FilesRepaired | Should -Be 1
+        $r.Result.JobDone | Should -Be 56
+        $r.ReportPath | Should -BeNullOrEmpty -Because 'nothing was lost'
+        Disconnect-MbtGraph
+    }
+    It 'says what it waits for when the mailbox is full, and how to go on' {
+        $pst = New-ImportPst 'cmdlet-full'
+        $svc = New-TargetService; $svc.Quota = 0
+        $null = Set-MbtSession -Graph (New-FakeClient -Service $svc)
+        $said = Import-MbtPst -Path $pst -MailboxId $script:Dst -TargetFolder 'Imported/full' -JournalPath (Join-Path $TestDrive 'cmdlet-full.db') -ReconcileDelaySeconds 0 -Confirm:$false 6>&1
+        $r = @($said | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] })[-1]
+        $r.Job.Paused | Should -Be 'mailbox-full'
+        $r.Result.JobRefused | Should -Be 0
+        (@($said | Where-Object { $_ -is [System.Management.Automation.InformationRecord] }) -join "`n") | Should -Match 'The mailbox is full\. Nothing was refused and nothing is lost.*Make room in the mailbox, then continue\.'
         Disconnect-MbtGraph
     }
 }

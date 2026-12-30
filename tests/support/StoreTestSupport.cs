@@ -415,6 +415,31 @@ namespace MailboxTransfer.TestSupport
         }
     }
 
+    /// <summary>Many workers that discover the same auxiliary archives at the same moment.</summary>
+    public static class LearnerRace
+    {
+        /// <summary>For each mailbox, the threads call Learn together. Returns how many times one of them had its answer while the store did not know the mailbox yet.</summary>
+        public static int Run(ExportStore store, AuxLocationLearner learner, string[] mailboxes, int threads)
+        {
+            int early = 0;
+            using (var together = new Barrier(threads))
+            {
+                var all = Enumerable.Range(0, threads).Select(t => new Thread(() =>
+                {
+                    foreach (string id in mailboxes)
+                    {
+                        together.SignalAndWait();
+                        learner.Learn(id, "Redirect308", "race");
+                        if (!store.GetMailboxes().Any(m => m.Id == id)) Interlocked.Increment(ref early);
+                    }
+                })).ToList();
+                foreach (Thread t in all) t.Start();
+                foreach (Thread t in all) t.Join();
+            }
+            return early;
+        }
+    }
+
     /// <summary>Samples the private memory and the working set of the current process.</summary>
     public sealed class MemorySampler
     {

@@ -12,10 +12,13 @@
         Read-MbtBatchCsv         reads and checks the whole CSV of an export before anything starts; every problem is returned, not the first only
         Read-MbtImportBatchCsv   the same for the CSV of an import (-Mode Import, ImportPst, ImportEml)
         Read-MbtCopyBatchCsv     the same for the CSV of a copy (-Mode Copy): one line for each source mailbox location and target mailbox location
+        Save-MbtMailboxList      writes the CSV of an export or of an import: the columns to fill in, with or without lines
+        New-MbtImportList        writes the CSV of an import of PST files from a folder that holds one subfolder, or one file, for each person
         Read-MbtBatch            batch.json of a batch folder
         Invoke-MbtBatch          runs the rows, 1 to 4 mailboxes at a time; returns the counts and the exit code
         Write-MbtBatchReport     <batch folder>\report.html
         Get-MbtBatchList         the batches of a work folder with their counts (the console lists them)
+        Get-MbtBatchProgress     each line of a batch and how far its job is (the console shows them)
         Get-MbtBatchProtection   the jobs and batches that the retention of the job folders must keep
 
     An import batch runs the rows that write into different mailboxes side by side and never two rows that write into the same mailbox location, or read the same source, at the same time. A batch of copies
@@ -28,7 +31,7 @@
 $script:MbtBatchLocations = @('Primary', 'Archive', 'Both')
 $script:MbtBatchRowStates = @('pending', 'running', 'complete', 'partial', 'failed')
 $script:MbtBatchImportModes = @('Import', 'ImportPst', 'ImportEml')
-$script:MbtBatchImportColumns = @('Mailbox', 'Source', 'Location', 'TargetRoot', 'SourceMailbox', 'Notes')
+$script:MbtBatchImportColumns = @('Mailbox', 'Source', 'Location', 'TargetRoot', 'SourceMailbox', 'ArchiveStopGB', 'Notes')
 $script:MbtBatchCopyColumns = @('SourceAddress', 'SourceLocation', 'TargetAddress', 'TargetLocation', 'TargetLayout', 'TargetRoot', 'TargetArchiveRoot', 'SelectionFile', 'Notes')
 
 #region Names and folders -----------------------------------------------------------------------
@@ -80,6 +83,20 @@ function Test-MbtBatchFileName {
 #endregion
 
 #region The CSV ---------------------------------------------------------------------------------
+
+function Read-MbtBatchText {
+    <# The text of a CSV file, also while Excel has it open: UTF-8 with or without BOM, UTF-16 with BOM, else the ANSI code page of Windows (what Excel writes when "CSV UTF-8" is not chosen). #>
+    param([Parameter(Mandatory)][string]$Path)
+    $file = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try {
+        $reader = [IO.StreamReader]::new($file, [Text.UTF8Encoding]::new($false, $true), $true)
+        try { return $reader.ReadToEnd() }
+        catch [Text.DecoderFallbackException] {
+            [void]$file.Seek(0, [IO.SeekOrigin]::Begin)
+            return [IO.StreamReader]::new($file, [Text.Encoding]::GetEncoding(0)).ReadToEnd()
+        }
+    } finally { $file.Dispose() }
+}
 
 function ConvertFrom-MbtBatchCsvText {
     <# CSV text as records (Line = the line where the record starts, Fields). The delimiter is the one, comma or semicolon, that the first line holds most of; a field may be quoted. Blank lines are left out. #>
@@ -180,10 +197,7 @@ function Read-MbtBatchCsv {
     $delimiter = ','
     if (-not [IO.File]::Exists($Path)) { $problems.Add("The CSV file was not found: $Path"); return (& $result) }
     $text = $null
-    try {
-        $reader = [IO.StreamReader]::new($Path, [Text.UTF8Encoding]::new($false), $true)
-        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
+    try { $text = Read-MbtBatchText -Path $Path } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
     $csv = ConvertFrom-MbtBatchCsvText $text
     $delimiter = $csv.Delimiter
     $csvFolder = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
@@ -357,8 +371,9 @@ function Read-MbtImportBatchCsv {
         or without BOM): Mailbox (the target address, required), Source (required: the export store for -Mode Import, a .pst file or a folder of .pst files for -Mode ImportPst, a folder of .eml files or one .eml
         file for -Mode ImportEml; relative to the folder of the CSV file), Location (Primary or Archive; empty: -DefaultLocation), TargetRoot (the folder everything is created below; empty: the global one; an
         export store may go to the same folder names, a PST needs one or -MergeWellKnown, EML files need one), SourceMailbox (-Mode Import only: Primary or Archive of a store that holds both; empty: the
-        global one), Notes (ignored). Any other column is a problem.
-        Returns Rows (Number, Line, Mailbox, Location, Source, TargetRoot, SourceMailbox, Key, Journal), Problems (text), Delimiter. Checked: a missing or wrong address, a wrong Location, a Source that is
+        global one), ArchiveStopGB (an archive of Exchange Online, -Mode Import and ImportPst: the import stops once the archive holds that many GB; 0: no limit; empty: the global one), Notes (ignored).
+        Any other column is a problem.
+        Returns Rows (Number, Line, Mailbox, Location, Source, TargetRoot, SourceMailbox, ArchiveStopGB, Key, Journal), Problems (text), Delimiter. Checked: a missing or wrong address, a wrong Location, a Source that is
         missing, not found or of the wrong kind, the same target, Location and Source twice (and the same SourceMailbox), a folder or a source mailbox that does not fit the mode, and, with a delegated sign-in,
         a target that is not the signed-in account (the service refuses a delegated write into another mailbox).
     .PARAMETER WorkFolder
@@ -379,10 +394,7 @@ function Read-MbtImportBatchCsv {
     $result = { [pscustomobject]@{ Rows = $rows.ToArray(); Problems = $problems.ToArray(); Delimiter = $delimiter } }
     if (-not [IO.File]::Exists($Path)) { $problems.Add("The CSV file was not found: $Path"); return (& $result) }
     $text = $null
-    try {
-        $reader = [IO.StreamReader]::new($Path, [Text.UTF8Encoding]::new($false), $true)
-        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
+    try { $text = Read-MbtBatchText -Path $Path } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
     $csv = ConvertFrom-MbtBatchCsvText $text
     $delimiter = $csv.Delimiter
     $csvFolder = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
@@ -459,6 +471,13 @@ function Read-MbtImportBatchCsv {
                 if ($match.Count) { $sourceMailbox = $match[0] } else { $problems.Add("line ${line}: SourceMailbox '$sourceMailbox' is not Primary or Archive."); $sourceMailbox = '' }
             }
         }
+        $stopText = & $cell $record 'archivestopgb'
+        $stop = 0.0
+        if ($stopText) {
+            if (-not [double]::TryParse($stopText.Replace(',', '.'), [Globalization.NumberStyles]::AllowDecimalPoint, [Globalization.CultureInfo]::InvariantCulture, [ref]$stop) -or $stop -gt 100000) { $problems.Add("line ${line}: ArchiveStopGB '$stopText' is not a size in GB (0 to 100000; 0: no limit).") }
+            elseif ($location -ne 'Archive' -or $Mode -eq 'ImportEml' -or $OnPremisesTarget) { $problems.Add("line ${line}: ArchiveStopGB applies to an archive of Exchange Online (-Mode Import and ImportPst) only: leave it empty.") }
+            $stopText = $stop.ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
         if ($problems.Count -gt $before) { continue }
 
         $twice = (@($mailbox, $location, $sourcePath, $sourceMailbox) | ForEach-Object { $_.ToLowerInvariant() }) -join '|'
@@ -466,12 +485,100 @@ function Read-MbtImportBatchCsv {
         $seen[$twice] = $line
         $key = Get-MbtImportBatchKey -Mailbox $mailbox -Location $location -Source $sourcePath -TargetRoot $root -SourceMailbox $sourceMailbox
         $rows.Add([pscustomobject]@{
-                Number = $number; Line = $line; Mailbox = $mailbox; Location = $location; Source = $sourcePath; TargetRoot = $root; SourceMailbox = $sourceMailbox; Key = $key
+                Number = $number; Line = $line; Mailbox = $mailbox; Location = $location; Source = $sourcePath; TargetRoot = $root; SourceMailbox = $sourceMailbox; ArchiveStopGB = $stopText; Key = $key
                 Journal = $(if ($WorkFolder) { [IO.Path]::Combine($WorkFolder, 'imports', $key) } else { '' })
             })
     }
     if (-not $rows.Count -and -not $problems.Count) { $problems.Add('The CSV file has no import: the first line names the columns, then one import on each line.') }
     return (& $result)
+}
+
+#endregion
+
+#region Making a list ----------------------------------------------------------------------------
+
+$script:MbtBatchListColumns = @{
+    Export = @('UserPrincipalName', 'Location', 'OutputPst', 'Notes')
+    Import = @('Mailbox', 'Source', 'Location', 'TargetRoot', 'Notes')
+}
+
+function Get-MbtListSeparator {
+    <# The character that separates the columns of a CSV file for the Excel of this user: the list separator of Windows when it is a comma or a semicolon (the two that are read back), else a semicolon. #>
+    $sign = ''
+    try { $sign = [string](Get-ItemPropertyValue -LiteralPath 'HKCU:\Control Panel\International' -Name sList -ErrorAction Stop) } catch { Write-Verbose "list separator: $_" }
+    if ($sign -in ',', ';') { return $sign }
+    return ';'
+}
+
+function Save-MbtMailboxList {
+    <#
+    .SYNOPSIS
+        Writes the CSV file of an export (-Mode Export) or of an import (the other modes) of a list of mailboxes: the line that names the columns, then one line for each -Row.
+    .DESCRIPTION
+        Without -Row the file holds the names of the columns only, ready to be filled in. A row is a hashtable: its keys are names of columns, a column that is not there stays empty. UTF-8 with BOM, separated
+        the way the Excel of this user expects it. A file that exists is not overwritten. Returns the path.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][ValidateSet('Export', 'Import', 'ImportPst', 'ImportEml')][string]$Mode,
+        [hashtable[]]$Row = @(),
+        [ValidateSet(',', ';')][string]$Separator = (Get-MbtListSeparator)
+    )
+    $columns = $script:MbtBatchListColumns[$(if ($Mode -eq 'Export') { 'Export' } else { 'Import' })]
+    $quote = { param([string]$text) if ($text -match '[",;\r\n]') { '"' + $text.Replace('"', '""') + '"' } else { $text } }
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add($columns -join $Separator)
+    foreach ($r in $Row) { $lines.Add((@(foreach ($c in $columns) { & $quote ([string]$r[$c]) }) -join $Separator)) }
+    $full = [IO.Path]::GetFullPath($Path)
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($full))
+    $file = [IO.FileStream]::new($full, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    $writer = [IO.StreamWriter]::new($file, [Text.UTF8Encoding]::new($true))
+    try { foreach ($l in $lines) { $writer.WriteLine($l) } } finally { $writer.Dispose() }
+    return $full
+}
+
+function ConvertTo-MbtListMailbox {
+    <# The mailbox a folder or a file is named after: the address its name starts with, or its name completed with -Domain; empty when the name says neither. #>
+    param([Parameter(Mandatory)][string]$Name, [string]$Domain)
+    if ($Name -match '^([^@\s,;"<>]+@(?:[A-Za-z0-9-]+\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,}))(?:[\s_(-].*)?$') { return $Matches[1] }
+    $end = ([string]$Domain).Trim().TrimStart('@')
+    if ($end -and $Name -match '^[\w!#$%&''*+/=?^`{|}~.-]+$') { return "$Name@$end" }
+    return ''
+}
+
+function New-MbtImportList {
+    <#
+    .SYNOPSIS
+        Makes the list of an import of PST files from a folder that holds one subfolder, or one file, for each person.
+    .DESCRIPTION
+        Every folder below -Path that holds .pst files is one line; the mailbox comes from the name of the first subfolder. Every .pst file directly in -Path is one line; the mailbox comes from its name, and
+        the parts of a split PST are one line. A name that is an address (alex@contoso.com) is the mailbox; -Domain completes the others (alex gives alex@contoso.com). A line whose mailbox is not known is
+        written with an empty Mailbox, to be filled in. The PST files are not opened. Returns Path, Lines, Named (the lines that have a mailbox) and Unread (the folders that could not be read).
+    .PARAMETER Destination
+        The CSV file to write (it must not exist).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Destination, [string]$Domain)
+    Set-StrictMode -Version Latest
+    Initialize-MbtEngine
+    $root = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $Path).ProviderPath)
+    $unread = [Collections.Generic.List[string]]::new()
+    $files = @(Get-MbtPstFolderFile -Path $root -Unread $unread)
+    if (-not $files.Count) { throw "No .pst file in the folder $root nor in its subfolders." }
+    $rows = [Collections.Generic.List[hashtable]]::new()
+    $folders = @($files | ForEach-Object DirectoryName | Sort-Object -Unique)
+    foreach ($folder in $folders) {
+        if ($folder -ieq $root) { continue }
+        $person = [IO.Path]::GetRelativePath($root, $folder).Split('\')[0]
+        $rows.Add(@{ Mailbox = (ConvertTo-MbtListMailbox -Name $person -Domain $Domain); Source = $folder })
+    }
+    foreach ($f in @($files | Where-Object DirectoryName -IEQ $root | Sort-Object Name)) {
+        if (([MailboxTransfer.PstImportFiles]::PartsOf($f.FullName))[0] -ine $f.FullName) { continue }
+        $rows.Add(@{ Mailbox = (ConvertTo-MbtListMailbox -Name $f.BaseName -Domain $Domain); Source = $f.FullName })
+    }
+    $written = Save-MbtMailboxList -Path $Destination -Mode ImportPst -Row $rows.ToArray()
+    [pscustomobject]@{ Path = $written; Lines = $rows.Count; Named = @($rows | Where-Object { $_.Mailbox }).Count; Unread = $unread.ToArray() }
 }
 
 #endregion
@@ -515,10 +622,7 @@ function Read-MbtCopyBatchCsv {
     $result = { [pscustomobject]@{ Rows = $rows.ToArray(); Problems = $problems.ToArray(); Delimiter = $delimiter } }
     if (-not [IO.File]::Exists($Path)) { $problems.Add("The CSV file was not found: $Path"); return (& $result) }
     $text = $null
-    try {
-        $reader = [IO.StreamReader]::new($Path, [Text.UTF8Encoding]::new($false), $true)
-        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
+    try { $text = Read-MbtBatchText -Path $Path } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
     $csv = ConvertFrom-MbtBatchCsvText $text
     $delimiter = $csv.Delimiter
     $csvFolder = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
@@ -689,12 +793,19 @@ function Read-MbtBatch {
     return $b
 }
 
+function Test-MbtBatchRowOver {
+    <# Whether nothing is left to run for a row: it is complete, or its job finished with messages that were refused for good or could not be read, which another run cannot change. #>
+    param([Parameter(Mandatory)]$Row)
+    return ([string]$Row['state'] -eq 'complete' -or ([string]$Row['state'] -eq 'failed' -and [string]$Row['reason'] -in 'refused-items', 'damaged-items'))
+}
+
 function Get-MbtBatchCount {
-    <# What a batch holds, as numbers: rows by state, items done and failed, data. #>
+    <# What a batch holds, as numbers: rows by state, rows that another run would do (Left), items done and failed, data. #>
     param([Parameter(Mandatory)]$Batch)
-    $c = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = [long]0; FailedItems = [long]0; Bytes = [long]0; OutsidePeriod = [long]0; Unknown = [long]0; Refused = [long]0; Exported = [long]0 }
+    $c = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = [long]0; FailedItems = [long]0; Bytes = [long]0; OutsidePeriod = [long]0; Unknown = [long]0; Refused = [long]0; Exported = [long]0; Left = 0 }
     foreach ($r in @($Batch.rows)) {
         $c.Total++
+        if (-not (Test-MbtBatchRowOver $r)) { $c.Left++ }
         $state = [string]$r['state']
         switch ($state) { 'complete' { $c.Complete++ } 'partial' { $c.Partial++ } 'failed' { $c.Failed++ } 'running' { $c.Running++ } default { $c.Pending++ } }
         foreach ($pair in @(@('done', 'Done'), @('failedItems', 'FailedItems'), @('bytes', 'Bytes'), @('outsidePeriod', 'OutsidePeriod'), @('unknown', 'Unknown'), @('refused', 'Refused'), @('exported', 'Exported'))) { if ($r.Contains($pair[0]) -and $null -ne $r[$pair[0]]) { $c[$pair[1]] += [long]$r[$pair[0]] } }
@@ -703,10 +814,10 @@ function Get-MbtBatchCount {
 }
 
 function Get-MbtBatchState {
-    <# complete (every mailbox), failed (one failed at least), stopped / partial (the others), pending (nothing started). #>
+    <# complete (nothing is left to run; Failed counts the rows whose messages were refused or could not be read), failed (one failed at least), partial (the others), pending (nothing started). #>
     param([Parameter(Mandatory)]$Batch)
     $c = Get-MbtBatchCount $Batch
-    if ($c.Total -gt 0 -and $c.Complete -eq $c.Total) { return 'complete' }
+    if ($c.Total -gt 0 -and $c.Left -eq 0) { return 'complete' }
     if ($c.Failed -gt 0) { return 'failed' }
     if ($c.Complete + $c.Partial + $c.Running -gt 0) { return 'partial' }
     return 'pending'
@@ -756,7 +867,7 @@ function New-MbtBatch {
             if ($Mode -ne 'Export') {
                 [ordered]@{
                     n = [int]$r.Number; line = [int]$r.Line; upn = [string]$r.Mailbox; location = [string]$r.Location; selection = ''; output = ''; store = ''
-                    source = [string]$r.Source; targetRoot = [string]$r.TargetRoot; sourceMailbox = [string]$r.SourceMailbox; key = [string]$r.Key; journal = [string]$r.Journal
+                    source = [string]$r.Source; targetRoot = [string]$r.TargetRoot; sourceMailbox = [string]$r.SourceMailbox; archiveStopGB = [string]$r.ArchiveStopGB; key = [string]$r.Key; journal = [string]$r.Journal
                     state = 'pending'; job = ''; attempts = 0; exit = $null; reason = ''; message = ''; done = $null; failedItems = $null; bytes = $null; outsidePeriod = $null; unknown = $null; refused = $null; started = ''; finished = ''
                 }
                 continue
@@ -809,12 +920,91 @@ function Get-MbtBatchList {
         $counts = Get-MbtBatchCount $b
         $report = [IO.Path]::Combine($d, 'report.html')
         [pscustomobject]@{
+            Alive = (Test-MbtBatchAlive -Folder $d)
             Id = [string]$b.id; Mode = (Get-MbtBatchMode $b); State = (Get-MbtBatchState $b); Created = [string]$b.created; Updated = [string]$b.updated; Folder = $d
             Total = $counts.Total; Complete = $counts.Complete; Partial = $counts.Partial; Failed = $counts.Failed; Pending = $counts.Pending; Running = $counts.Running
             Report = $(if ([IO.File]::Exists($report)) { $report } else { '' }); Jobs = @($b.rows | ForEach-Object { [string]$_.job } | Where-Object { $_ })
         }
     }
     return @($list | Sort-Object Updated -Descending | Select-Object -First $Limit)
+}
+
+function Test-MbtBatchAlive {
+    <# True while a command runs the batch: it holds batch.lock. #>
+    param([Parameter(Mandatory)][string]$Folder)
+    $file = [IO.Path]::Combine($Folder, 'batch.lock')
+    if (-not [IO.File]::Exists($file)) { return $false }
+    try { [IO.FileStream]::new($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite).Dispose(); return $false }
+    catch [IO.IOException] { return $true }
+    catch { return $false }
+}
+
+function Get-MbtBatchRowAdvice {
+    <# What to know about a line that is not complete, and what to do, in the words of somebody who follows the batch in the console; empty when there is nothing to say. #>
+    param([Parameter(Mandatory)]$Row, [bool]$Interrupted)
+    if ($Interrupted) { return 'It was interrupted before the end. Continue does only what is left.' }
+    $reason = [string]$Row['reason']; $message = [string]$Row['message']
+    if ([string]$Row['state'] -eq 'partial') {
+        $wait = Get-MbtWaitText -Reason $reason -NoParameter
+        if ($wait) { return "$($wait.Title). $($wait.Sentence) $($wait.Next)" }
+        if ($reason -eq 'signin-required') { return 'The sign-in has expired. Press Continue and sign in again.' }
+        if ([string]$Row['exit'] -eq '3') { return 'The answer for some items was lost: they may be in the mailbox. Continue looks for them first, then does what is left.' }
+        return 'It was stopped before the end. Continue does only what is left.'
+    }
+    if ([string]$Row['state'] -ne 'failed') { return '' }
+    switch ($reason) {
+        'refused-items' { return 'Finished, but Microsoft refused some items for good. The report lists them.' }
+        'damaged-items' { return 'Finished, but some messages of a damaged PST could not be read. The report lists them.' }
+        'refused-files' { return 'Finished, but some PST files were left out. The report lists them and says what to do.' }
+    }
+    if ($message) { return $message.Substring(0, 1).ToUpperInvariant() + $message.Substring(1) }
+    return 'It failed without a message. Its report may say more.'
+}
+
+function Get-MbtBatchProgress {
+    <#
+    .SYNOPSIS
+        The lines of a batch, each with how far its job is; the files of the batch and of its jobs are only read.
+    .DESCRIPTION
+        Returns $null while the batch has no batch.json, else Id, Mode, State, Updated (UTC), Csv, Parallel, SignInUser (the account of a delegated sign-in, else empty), Counts and Rows: Line, Name (the mailbox), Detail (what
+        is read, or written), Place, Job, State (waiting, running, complete, partial, failed), Text (the state in words), Message (what to know and what to do) and Percent (-1 when it is not known). -Ended: no command
+        runs the batch any more, so a line left as running was interrupted.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$WorkFolder, [Parameter(Mandatory)][string]$Name, [switch]$Ended)
+    Set-StrictMode -Version Latest
+    $folder = Find-MbtBatchFolder -WorkFolder $WorkFolder -Name $Name
+    $batch = if ($folder) { Read-MbtBatch -Folder $folder } else { $null }
+    if ($null -eq $batch) { return $null }
+    $mode = Get-MbtBatchMode $batch
+    $rows = foreach ($r in @($batch.rows)) {
+        $detail = switch ($mode) { 'Export' { if ([string]$r['output']) { [string]$r['output'] } else { [string]$r['store'] } } 'Copy' { "from $($r['sourceUpn']) ($($r['sourceLocation']))" } default { [string]$r['source'] } }
+        $state = [string]$r.state; $text = ''; $percent = -1.0
+        $items = $(if ($null -ne $r['done']) { '{0} item{1}{2}' -f (Format-MbtNumber $r['done']), $(if ([long]$r['done'] -eq 1) { '' } else { 's' }), $(if ($r['bytes']) { ', ' + (Format-MbtBytes $r['bytes']) }) })
+        switch ($state) {
+            'complete' { $text = if ($items) { $items } else { 'complete' }; $percent = 100 }
+            'failed' { $text = if ($items) { $items } else { 'failed' } }
+            'partial' { $text = if ($items) { "not finished, $items" } else { 'not finished' } }
+            'running' {
+                if ($Ended) { $state = 'partial'; $text = 'interrupted' }
+                else {
+                    $status = $null
+                    if ([string]$r.job) { try { $status = Read-MbtJsonFile -Path ([IO.Path]::Combine($WorkFolder, 'jobs', [string]$r.job, 'status.json')) -AsHashtable } catch { Write-Verbose "status: $_" } }
+                    $step = if ($status -and $status.Contains('step')) { $status.step } else { $null }
+                    $text = if ($step -and [string](Get-MbtJobField $step 'title')) { [string](Get-MbtJobField $step 'title') } else { 'starting' }
+                    $done = [long](Get-MbtJobField $step 'done' -1); $total = [long](Get-MbtJobField $step 'total' -1)
+                    if ($done -ge 0 -and $total -gt 0) { $percent = [math]::Min(100, [math]::Floor(100.0 * $done / $total)); $text += ' {0}%' -f [int]$percent }
+                }
+            }
+            default { $state = 'waiting'; $text = 'waiting' }
+        }
+        [pscustomobject]@{ Line = [int]$r.line; Name = [string]$r.upn; Detail = $detail; Place = [string]$r.location; Job = [string]$r.job; State = $state; Text = $text; Message = (Get-MbtBatchRowAdvice -Row $r -Interrupted:($text -eq 'interrupted')); Percent = [double]$percent }
+    }
+    [pscustomobject]@{
+        Id = [string]$batch.id; Mode = $mode; State = (Get-MbtBatchState $batch); Csv = [string]$batch['csv']
+        Updated = [datetime]::Parse([string]$batch['updated'], [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'); Parallel = [int]$(if ($batch['parallel']) { $batch['parallel'] } else { 1 })
+        SignInUser = [string](Get-MbtJobField $batch['options'] 'SignInUser' ''); Counts = (Get-MbtBatchCount $batch); Rows = @($rows)
+    }
 }
 
 function Get-MbtBatchProtection {
@@ -861,6 +1051,13 @@ function Get-MbtBatchRowLock {
     }
     if (-not ($Row -is [System.Collections.IDictionary]) -or -not $Row.Contains('source') -or -not [string]$Row['source']) { return @() }
     return @(('target:' + ([string]$Row['upn']).ToLowerInvariant() + '|' + ([string]$Row['location']).ToLowerInvariant()), ('source:' + ([string]$Row['source']).ToLowerInvariant()))
+}
+
+function Get-MbtBatchRowStop {
+    <# The size limit of the archive a line of an import list gives itself, or an empty text. #>
+    param([Parameter(Mandatory)]$Row)
+    if ($Row -is [System.Collections.IDictionary] -and $Row.Contains('archiveStopGB')) { return [string]$Row['archiveStopGB'] }
+    return ''
 }
 
 function Get-MbtBatchChildArgument {
@@ -918,7 +1115,10 @@ function Get-MbtImportChildArgument {
         'ImportEml' { $a.AddRange([string[]]@('-EmlPath', [string]$Row.source, '-TempPath', $temp)) }
     }
     if ([string]$Row.targetRoot) { $a.AddRange([string[]]@('-TargetRoot', [string]$Row.targetRoot)) }
+    $stop = Get-MbtBatchRowStop -Row $Row
+    if ($stop) { $a.AddRange([string[]]@('-ArchiveStopGB', $stop)) }
     foreach ($name in @($Option.Pass.Keys | Sort-Object)) {
+        if ($stop -and $name -eq 'ArchiveStopGB') { continue }
         $value = $Option.Pass[$name]
         if ($value -is [bool]) { if ($value) { $a.Add("-$name") } }
         elseif ($null -ne $value -and [string]$value -ne '') { $a.AddRange([string[]]@("-$name", [string]$value)) }
@@ -1155,9 +1355,12 @@ function Complete-MbtBatchRow {
     $message = ''
     if ($exit -eq 0) { $state = 'complete' }
     elseif ($exit -eq 2 -and $reason -eq 'signin-required') { $state = 'partial'; $message = 'sign-in required: no valid sign-in is cached, so nothing could be asked in the middle of a run. Sign in once (run the command again without -NoPrompt) and run it again.' }
+    elseif ($exit -eq 2 -and ($wait = Get-MbtWaitText -Reason $reason)) { $state = 'partial'; $message = $wait.Title.ToLowerInvariant() + '. ' + $wait.Sentence + ' ' + $wait.Next }
     elseif ($exit -eq 2) { $state = 'partial'; $message = if ($reason -eq 'stopped' -or $StopAsked) { 'stopped: run the batch again to continue' } else { 'not complete: run the batch again to continue' } }
     elseif ($exit -eq 3 -and $task -in 'import', 'mailcopy') { $state = 'partial'; $message = 'uncertain items: the answer for some items was lost, they may exist. Run the batch again: they are looked up in the mailbox first (or settle them with -Mode Status -Unknown -Check)' }
     elseif ($exit -eq 1 -and $reason -eq 'refused-items') { $state = 'failed'; $message = 'finished, but some items are refused for good: the report of its job lists them' }
+    elseif ($exit -eq 1 -and $reason -eq 'damaged-items') { $state = 'failed'; $message = 'finished, but some messages of a damaged PST could not be read: the report of its job lists them' }
+    elseif ($exit -eq 1 -and $reason -eq 'refused-files') { $state = 'failed'; $message = 'finished, but some PST files were left out: the report of its job lists them, with what to do' }
     else { $state = 'failed' }
     if ($state -eq 'failed' -and -not $message) { $message = Get-MbtBatchFailureText -Job $job -ExitCode $exit }
     # a child that ended before it could write its own end: the job still says so in the overview
@@ -1189,9 +1392,9 @@ function Complete-MbtBatchRow {
 function Invoke-MbtBatch {
     <#
     .SYNOPSIS
-        Runs the rows of a batch that are not complete, -Parallel mailboxes at a time (1 to 4), each as an ordinary export job in a child process.
+        Runs the rows of a batch that have something left to do, -Parallel mailboxes at a time (1 to 4), each as an ordinary export job in a child process.
     .DESCRIPTION
-        Rows run in the order of the CSV file: pending ones, ones that were interrupted (running), partial ones (the same job folder: only what is left) and failed ones (tried again). batch.json is
+        Rows run in the order of the CSV file: pending ones, ones that were interrupted (running), partial ones (the same job folder: only what is left) and failed ones (tried again, unless Test-MbtBatchRowOver says that nothing can change). batch.json is
         saved after every change and report.html written after every mailbox. A stop request (a file named stop.request in the batch folder, or -StopFile) asks the running jobs to stop the way the console
         does (their own stop.request) and starts no other: the batch can be run again. The same happens when the command is interrupted (Ctrl+C). Sign-in is never asked for in a child: a mailbox that needs it fails
         with that reason and the batch goes on; after three in a row the others are left for the next run, since they would fail the same way.
@@ -1226,14 +1429,15 @@ function Invoke-MbtBatch {
     try {
         if ([IO.File]::Exists($ownStop)) { Remove-Item -LiteralPath $ownStop -Force -ErrorAction SilentlyContinue }
         $queue = [Collections.Generic.List[object]]::new()
-        foreach ($r in @($Batch.rows)) { if ([string]$r.state -ne 'complete') { $queue.Add($r) } }
-        # the first row of the queue that holds nothing a running row holds (the target mailbox location, the source of an import)
+        foreach ($r in @($Batch.rows)) { if (-not (Test-MbtBatchRowOver $r)) { $queue.Add($r) } }
+        $full = @{}   # target mailbox location without room -> '' for every line, or the size limit of the lines that wait
+        # the first row of the queue that holds nothing a running row holds (the target mailbox location, the source of an import), and whose target has room
         $nextRow = {
             $busy = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach ($item in $running) { foreach ($k in (Get-MbtBatchRowLock $item.Row)) { [void]$busy.Add($k) } }
             foreach ($candidate in $queue) {
                 $clash = $false
-                foreach ($k in (Get-MbtBatchRowLock $candidate)) { if ($busy.Contains($k)) { $clash = $true; break } }
+                foreach ($k in (Get-MbtBatchRowLock $candidate)) { if ($busy.Contains($k) -or ($full.ContainsKey($k) -and $full[$k] -in '', ('limit ' + (Get-MbtBatchRowStop $candidate)))) { $clash = $true; break } }
                 if (-not $clash) { return $candidate }
             }
             return $null
@@ -1277,6 +1481,9 @@ function Invoke-MbtBatch {
                     $finishedNow++
                     Complete-MbtBatchRow -Batch $Batch -Item $item -Folder $folder -StopAsked $stopping -BatchId $id -Position ([array]::IndexOf(@($Batch.rows), $item.Row) + 1) -Of $of
                     if ([string]$item.Row.reason -eq 'signin-required') { $signinStreak++ } else { $signinStreak = 0 }
+                    if ([string]$item.Row.reason -in 'mailbox-full', 'archive-limit') {
+                        foreach ($k in (Get-MbtBatchRowLock $item.Row)) { if ($k.StartsWith('target:')) { $full[$k] = if ([string]$item.Row.reason -eq 'mailbox-full') { '' } else { 'limit ' + (Get-MbtBatchRowStop $item.Row) } } }
+                    }
                     Save-MbtBatch -Batch $Batch -Folder $folder
                     try { $info = @{}; [void](Write-MbtBatchReport -WorkFolder $WorkFolder -Batch $Batch -Folder $folder -TimeBudgetSeconds $ReportBudgetSeconds -Info $info) } catch { Write-MbtItem WARN "the report of the batch could not be written: $($_.Exception.Message)" }
                 }
@@ -1306,6 +1513,10 @@ function Invoke-MbtBatch {
                         }
                     }
                     if ($running.Count -eq 0 -and $queue.Count -eq 0) { break }
+                    if ($running.Count -eq 0 -and $full.Count -and $null -eq (& $nextRow)) {
+                        Write-MbtItem WARN ('{0} not started: {1} into a mailbox that waits for room; run the same command again when it has some' -f (Format-MbtNumber $queue.Count), $(if ($queue.Count -eq 1) { 'a line that writes' } else { 'lines that write' }))
+                        break
+                    }
                 }
                 Start-Sleep -Milliseconds $PollMilliseconds
             }
@@ -1387,9 +1598,10 @@ function Write-MbtBatchSummary {
         [string[]]$Failure = @(), [string]$Command, [switch]$Stopped, [switch]$WhatIf, [string]$Mode = 'Export'
     )
     $word = if ($Mode -eq 'Export') { 'Export' } elseif ($Mode -eq 'Copy') { 'Copy' } else { 'Import' }
+    $over = $Batch -and $ExitCode -eq 1 -and -not $Failure.Count -and (Get-MbtBatchCount $Batch).Left -eq 0
     $meaning = switch ($ExitCode) {
         0 { 'complete: every mailbox is complete' }
-        1 { 'failed: the CSV file or a mailbox needs a look, see above' }
+        1 { if ($over) { 'finished, except messages that were refused or could not be read: the report lists them' } else { 'failed: the CSV file or a mailbox needs a look, see above' } }
         2 { 'not complete: nothing was lost, run the same command again to continue' }
         default { 'see the messages above' }
     }
@@ -1398,6 +1610,7 @@ function Write-MbtBatchSummary {
         elseif ($Failure.Count) { "$word batch not started" }
         elseif ($ExitCode -eq 0) { "$word batch finished" }
         elseif ($Stopped) { "$word batch stopped before the end" }
+        elseif ($over) { "$word batch finished, some messages were left out" }
         elseif ($ExitCode -eq 1) { "$word batch finished with failures" }
         else { "$word batch stopped before the end" }
     if ($WhatIf) { $meaning = 'planned: the file is valid and nothing was started' }
@@ -1447,8 +1660,11 @@ function Write-MbtBatchSummary {
     elseif ($ExitCode -eq 0) {
         $next.Add('Open the report: one line for each mailbox, with its items, its data and the report of its job.')
         $next.Add('A mailbox that must be exported again needs a new batch name: this one is complete.')
+    }
+    elseif ($over) {
+        $next.Add('Open the report: it lists the messages that were refused or could not be read. Nothing can be run again: trying again cannot change the answer.')
     } else {
-        $next.Add('Run the same command again to continue: complete mailboxes are skipped, the others do only what is left, failed ones are tried again.')
+        $next.Add('Run the same command again to continue: complete mailboxes are skipped, the others do only what is left, failed ones are tried again (not a finished one whose messages were refused or could not be read).')
         if ($Command) { $next.Add($Command) }
         $next.Add('Open the report to see each mailbox; the reason of a failed one is on its line above and in batch.log.')
     }
@@ -1459,10 +1675,10 @@ function Write-MbtBatchSummary {
 #endregion
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBCHEia9CW3WqJe
-# jku/Eighu2pCtthSL2q8U79bfcC3L6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAOe3WGPp3XcdcJ
+# tWoHpJHmdLubpnLTuES6qf5O9CMsk6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1534,28 +1750,28 @@ function Write-MbtBatchSummary {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCD2O8w2kAj
-# LG/NtY7ZfiHpGWgPMsUvfvvPpIjDeqs0IzANBgkqhkiG9w0BAQEFAASCAgB4hMcQ
-# t9R/ZXmrJDeTg9sap9Y5F2vMtURbE2TFsS3zL2QeETFU4jGFeKbyC8es02bNGtkZ
-# /6lybFvhIU/VVpcMu0IpmIBjDwfMRcoVlYpa8L0YJaU8FQd3Wu9uvIORbboyA6hl
-# KrBEtlZCCzhU3Xjwf1OdZ68P8WMPtUivziSod9qya/ou1cXY/2/G3R1LjAt6zALn
-# TgDaQvmVQ3ncjzhKsO+x84ndDx7MZo8sDH9lf2SlQz8aCwBAHWBfsLnoEJdDynwg
-# +iVDZMr2Lf51R5l2oBwP1FXz82j0EMCqyNWzdn2LH5cmdUOXnLIgx0ai9fL0quIp
-# yo8C9lg8eldJ2obYzLDTrKWtSMNxk9UFMzF4Bm3f+FuN0YnaS503+rksBj52xIn7
-# Ftk6H/5CZq9tVGrUepMgtQcy4GxRyb7ryBuLkdL7tgGh6ANleCKOEGpUTP4RipwO
-# kralK6VAt1Go3wzpk/FZjazJR6WCtyZaZYoLYDoYoN7/7PS4rVA0GqBMlza4A3db
-# vngfMXOMUcoJ7SbhvTgPydI+XH4XqHQlgzSvpBWzS9vI3Da92QkZQpikMfs6RS/u
-# vtKNeU0en6aofF4lsjWzOTuQmztTIAVcjlM4UIKm6SCbWnQthXf6IXhL52Z6/Mfu
-# L0Dcckx1lg+SkZYtRVVBZzwCrWpmavfLd4IJ5KGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCD0QU+pHF/G
+# 1x3SQaXKb7H1lTDHKhCRsu2rSAkYckW5MDANBgkqhkiG9w0BAQEFAASCAgB1Ipjg
+# F9DJgVrO6+RvsMajXcUebLgeBqTbnFtVMRGsiIOJyXwy6Z5PfDu4Afn+Se2ofclE
+# Xl0iEpAVvtci6+4ATnrq6pPphue9w0rNl+q4NHe1QcsPce2B/r6Unzp/YhPeM4ES
+# FO3XFafDGR8sl7jhZ5f86DQrEIICp+5XJs4/rk+dAsYle3v90Kd3svlx+CRxIdMr
+# UUs8Gg9E4cyW52bSDZUUjJfwvoBaK1mUoWlglerlPE4exybc7RCdwA27IobrIlBX
+# IXKbpMNOx8J6XIIa+gmoDL1KTpYl1dk2pEFiT1ICyJM7007L2GKksWFCW+POL9Hz
+# QHsE/28BEYOeV5XasquzaSbgpY8baPlAP6yJ0FigTXxxpS8M0/T2AiBnLtVCeaAM
+# OKF22fZA58qz7FxhPEcGcs4obPCJiFKnNZOYFy9FY3Aw7py2CHSW65Areoj9GGnk
+# TFwJC7PfDpf+eds+ya2zjZSWWKlLdzRwXKhcStDHY0lPpg8+r9vPcyDH+lotnDMu
+# 3hPH9jtJocCAWgrSNo3T4nObsd5yzgLpTVS7FNcfrlhnD18YNdkpm6h0A0kNhWf5
+# NTsmdV2PrEwLBjocUnRMOrlkO4MyDlyXuMm33Cd2oTXtSNMoi9kNl36bwCa0YAzQ
+# SRY8owanHxfLzPI4MaYJs6Iy+/LuTEXml1cut6GCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgEk+ncSYOJbXeK9ocCfvsCOIaQWfShbKJED81Rw3tDg8CCHJYotc86nyc
-# GA8yMDI2MTIyOTA4Mjg1NlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg4T8T9klfuNRHo7RbiPHct9hWFAh80PAAPkzUV5VStDwCCHjjubgaFstY
+# GA8yMDI2MTIzMDE5NDczNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1649,18 +1865,18 @@ function Write-MbtBatchSummary {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyODU2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgxS6jut/+7xhR/Z0CgM0IruCEFXfo
-# qDc/TNb/TqHT+QAwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg6/xMV56N8YehJmaF0BhvICTOjOfK
+# P2XiIAwVlEodv24wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIHJULGiZUOwx
-# CPmFl1UJdIappRbEfMy0ewrMLxOXqstMAiAPmQ11GrB5mTZx88L43rynJIGGMYzI
-# QTkxUdDxeN7maw==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCOCUwSAo8X
+# PcubmwkS4wl72UYxi+pkMe/SYc2hoFqmBgIgeleQSlgM6NJIMiMU39PPPPyVN038
+# ahgRdpeqmfpHCuE=
 # SIG # End signature block

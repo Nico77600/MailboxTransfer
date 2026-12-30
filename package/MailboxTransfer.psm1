@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.2
+    Version : 1.7.0
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -40,7 +40,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:ToolVersion = '1.6.2'
+$script:ToolVersion = '1.7.0'
 $script:ToolRoot = $PSScriptRoot
 function Get-PathReparseTag {
     <#
@@ -151,7 +151,7 @@ $script:ExchangeServers = @{}
 # The data of the process survives the reload of the module that the entry script makes; nothing sets it in production.
 # Engine sources compiled together (Engine.Store.cs needs the SQLite assemblies of lib\sqlite, loaded first).
 # Engine.Auth.cs is compiled apart (it needs MSAL.NET).
-$script:EngineFiles = @('Engine.Graph.cs', 'Engine.JsonStream.cs', 'Engine.Mailbox.cs', 'Engine.Ews.cs', 'Engine.FastTransfer.cs', 'Engine.FxModel.cs', 'Engine.FxStream.cs', 'Engine.PstNdb.cs', 'Engine.PstLtp.cs', 'Engine.PstFile.cs', 'Engine.PstWriter.cs', 'Engine.PstReader.cs', 'Engine.PstCompare.cs', 'Engine.FxDiff.cs', 'Engine.FxImport.cs', 'Engine.PstImportPlan.cs', 'Engine.PstImportJob.cs', 'Engine.PstChecker.cs', 'Engine.PstScan.cs', 'Engine.PstNameMap.cs', 'Engine.PstSalvagedBlob.cs', 'Engine.PstRepair.cs', 'Engine.Message.cs', 'Engine.Store.cs', 'Engine.Transfer.cs', 'Engine.Export.cs', 'Engine.Import.cs', 'Engine.Browse.cs', 'Engine.PstExport.cs', 'Engine.Mime.cs', 'Engine.EmlRtf.cs', 'Engine.EmlHtml.cs', 'Engine.EmlMapi.cs', 'Engine.Eml.cs', 'Engine.EmlImport.cs', 'Engine.FolderFilter.cs', 'Engine.PstPreview.cs', 'Engine.PstCopy.cs', 'Engine.Events.cs')
+$script:EngineFiles = @('Engine.Graph.cs', 'Engine.JsonStream.cs', 'Engine.Mailbox.cs', 'Engine.Ews.cs', 'Engine.FastTransfer.cs', 'Engine.FxModel.cs', 'Engine.FxStream.cs', 'Engine.PstNdb.cs', 'Engine.PstLtp.cs', 'Engine.PstFile.cs', 'Engine.PstWriter.cs', 'Engine.PstReader.cs', 'Engine.PstCompare.cs', 'Engine.FxDiff.cs', 'Engine.FxImport.cs', 'Engine.PstRegister.cs', 'Engine.PstImportPlan.cs', 'Engine.PstImportJob.cs', 'Engine.PstChecker.cs', 'Engine.PstScan.cs', 'Engine.PstNameMap.cs', 'Engine.PstSalvagedBlob.cs', 'Engine.PstRepair.cs', 'Engine.Message.cs', 'Engine.Store.cs', 'Engine.Transfer.cs', 'Engine.Export.cs', 'Engine.Import.cs', 'Engine.Browse.cs', 'Engine.PstExport.cs', 'Engine.Mime.cs', 'Engine.EmlRtf.cs', 'Engine.EmlHtml.cs', 'Engine.EmlMapi.cs', 'Engine.Eml.cs', 'Engine.EmlImport.cs', 'Engine.FolderFilter.cs', 'Engine.PstPreview.cs', 'Engine.PstCopy.cs', 'Engine.Events.cs')
 
 #region 1. Console ---------------------------------------------------------------------------
 
@@ -826,7 +826,7 @@ function Get-MbtMissingAppPermission {
     param($Token, [string]$Mode = 'Browse', [string]$Mailbox = 'Primary', [switch]$ExchangeConversion)
     $roles = if ($Token -and $Token.PSObject.Properties['Roles']) { @($Token.Roles) } else { @() }
     $args2 = @{ Mode = $Mode; Mailbox = $Mailbox; ExchangeConversion = $ExchangeConversion }
-    return @(Get-MbtAppPermission @args2 | Where-Object { $_.Required -and -not @($_.AnyOf | Where-Object { $_ -in $roles }).Count } | ForEach-Object Permission)
+    return @(Get-MbtAppPermission @args2 | Where-Object { $_.Required -and -not @($_.AnyOf | Where-Object { $_ -in $roles }).Count } | ForEach-Object { $_.Permission })
 }
 
 function Connect-MbtGraph {
@@ -2260,7 +2260,7 @@ function Get-MbtStoreItems {
     <# The items of the store in a state (Exported by default), folder by folder, with their folder path. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Store, [string]$MailboxId, [MailboxTransfer.StoreItemState]$State = [MailboxTransfer.StoreItemState]::Exported, [int]$PageSize = 500)
-    $ids = if ($MailboxId) { @($MailboxId) } else { @($Store.GetMailboxes() | ForEach-Object Id) }
+    $ids = if ($MailboxId) { @($MailboxId) } else { @($Store.GetMailboxes() | ForEach-Object { $_.Id }) }
     foreach ($id in $ids) {
         $stack = [System.Collections.Generic.Stack[MailboxTransfer.StoreFolderNode]]::new()
         foreach ($root in $Store.GetFolderTree($id)) { $stack.Push($root) }
@@ -2571,7 +2571,7 @@ function Wait-MbtTransferJob {
             elseif ($Job.PSObject.Properties['Metrics'] -and $Job.Metrics.Detail -and [DateTime]::UtcNow -ge $nextDetail) { $nextDetail = [DateTime]::UtcNow.AddSeconds(1); Update-MbtJobProgress -Job $Job -Messages @() }
         }
     } finally {
-        if (-not $Job.IsCompleted) { Write-MbtItem WARN 'stopping: the requests in flight finish first, run the command again to resume'; $Job.Cancel(); [void]$Job.Wait(120000) }
+        if (-not $Job.IsCompleted) { Write-MbtItem WARN 'stopping: the requests in flight finish first, run the command again to resume'; $Job.Cancel(); [void]$Job.Wait(120000); Update-MbtJobProgress -Job $Job }
     }
     $last = @($Job.TakeMessages())
     foreach ($m in $last) { Write-MbtJobMessage $m }
@@ -2774,6 +2774,13 @@ function Write-MbtRestoredDeletedNote {
     }
 }
 
+function Write-MbtRoomNote {
+    <# What an import that put itself on hold waits for, and how to go on. #>
+    param([Parameter(Mandatory)]$Job)
+    $text = Get-MbtWaitText -Reason ([string]$Job.Paused)
+    if ($text) { Write-MbtItem WARN ($text.Sentence + ' ' + $text.Next) }
+}
+
 function Import-MbtMailbox {
     <#
     .SYNOPSIS
@@ -2788,6 +2795,7 @@ function Import-MbtMailbox {
         found once = Done; not found = imported again in the same run (one more attempt, -MaxAttempts respected, at most -ReconcileRounds
         lookups per item); several candidates = left Unknown and reported. Unknown rows left by an earlier run are looked up the same way
         at the start of the run, once their delay is over.
+        A mailbox that is full stops the run without refusing anything. -ArchiveStopGB (an archive of Exchange Online) stops it earlier, once the archive holds that much (0, the default: no limit).
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
@@ -2801,6 +2809,7 @@ function Import-MbtMailbox {
         [string]$JobName = 'import',
         [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
+        [ValidateRange(0, 100000)][double]$ArchiveStopGB,
         [switch]$NoAutoReconcile,
         [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,
         [ValidateRange(1, 20)][int]$ReconcileRounds = 3,
@@ -2810,7 +2819,7 @@ function Import-MbtMailbox {
     $o = [MailboxTransfer.ImportOptions]::new()
     $o.AutoReconcile = -not $NoAutoReconcile; $o.ReconcileDelaySeconds = $ReconcileDelaySeconds; $o.ReconcileRounds = $ReconcileRounds
     $o.SourceMailboxId = $SourceMailboxId; $o.TargetMailboxId = $TargetMailboxId; $o.TargetRoot = if ($TargetRoot) { $TargetRoot }
-    $o.Concurrency = $Concurrency; $o.JobName = $JobName; $o.MaxAttempts = $MaxAttempts; $o.SourceFolderPath = if ($SourceFolder) { $SourceFolder }
+    $o.Concurrency = $Concurrency; $o.JobName = $JobName; $o.MaxAttempts = $MaxAttempts; $o.StopAtBytes = [long]($ArchiveStopGB * 1GB); $o.SourceFolderPath = if ($SourceFolder) { $SourceFolder }
     if ($MappingFile) { $o.Mapping = Import-MbtMapping -Path $MappingFile }
     if ($SelectionFile) {
         $kind = [string]($Store.GetMailboxes() | Where-Object Id -EQ $SourceMailboxId).Kind
@@ -2824,7 +2833,7 @@ function Import-MbtMailbox {
     Write-MbtItem INFO ("plan: {0} items ({1}) from {2} folders; {3} folders already exist in the target, {4} to create" -f $plan.Items, (Format-MbtBytes $plan.Bytes), $plan.Folders.Count, $plan.FoldersExisting, $plan.PathsToCreate.Count)
     foreach ($p in $plan.PathsToCreate | Select-Object -First 40) { Write-MbtDetail "would create folder: $p" }
     if ($plan.PathsToCreate.Count -gt 40) { Write-MbtDetail "... $($plan.PathsToCreate.Count - 40) more folders" }
-    Write-MbtRestoredDeletedNote -SourcePath @($plan.Folders | ForEach-Object SourcePath)
+    Write-MbtRestoredDeletedNote -SourcePath @($plan.Folders | ForEach-Object { $_.SourcePath })
     foreach ($f in $plan.Folders | Where-Object { $_.Items -gt 0 } | Select-Object -First 40) { Write-MbtDetail ("{0} -> {1}: {2} items, {3}" -f $f.SourcePath, $f.TargetPath, $f.Items, (Format-MbtBytes $f.Bytes)) }
     foreach ($f in $plan.Folders | Where-Object { $_.Items -gt 0 } | Select-Object -First 500) { Write-MbtJobObject -Step plan -Key $f.TargetPath -State planned -Total $f.Items -Bytes $f.Bytes -Msg ("from " + $f.SourcePath) }
     if ($plan.PathsToCreate.Count) { Write-MbtJobObject -Step plan -Key '(folders)' -State planned -Total $plan.PathsToCreate.Count -Msg 'folders to create' }
@@ -2854,6 +2863,7 @@ function Import-MbtMailbox {
         $why = if ($NoAutoReconcile) { 'automatic reconciliation is off' } else { 'the lookup in the target folder could not settle them (several items could be them, or the rounds are used up, or the run was stopped)' }
         Write-MbtItem WARN ("{0} Unknown row(s) in the job, {1} of them from an earlier run ({2}): list them with Get-MbtImportUnknown -Check (or Invoke-MailboxTransfer.ps1 -Mode Status -Unknown -Check), settle them with Resolve-MbtImportUnknown (one row: -ImportKey <key> -Imported|-NotImported; every row with no match in the target: -Absent), then run the import again" -f $r.JobUnknown, $r.JobUnknownEarlier, $why)
     }
+    elseif ($job.Paused) { Write-MbtRoomNote -Job $job }
     elseif ($r.JobKnown -and -not $r.JobComplete) { Write-MbtItem WARN 'run the same import again (same -JobName) to continue: Failed rows are tried again while attempts remain' }
     Write-MbtThrottleReport -Job $job
     return [pscustomobject]@{ Plan = $plan; Result = $r; Job = $job; Error = $job.Error }
@@ -2928,9 +2938,9 @@ function Set-MbtCopyStoreKey {
 }
 
 function Get-MbtCopyEstimate {
-    <# Seconds an import of this many bytes takes at the rate observed per target mailbox (about 4 GiB per hour); 0 when the size is not known. #>
+    <# Seconds an import of this many bytes takes at the rate the service allows per target mailbox (about 1.3 GiB per hour); 0 when the size is not known. #>
     [CmdletBinding()]
-    param([double]$Bytes, [double]$GiBPerHour = 4)
+    param([double]$Bytes, [double]$GiBPerHour = 1.3)
     if ($Bytes -le 0 -or $GiBPerHour -le 0) { return 0 }
     return [math]::Ceiling($Bytes / ($GiBPerHour * 1GB / 3600))
 }
@@ -2981,8 +2991,8 @@ function Show-MbtCopyPlan {
         Write-MbtItem INFO ("write: the {0} mailbox {1}, {2}. Folders are created when they are missing and items are only added: nothing is deleted, renamed or overwritten, and an item that was copied is never created twice" -f $TargetKind, $Target, $where)
     }
     $seconds = Get-MbtCopyEstimate -Bytes $Bytes
-    if ($seconds -gt 0) { Write-MbtItem INFO ("time:  {0}{1}, dominated by the import at the observed rate of about 4 GiB per hour per target mailbox (the reading before it is faster). The real time depends on the service" -f $(if ($SizeUnknown -or $AtMost) { 'at least ' } else { '' }), (Format-MbtCopyDuration $seconds)) }
-    else { Write-MbtItem INFO 'time:  cannot be estimated (the service announces no size); the import goes at about 4 GiB per hour per target mailbox' }
+    if ($seconds -gt 0) { Write-MbtItem INFO ("time:  {0}{1}, dominated by the import: the service takes about 1.3 GiB of ordinary mail per hour per target mailbox, more when the items are very large (the reading before it is faster)" -f $(if ($SizeUnknown -or $AtMost) { 'at least ' } else { '' }), (Format-MbtCopyDuration $seconds)) }
+    else { Write-MbtItem INFO 'time:  cannot be estimated (the service announces no size); the import goes at about 1.3 GiB per hour per target mailbox' }
     if ($SignInText) { Write-MbtItem INFO ('sign-in: ' + $SignInText) }
     elseif ($AppOnly) { Write-MbtItem INFO 'sign-in: as the application: it reads and writes the mailboxes of its scope' }
     elseif ($SignedIn) { Write-MbtItem INFO "sign-in: delegated as ${SignedIn}: it reads what that account can read and writes into the mailbox of that account only" }
@@ -2993,25 +3003,27 @@ function Show-MbtCopyPlan {
 function Show-MbtPstImportPlan {
     <# The plan of an import from PST (Import-MbtPst -WhatIf and the start of a real run): files, folders, items, size, estimated duration. #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$Plan, [int]$MaxFolders = 60)
+    param([Parameter(Mandatory)]$Plan, [int]$MaxFolders = 60, [switch]$SkipDuplicates)
     foreach ($s in $Plan.Sources) {
-        $level = if ($s.Damaged -and -not $s.Repaired) { 'WARN' } else { 'INFO' }
-        Write-MbtItem $level ("{0} ({1}): {2}" -f $s.SourcePath, (Format-MbtBytes $s.Length), $(if ($s.Checked) { $s.Note } else { 'not checked' }))
+        if ($s.LeftOut -or $s.ImportedBefore) { continue }   # said in the notes, with the reason
+        Write-MbtItem $(if ($s.WillRepair) { 'WARN' } else { 'INFO' }) ("{0} ({1}): {2}" -f $s.SourcePath, (Format-MbtBytes $s.Length), $(if ($s.Checked) { $s.Note } else { 'not checked' }))
     }
     foreach ($n in $Plan.Notes) { Write-MbtItem WARN $n }
-    $est = if ($Plan.EstimatedSeconds -gt 0) { "estimated $(Format-MbtDuration $Plan.EstimatedSeconds) at the observed rate of about 4 GiB per hour per mailbox" } else { 'duration not estimated' }
-    Write-MbtItem INFO ("plan: {0} items ({1}) in {2} folders; {3} folders already exist in the target, {4} to create; {5}" -f $Plan.Items, (Format-MbtBytes $Plan.Bytes), $Plan.Folders.Count, $Plan.FoldersExisting, $Plan.PathsToCreate.Count, $est)
+    $est = if ($Plan.EstimatedSeconds -gt 0) { "estimated $(Format-MbtDuration $Plan.EstimatedSeconds) at about 1.3 GiB per hour per mailbox, the limit of the service" } else { 'duration not estimated' }
+    Write-MbtItem INFO ("plan: {0} items ({1}) in {2} folders; {3} folders already exist in the target, {4} to create; {5}" -f $Plan.Items, $(if ($Plan.Counted) { Format-MbtBytes $Plan.Bytes } else { 'files of ' + (Format-MbtBytes $Plan.Bytes) }), $Plan.Folders.Count, $Plan.FoldersExisting, $Plan.PathsToCreate.Count, $est)
+    if ($Plan.Present) { Write-MbtItem INFO "$($Plan.Present) of these items are in the mailbox already (an earlier import of the same PST): they are not sent again" }
+    if ($Plan.Duplicates) { Write-MbtItem INFO "$($Plan.Duplicates) of these items are also in another PST imported into this mailbox: they are $(if ($SkipDuplicates) { 'not sent (-SkipDuplicates)' } else { 'sent all the same (-SkipDuplicates leaves them out)' })" }
     if ($Plan.Unreadable) { Write-MbtItem WARN "$($Plan.Unreadable) item(s) cannot be read from the PST or expressed as a FastTransfer stream: they will be reported as refused, the others are imported" }
     if ($Plan.Associated) { Write-MbtItem INFO "$($Plan.Associated) folder-associated item(s) (rules, views, settings) are not imported" }
     foreach ($p in $Plan.PathsToCreate | Select-Object -First $MaxFolders) { Write-MbtDetail "would create folder: $p" }
     if ($Plan.PathsToCreate.Count -gt $MaxFolders) { Write-MbtDetail "... $($Plan.PathsToCreate.Count - $MaxFolders) more folders" }
-    Write-MbtRestoredDeletedNote -SourcePath @($Plan.Folders | ForEach-Object PstPath)
+    Write-MbtRestoredDeletedNote -SourcePath @($Plan.Folders | ForEach-Object { $_.PstPath })
     foreach ($f in $Plan.Folders | Where-Object { $_.Items -gt 0 } | Select-Object -First $MaxFolders) {
         $wk = if ($f.WellKnown) { " [$($f.WellKnown)]" } else { '' }
-        Write-MbtDetail ("{0}{1} -> {2}: {3} items, {4}" -f $(if ($f.PstPath) { $f.PstPath } else { '(top)' }), $wk, $f.TargetPath, $f.Items, (Format-MbtBytes $f.Bytes))
+        Write-MbtDetail ("{0}{1} -> {2}: {3} items{4}" -f $(if ($f.PstPath) { $f.PstPath } else { '(top)' }), $wk, $f.TargetPath, $f.Items, $(if ($Plan.Counted) { ', ' + (Format-MbtBytes $f.Bytes) }))
     }
     # the plan for the console: one object per folder of the target (the same keys the folders of the run have)
-    foreach ($f in $Plan.Folders | Where-Object { $_.Items -gt 0 } | Select-Object -First 500) { Write-MbtJobObject -Step plan -Key $f.TargetPath -State planned -Total $f.Items -Bytes $f.Bytes -Msg ("from " + $(if ($f.PstPath) { $f.PstPath } else { '(top)' })) }
+    foreach ($f in $Plan.Folders | Where-Object { $_.Items -gt 0 } | Select-Object -First 500) { Write-MbtJobObject -Step plan -Key $f.TargetPath -State planned -Total $f.Items -Bytes $(if ($Plan.Counted) { $f.Bytes } else { -1 }) -Msg ("from " + $(if ($f.PstPath) { $f.PstPath } else { '(top)' })) }
     if ($Plan.PathsToCreate.Count) { Write-MbtJobObject -Step plan -Key '(folders)' -State planned -Total $Plan.PathsToCreate.Count -Msg 'folders to create' }
 }
 
@@ -3035,11 +3047,22 @@ function Import-MbtPst {
         The journal (-JournalPath, a SQLite file; default <Output.Root>\transfer\pstimport.db) has one row per message keyed by PST file, node id and a fingerprint
         of its content: running the same command again resumes the job (-JobName) and never creates an item twice. An item whose answer is missing is
         looked up in the target folder after -ReconcileDelaySeconds (the candidates are exported and compared with the message); -NoAutoReconcile leaves it Unknown.
-        Each file is checked first with our integrity checker. A file with errors is refused, unless -Repair: then it is repaired into a temporary copy
-        (-WorkPath; the file itself is never modified) and the copy is imported. -NoCheck skips the check.
+        Each file is checked first with our integrity checker. A damaged file is repaired into a temporary copy (-WorkPath; the file itself is never modified) and the copy is
+        imported, then deleted when every item of the file is settled. The repair begins at -RepairLevel and goes on with the next level when that one cannot read the file. What it could
+        not read is reported (Result.JobLost, JobPartial). A file that cannot be repaired is left out; with -NoRepair every damaged file is. -NoCheck skips the check.
+        -Repair is the default: it is there for the commands that already have it.
+        A file that is left out (damaged, open in another program, old ANSI format, unreadable) does not stop the others. The import stops only when no file can be imported.
+        A file whose items were all settled by an earlier run of the job is not read again.
+        -RegisterPath     the folder of the register: what each PST has given to each mailbox. A PST that an earlier job imported whole, under any name, is not imported again; of a PST that
+                          changed since, or that another job imported in part, only the messages that are not in the mailbox yet are sent; two jobs never import the same PST into the
+                          same mailbox at the same time. Several computers share it when it is a folder of a server. Without -RegisterPath only this job is known.
+        -ImportAgain      sends what the register says is in the mailbox already (it was deleted there, for instance).
+        -SkipDuplicates   a message that is also in another PST imported into this mailbox is not sent. Without it, it is sent, and counted (Result.Duplicates).
         An item that cannot be read from the PST, cannot be expressed or is refused by the service is reported with the reason and the run goes on.
+        A mailbox that is full stops the run without refusing anything. -ArchiveStopGB (an archive of Exchange Online) stops it earlier, once the archive holds that much (0, the default: no limit).
         -WhatIf shows the plan (files and their check, folders, items, size, estimated duration) and creates nothing.
-        Returns Plan, Result (PstImportRunResult: counts, NotImported with the reason of each item), Job and Error. Needs Connect-MbtGraph first.
+        Returns Plan, Result (PstImportRunResult: counts, Sources with the state of each file, NotImported with the reason of each item), Job, Error and Stopped (a stop was asked
+        while the files were read: nothing was sent). Needs Connect-MbtGraph first.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
@@ -3057,6 +3080,7 @@ function Import-MbtPst {
         [string[]]$ExcludeFolder,
         [switch]$NoCheck,
         [switch]$Repair,
+        [switch]$NoRepair,
         [ValidateSet('Recompute', 'Rebuild', 'Salvage')][string]$RepairLevel = 'Rebuild',
         [switch]$KeepDamagedAttachments,
         [string]$JournalPath,
@@ -3064,11 +3088,15 @@ function Import-MbtPst {
         [string]$JobName = 'pstimport',
         [ValidateRange(1, 16)][int]$Concurrency = 4,
         [int]$MaxAttempts = 3,
+        [ValidateRange(0, 100000)][double]$ArchiveStopGB,
         [switch]$NoAutoReconcile,
         [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,
         [ValidateRange(1, 20)][int]$ReconcileRounds = 3,
-        [double]$AssumedGiBPerHour = 4,
-        [int]$IntervalSeconds = 5
+        [double]$AssumedGiBPerHour = 1.3,
+        [int]$IntervalSeconds = 5,
+        [string]$RegisterPath,
+        [switch]$ImportAgain,
+        [switch]$SkipDuplicates
     )
     Initialize-MbtEngine
     if (Test-MbtExchangeMailboxId $MailboxId) {
@@ -3097,8 +3125,8 @@ function Import-MbtPst {
     $o.MergeWellKnown = [bool]$MergeWellKnown; $o.PerFileSubfolder = [bool]$PerFileSubfolder
     foreach ($f in @($IncludeFolder | Where-Object { $_ })) { $o.IncludeFolders.Add($f) }
     foreach ($f in @($ExcludeFolder | Where-Object { $_ })) { $o.ExcludeFolders.Add($f) }
-    $o.Check = -not $NoCheck; $o.Repair = [bool]$Repair; $o.RepairLevel = $RepairLevel; $o.KeepDamagedAttachments = [bool]$KeepDamagedAttachments
-    $o.WorkPath = $WorkPath; $o.JobName = $JobName; $o.Concurrency = $Concurrency; $o.MaxAttempts = $MaxAttempts
+    $o.Check = -not $NoCheck; $o.Repair = $Repair -or -not $NoRepair; $o.RepairLevel = $RepairLevel; $o.KeepDamagedAttachments = [bool]$KeepDamagedAttachments
+    $o.WorkPath = $WorkPath; $o.JobName = $JobName; $o.Concurrency = $Concurrency; $o.MaxAttempts = $MaxAttempts; $o.StopAtBytes = [long]($ArchiveStopGB * 1GB)
     $o.AutoReconcile = -not $NoAutoReconcile; $o.ReconcileDelaySeconds = $ReconcileDelaySeconds; $o.ReconcileRounds = $ReconcileRounds; $o.AssumedGiBPerHour = $AssumedGiBPerHour
     if ($FolderMap) {
         $map = if ($FolderMap -is [string]) { Import-MbtMapping -Path $FolderMap } else {
@@ -3112,25 +3140,29 @@ function Import-MbtPst {
     if (-not $JournalPath) { $JournalPath = Join-Path (Join-Path $root 'transfer') 'pstimport.db' }
     if (-not [IO.Path]::IsPathRooted($JournalPath)) { $JournalPath = Join-Path (Get-Location).Path $JournalPath }
     if (-not $WorkPath) { $o.WorkPath = Join-Path (Split-Path $JournalPath -Parent) 'pstimport-work' }
+    if ($RegisterPath) { $o.RegisterPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($RegisterPath) }
+    $o.ImportAgain = [bool]$ImportAgain; $o.SkipDuplicates = [bool]$SkipDuplicates
 
     Write-MbtItem INFO ("reading the PST file(s) and the folder tree of the {0} mailbox {1}" -f $Mailbox, $targetId)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     $sink = [MailboxTransfer.PstProgressSink]::new([Action[MailboxTransfer.PstProgress]]{
             param($e)
+            if ($watch.ElapsedMilliseconds -ge 500) { $watch.Restart(); Write-MbtJobStep -Id check -State running -Msg ([MailboxTransfer.ProgressText]::Pst($e)) }
             if ($e.BytesTotal -gt 0) { Write-Progress -Activity 'Import-MbtPst' -Status ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}: {1:N0} / {2:N0} bytes', $e.Phase, $e.BytesDone, $e.BytesTotal)) -PercentComplete ([math]::Min(100, [int](100 * $e.BytesDone / $e.BytesTotal))) -Id 7 }
             elseif ($e.Items -gt 0) { Write-Progress -Activity 'Import-MbtPst' -Status ("{0}: {1} items {2}" -f $e.Phase, $e.Items, $e.CurrentFolder) -Id 7 }
         })
-    $plan = [MailboxTransfer.PstImportPlanner]::Build($o, $api.GetFolderTree($targetId), $sink, [Threading.CancellationToken]::None)
-    Write-Progress -Activity 'Import-MbtPst' -Completed -Id 7
-    Show-MbtPstImportPlan -Plan $plan
-    if ($NoAutoReconcile) { Write-MbtItem INFO 'automatic reconciliation is off (-NoAutoReconcile): an item that ends Unknown stays Unknown' }
-    $blocked = $plan.Blocked -and -not $Repair
-    if ($blocked) { Write-MbtItem FAIL 'a PST file is damaged: nothing will be imported. Repair it (Repair-MbtPst) or run again with -Repair to import from a repaired copy.' }
-    if (-not $PSCmdlet.ShouldProcess($targetId, "Create $($plan.PathsToCreate.Count) folders and import $($plan.Items) items from $($plan.Sources.Count) PST file(s) (create only)")) {
-        return [pscustomobject]@{ Plan = $plan; Result = $null; Job = $null; Error = $null }
-    }
-    if ($blocked) { throw 'A PST file is damaged (see above): nothing was imported. Use -Repair to import from a repaired copy.' }
-    $journal = [MailboxTransfer.PstImportJournal]::new($JournalPath)
+    # the plan alone counts the items one by one; a real import goes straight to the job, which lists them itself
+    $journal = if (-not $WhatIfPreference) { [MailboxTransfer.PstImportJournal]::new($JournalPath) }
     try {
+        $plan = [MailboxTransfer.PstImportPlanner]::Build($o, $api.GetFolderTree($targetId), $journal, [bool]$WhatIfPreference, $sink, (Get-MbtStopToken))
+        $o.KnownSources = $plan.Sources
+        Write-Progress -Activity 'Import-MbtPst' -Completed -Id 7
+        Show-MbtPstImportPlan -Plan $plan -SkipDuplicates:$SkipDuplicates
+        if ($NoAutoReconcile) { Write-MbtItem INFO 'automatic reconciliation is off (-NoAutoReconcile): an item that ends Unknown stays Unknown' }
+        if ($plan.Blocked) { Write-MbtItem FAIL 'no PST file can be imported (see above).' }
+        if (-not $PSCmdlet.ShouldProcess($targetId, "Create $($plan.PathsToCreate.Count) folders and import $($plan.Items) items from $(@($plan.Sources | Where-Object { -not $_.LeftOut }).Count) PST file(s) (create only)")) {
+            return [pscustomobject]@{ Plan = $plan; Result = $null; Job = $null; Error = $null; Stopped = $false }
+        }
         $job = [MailboxTransfer.PstImportJob]::Start($api, $journal, $o, $o.WorkPath, $null)
         $null = Wait-MbtTransferJob -Job $job -IntervalSeconds $IntervalSeconds
         $r = $job.Result
@@ -3140,10 +3172,11 @@ function Import-MbtPst {
         Write-MbtItem $(if ($r.Failed -eq 0 -and $r.Unknown -eq 0 -and $r.Refused -eq 0 -and $r.Completed -and $r.JobClean) { 'OK' } else { 'WARN' }) ("import {0}: {1} items imported ({2}), {3} failed (nothing created), {4} unknown (may exist), {5} refused, {6} folders created in this run; {7}" -f
             $(if ($r.Completed) { 'finished' } else { 'NOT finished' }), $r.Done, (Format-MbtBytes $r.Bytes), $r.Failed, $r.Unknown, $r.Refused, $r.FoldersCreated, $jobState)
         Write-MbtItem $(if ($r.JobClean) { 'OK' } else { 'WARN' }) $r.JobSummary()
+        if ($r.Duplicates) { Write-MbtItem INFO "$($r.Duplicates) item(s) of the job are also in another PST imported into this mailbox: they were $(if ($SkipDuplicates) { 'not sent (-SkipDuplicates)' } else { 'sent all the same (-SkipDuplicates leaves them out)' })" }
         $reportPath = $null
-        if ($r.NotImported.Count -gt 0) {
+        if ($r.NotImported.Count + $r.FilesLeftOut -gt 0) {
             $reportPath = Join-Path (Split-Path $JournalPath -Parent) ("{0}-not-imported.csv" -f ($JobName -replace '[^\w\.\-]', '_'))
-            try { $null = Export-MbtPstImportReport -Result $r -Path $reportPath; Write-MbtItem INFO "the items that were not imported are listed, one per line, with the reason, in $reportPath" }
+            try { $null = Export-MbtPstImportReport -Result $r -Path $reportPath; Write-MbtItem INFO "what was not imported is listed, one line per file or per item, with the reason, in $reportPath" }
             catch { $reportPath = $null; Write-MbtItem WARN "the list of the items that were not imported could not be written: $($_.Exception.Message)" }
         }
         if ($r.ReconcileSummary()) { Write-MbtItem $(if ($r.ReconcileAmbiguous -or $r.ReconcileExhausted) { 'WARN' } else { 'OK' }) $r.ReconcileSummary() }
@@ -3154,29 +3187,39 @@ function Import-MbtPst {
         if ($r.SessionLifetimeSeconds.Count) { Write-MbtDetail ("{0} import session(s) created, announced lifetime {1}" -f $r.SessionsCreated, (($r.SessionLifetimeSeconds | ForEach-Object { Format-MbtDuration $_ }) -join ', ')) }
         if ($r.Final) { Write-MbtDetail $r.Final.ToString() }
         if ($r.JobUnknown -gt 0) { Write-MbtItem WARN ("{0} Unknown row(s) in the job ({1} from an earlier run): the item may exist in the target folder; run the same command again (the lookup is done once the delay is over) or check the folder" -f $r.JobUnknown, $r.JobUnknownEarlier) }
+        elseif ($job.Paused) { Write-MbtRoomNote -Job $job }
         elseif ($r.JobKnown -and -not $r.JobComplete -and ($r.JobFailed + $r.JobPending) -gt 0) { Write-MbtItem WARN 'run the same command again (same -JobName) to continue: Failed rows are tried again while attempts remain' }
         Write-MbtThrottleReport -Job $job
-        return [pscustomobject]@{ Plan = $plan; Result = $r; Job = $job; Error = $job.Error; ReportPath = $reportPath }
-    } finally { $journal.Dispose() }
+        return [pscustomobject]@{ Plan = $plan; Result = $r; Job = $job; Error = $job.Error; ReportPath = $reportPath; Stopped = $false }
+    }
+    catch {
+        if (-not ($_.Exception -is [OperationCanceledException] -or $_.Exception.InnerException -is [OperationCanceledException])) { throw }
+        Write-MbtItem WARN 'stopped while the PST files were read: nothing was sent. Run the same command again to start'
+        return [pscustomobject]@{ Plan = $null; Result = $null; Job = $null; Error = $null; Stopped = $true }
+    }
+    finally { if ($journal) { $journal.Dispose() } }
 }
 
 function Export-MbtPstImportReport {
     <#
     .SYNOPSIS
-        Writes the items of an import from PST that were not imported (Refused for good, Failed, Unknown) as a CSV, one line per item with the reason.
+        Writes what an import from PST did not import as a CSV: one line per file left out, then one line per item (Refused for good, Failed, Unknown, Lost, Partial), with the reason.
     .DESCRIPTION
-        -Result is the Result of Import-MbtPst (PstImportRunResult.NotImported). Columns: State, Folder (in the PST), Subject, Class, SizeBytes, Attempts, Reason, PstFile, Node.
+        -Result is the Result of Import-MbtPst (PstImportRunResult.Sources and NotImported). Columns: State, Folder (in the PST), Subject, Class, SizeBytes, Attempts, Reason, PstFile, Node.
         State Refused is final (the service refuses the content, the item cannot be read or expressed, or the attempts allowed are used); Failed is tried again by the next
-        run; Unknown may exist in the mailbox. UTF-8 with a byte order mark so that Excel reads the accents. Returns the path.
+        run; Unknown may exist in the mailbox; Lost could not be read from a damaged file; Partial was imported without what could not be read. State of a file: Damaged, InUse, OldFormat, Unreadable. UTF-8 with a byte order mark so that Excel reads the accents. Returns the path.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Result, [Parameter(Mandatory)][string]$Path)
     $dir = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Force -Path $dir }
+    $files = foreach ($s in @($Result.Sources | Where-Object { $_.LeftOut })) {
+        [pscustomobject][ordered]@{ State = [string]$s.State; Folder = ''; Subject = ''; Class = ''; SizeBytes = [long]$s.Length; Attempts = 0; Reason = 'the file ' + $s.Why($false); PstFile = [string]$s.SourcePath; Node = 0 }
+    }
     $rows = foreach ($i in @($Result.NotImported)) {
         [pscustomobject][ordered]@{ State = [string]$i.State; Folder = [string]$i.Folder; Subject = [string]$i.Subject; Class = [string]$i.MessageClass; SizeBytes = [long]$i.Size; Attempts = [int]$i.Attempts; Reason = [string]$i.Reason; PstFile = [string]$i.Pst; Node = [long]$i.Nid }
     }
-    @($rows) | Export-Csv -LiteralPath $Path -Encoding utf8BOM
+    @($files) + @($rows) | ConvertTo-MbtCsvRow | Export-Csv -LiteralPath $Path -Encoding utf8BOM
     return $Path
 }
 
@@ -3494,7 +3537,7 @@ function Resolve-MbtPstDestination {
         return [IO.Path]::GetFullPath($full)
     }
     [MailboxTransfer.FileNaming]::Require($full, $false, 'PST destination folder')
-    $user = if ($Store) { $Store.GetMailboxes() | ForEach-Object Upn | Where-Object { $_ } | Select-Object -First 1 } else { $null }
+    $user = if ($Store) { $Store.GetMailboxes() | ForEach-Object { $_.Upn } | Where-Object { $_ } | Select-Object -First 1 } else { $null }
     $stem = if ($Store) { [MailboxTransfer.PstExporter]::DefaultStem($Store, $(if ($Options) { $Options } else { [MailboxTransfer.PstExportOptions]::new() })) } else { 'mailbox' }
     $plain = if ($user) { ($user -split '@')[0] -replace '[^\w\.\-]', '_' } else { 'mailbox' }
     if ([MailboxTransfer.FileNaming]::IsReservedDeviceName($plain)) {
@@ -3802,6 +3845,8 @@ function Get-MbtPstPreview {
 . (Join-Path $PSScriptRoot 'module\MailboxTransfer.Overview.ps1')
 # The export of a list of mailboxes (a batch): the CSV, the batch folder, the child processes, the batch report, what the retention keeps.
 . (Join-Path $PSScriptRoot 'module\MailboxTransfer.Batch.ps1')
+# The check and the repair of a whole folder of PST files.
+. (Join-Path $PSScriptRoot 'module\MailboxTransfer.Pst.ps1')
 
 # An engine left in this process by an older build of the module is refused here, before any network or store operation.
 [void](Assert-MbtEngineCurrent -Name Engine -Root $script:ToolRoot)
@@ -3819,21 +3864,21 @@ Export-ModuleMember -Function @(
     'New-MbtBrowseLocation', 'Get-MbtBrowseLocation', 'Get-MbtBrowser', 'Get-MbtBrowseFolder', 'Find-MbtBrowseFolder', 'Get-MbtBrowseItem', 'Get-MbtBrowsePreview'
     'New-MbtBrowseSelection', 'Add-MbtBrowseSelection', 'Save-MbtBrowseSelection', 'Read-MbtBrowseSelection', 'Save-MbtBrowseSelectionSet', 'Read-MbtBrowseSelectionSet', 'Resolve-MbtBrowsePlan', 'Add-MbtBrowseMoveInfo', 'Format-MbtBrowseTotals'
     'Show-MbtBrowseTree', 'Show-MbtBrowseItems', 'Show-MbtBrowsePreview', 'Show-MbtExportPlan'
-    'Test-MbtPst', 'Repair-MbtPst', 'Export-MbtPst', 'Copy-MbtPst', 'Get-MbtPstPreview', 'Show-MbtPstExportPlan', 'Resolve-MbtPstDestination', 'Show-MbtLiveExportPlan',
+    'Test-MbtPst', 'Repair-MbtPst', 'Test-MbtPstFolder', 'Repair-MbtPstFolder', 'Measure-MbtPstFolder', 'Show-MbtPstFolderCount', 'Export-MbtPst', 'Copy-MbtPst', 'Get-MbtPstPreview', 'Show-MbtPstExportPlan', 'Resolve-MbtPstDestination', 'Show-MbtLiveExportPlan',
     'Export-MbtEml', 'Import-MbtEml', 'Resolve-MbtEmlUnknown', 'Compare-MbtEml',
     'Open-MbtEventLog', 'Close-MbtEventLog', 'Write-MbtEvent', 'Write-MbtJobPlan', 'Write-MbtJobStep', 'Write-MbtJobObject', 'Write-MbtJobResult', 'Write-MbtJobError', 'ConvertTo-MbtPlainError', 'Write-MbtJobStatus', 'Get-MbtJob'
     'Set-MbtJobPhase', 'Start-MbtPhaseProgress', 'Stop-MbtPhaseProgress', 'Start-MbtStopWatch', 'Stop-MbtStopWatch', 'Test-MbtStopRequested', 'Get-MbtStopToken', 'Start-MbtKeepAwake', 'Stop-MbtKeepAwake', 'Get-MbtCapability'
     'Get-MbtConfiguredMailboxId', 'Assert-MbtSignInSettings'
-    'Write-MbtJobHtmlReport', 'Get-MbtJobReportModel', 'Write-MbtJobOverview', 'Get-MbtJobOverviewModel', 'Invoke-MbtJobRetention'
+    'Write-MbtJobHtmlReport', 'ConvertTo-MbtCsvRow', 'Get-MbtWaitText', 'Get-MbtJobReportModel', 'Write-MbtJobOverview', 'Get-MbtJobOverviewModel', 'Invoke-MbtJobRetention'
     'Get-MbtDefaultWorkFolder', 'Get-MbtJobField', 'Get-MbtJobListing', 'Get-MbtJobDescription', 'Find-MbtJob', 'Get-MbtJobRemovalPlan', 'Remove-MbtJob', 'Get-MbtJobResumeText', 'New-MbtCliJob', 'Read-MbtJobRequest', 'Get-MbtCliJobParameter', 'Get-MbtFolderBytes'
-    'Read-MbtBatchCsv', 'Read-MbtBatch', 'Save-MbtBatch', 'New-MbtBatch', 'Compare-MbtBatchRow', 'Invoke-MbtBatch', 'Write-MbtBatchReport', 'Get-MbtBatchList', 'Get-MbtBatchProtection', 'Get-MbtBatchFolder', 'Find-MbtBatchFolder', 'Test-MbtBatchName', 'Get-MbtBatchCount', 'Get-MbtBatchState', 'Get-MbtBatchChildArgument', 'Resolve-MbtBatchOutput', 'Write-MbtBatchLog', 'Write-MbtBatchSummary', 'Show-MbtBatchPlan', 'Format-MbtBatchToken', 'Read-MbtImportBatchCsv', 'Compare-MbtImportBatchRow', 'Get-MbtBatchMode', 'Get-MbtImportBatchKey', 'Get-MbtImportChildArgument', 'Get-MbtBatchRowLock', 'Read-MbtCopyBatchCsv', 'Compare-MbtCopyBatchRow', 'Get-MbtCopyChildArgument'
+    'Read-MbtBatchCsv', 'Read-MbtBatch', 'Save-MbtBatch', 'New-MbtBatch', 'Compare-MbtBatchRow', 'Invoke-MbtBatch', 'Write-MbtBatchReport', 'Get-MbtBatchList', 'Get-MbtBatchProtection', 'Get-MbtBatchFolder', 'Find-MbtBatchFolder', 'Test-MbtBatchName', 'Get-MbtBatchCount', 'Test-MbtBatchRowOver', 'Get-MbtBatchState', 'Get-MbtBatchChildArgument', 'Resolve-MbtBatchOutput', 'Write-MbtBatchLog', 'Write-MbtBatchSummary', 'Show-MbtBatchPlan', 'Format-MbtBatchToken', 'Read-MbtImportBatchCsv', 'Compare-MbtImportBatchRow', 'Get-MbtBatchMode', 'Get-MbtImportBatchKey', 'Get-MbtImportChildArgument', 'Get-MbtBatchRowLock', 'Read-MbtCopyBatchCsv', 'Compare-MbtCopyBatchRow', 'Get-MbtCopyChildArgument', 'Save-MbtMailboxList', 'New-MbtImportList', 'Get-MbtBatchProgress'
 )
 
 # SIG # Begin signature block
 # MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBMrhxYrFZZFPqX
-# NevW1HCMwyE7l5TK6foTtK0MMzSPvqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBw1BwLASf9vG/u
+# GzTDmEZ0mIEVT8rplpOA7LGcvygBEKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -3910,23 +3955,23 @@ Export-ModuleMember -Function @(
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCAdzxNdJHb
-# jVWbCiaOAylvoEBKJ27pwIDWmlQdDLjWcjANBgkqhkiG9w0BAQEFAASCAgA8wAkU
-# eBq6WZEKeOQcAFN8Pdm66h6bZ7nMzwqcAs4CSUFXUi+4HxLi/s0+GCnxxYFZlV7z
-# pZPDCM84KphoFwIhuuB6mmSNDPclMSbaFdo8lJPoKf2PFf9QrFFq3KQDsPjfGS4s
-# XCleGxUVgy1CXvteNJ2Dx7FtIV28lyNbU5FGEC+3C3vq8SPSPNfq8zEk080Ncq8r
-# MtCpT1XZU0zomI6pC2rTQffvWvsjTIglEonLP3TuHifALLpm1AwWXZCce5fdEl0l
-# qnd1OqwhzPNN9+igTloq+XPQsFSY7GRi274haAfRaKeS824Uct29P4bzw/4NBFWf
-# w/vahupZXeGDRo9bmRRZxUVZdruNdCXwYz39kx3rIJEF8AdH5E1qjyK8RbqOtknK
-# t7wGBRwNTFHWoF7APbLfI0aOmJVsegS3X3o2/Ox5PIPBbixlOcaokTjYIM7NFplz
-# 330NKPIQJjsczNxJ+p3PoGtSdLjeVZgWlRnUrTehPaCRvEycU7K5GRxBXbO/bONi
-# GWQVEdzRYOIxixiHG87eZVodrBIG6WcCSG8eSak+TI6vwYxoU70T+9syRq2DxI0x
-# 87kXRyiteJmLyzbPnoD2thYJ2BB3r6Gi1g+743O7P6ZMdOQcQ5x/ZnC2+AAnYg0P
-# IW8pMsJ7u5/HJaAwezBVs0h73vPHBCuZw/Pbs6GCFLswghS3BgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCRzNQV6Odb
+# 0w8+5VwOKYCHLwYTwzLsTpfnLw00FWqkSDANBgkqhkiG9w0BAQEFAASCAgB4U9W6
+# nykORmgzIXXmufq/682Au7PHKC1XRDLTw5NyfLIWf2rFMsjWC584sMzMJoD1UArf
+# wTqD5FCSt/QZobfduKZeiK0jR0EMvwDL1NfgrOqTlLtr5hsFNvWgqwOwrNF8ufqQ
+# HNXhRPOoSWU9ko0Fap7LRqmErgY7qvoojWOO7YqnM7cwWAyfyFfe6rr9MQzuA9ys
+# BgF5xxFfk22f/7U+6XLuXmWMoIlUoQlj5X0xNB5CUwxVL827lwcufPIdJncTyWvS
+# Bm97c50kwp3EUBx7HZjrdEpklb+FE6G536f5Dg9RXxbFTga1aW/5cz9JqtY9ZCiJ
+# efo52Ljac25Zpag4zwf76jKme/Q8VvZmys+zCYDobjyc5nyQrJ/meyxfhY8+aTFf
+# 3ZOMHWMfqRF29GieJlFBuem+abTdOXPIcb81k5BcC3p00FM8/6OgYzfmcPx1SdFd
+# tznNl5ZdqXPoiPu4oP0uG98XusOYTZELRmzgZ5qGw+uMLoIj4ah05BDs2Plovn7l
+# cmsFEBhdhOOXxBIw+oUPu0s5RPvVSRw0W7YpmcDcOHRNy/39gaS55NuAhEjmx3jy
+# Dpz3vg9p6r12j5dpgKkM7dxhmskKKC7bCPZ4DMxorWttYLeP+f6ElRgbmGey4PMS
+# ISsXEaUY08DzuG5/VZB3UE25GQlGFxy6ATxH+qGCFLswghS3BgorBgEEAYI3AwMB
 # MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg8r9i6gFdX9mljG8PQrWvh5+vo8sXR4PgAtdwzCfKgaICCAX3whwderMb
-# GA8yMDI2MTIyOTA4Mjg1NVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgJjLuvdt/gEh0teJZpyWnxhzal6Ic4s3KFYJk1fDKHhwCCEjRUkOoZYYZ
+# GA8yMDI2MTIzMDE5NDczNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -4025,13 +4070,13 @@ Export-ModuleMember -Function @(
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyODU1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg4csOYMIP/La2wDlYsF79xj8OrwUY
-# 9ptSFDBZ1USEEdowgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg5s1jg4oJVJ3gcjDrVeKUOe3I67pL
+# fKq7DUPthhvv/LAwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCID19TwEZTZGM
-# ux7ZTVKBck9UQPU1KYTMkmgL9+9qpwyFAiEAxMTyTrPQjJE73FOgU2dT3XFNvZLm
-# IHpjTlrR/IuE3bY=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIGnbHO+NRDBj
+# aOQVNzBxXcvuuv9H6uVnL0SxvuBhEHFMAiEAim/myoGOO3+iDW/HDV74E1ADnl5X
+# xuGizXwhj4r5BnU=
 # SIG # End signature block

@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: Reference guide
-version: 1.6.2
+version: 1.7.0
 author: Nicolas Fabert
-updated: 2026-12-29
+updated: 2026-12-30
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---
@@ -38,7 +38,7 @@ The engine has its own Graph client, store, PST writer, reader, checker and repa
 
 | Item | Minimum |
 |---|---|
-| Windows | Windows 10 or 11, x64 or arm64 |
+| Windows | Windows 10 or 11, or Windows Server 2019, 2022 or 2025 (with the desktop for the console), x64 or arm64 |
 | PowerShell | 7.6 or later (the console's Fluent look needs .NET 9) |
 | Module | `Microsoft.Graph.Authentication` (only its MSAL.NET sign-in is used) |
 | Rights on the PC | None. Write access to the work folder. |
@@ -70,6 +70,8 @@ The console never does anything the entry script cannot do. Every long job is on
 | **Everything (recommended)** | No selection file (ticks are kept but ignored) |
 | **Only what I tick** | `-SelectionFile <work folder>\selections\…` |
 | **Period** | `-ReceivedFrom`, `-ReceivedTo` |
+| **Many mailboxes**: the list, the name of the job, mailboxes at the same time | `-MailboxCsv`, `-BatchName`, `-ParallelMailboxes`; **Continue**: `-ResumeBatch` |
+| **Check and repair a PST** › **A folder of PST files** | `-Mode CheckPst` or `RepairPst` with a folder in `-Path` |
 | Expert mode: requests in parallel (1, 2, 4) | `-Concurrency` (default 4) |
 | Expert mode: wait before a failed request is retried | `-RetryWaitSeconds` |
 | Expert mode: tries per item (1 to 20) | `-MaxAttempts` (default 3) |
@@ -245,8 +247,8 @@ The import-export API is an **Outlook service** resource. Limits per application
 | `ImportPst` | PST file(s) to a mailbox, without Outlook. | ✓ | Adds only |
 | `ImportEml` | `.eml` files to a mailbox. | ✓ | Adds only |
 | `Copy` | One location into another: export, then import, one command. | ✓ | Adds only |
-| `CheckPst` | Integrity check of a PST. | — | — |
-| `RepairPst` | A repaired copy of a PST. | — | — |
+| `CheckPst` | Integrity check of a PST, or of a folder of PST files. | — | — |
+| `RepairPst` | A repaired copy of a PST, or of each damaged PST of a folder. | — | — |
 
 - `-MailboxCsv` turns `Export`, `Import`, `ImportPst`, `ImportEml` and `Copy` into a **batch** (chapter 7).
 - `-SourceServer` makes `Export` (also with `-OutputPst`), `ExportEml` (`-EmlSource Live`), `Browse` and `Copy` read an **Exchange Server** (on-premises) instead of Exchange Online, and signs in to nothing in Microsoft 365 unless a copy writes into Exchange Online. `-Mode ExportPst` and `-Mode Status` refuse it (see *Parameters: Exchange Server source*).
@@ -334,7 +336,7 @@ The import-export API is an **Outlook service** resource. Limits per application
 | `-SourceMailbox` | Import | `Primary` or `Archive` of the store. Refused for a copy. |
 | `-PstPath` | ImportPst, ExportPst, ExportEml | PST file(s), or the folder of parts. |
 | `-EmlPath`, `-EmlSource` | ExportEml, ImportEml | The `.eml` folder; `Live`, `Store` or `Pst`. |
-| `-Path` | CheckPst, RepairPst | The PST. |
+| `-Path` | CheckPst, RepairPst | The PST, or a folder of PST files (its subfolders too). |
 | `-TargetRoot` | imports, Copy | Folder below which everything is created. |
 | `-MappingFile` | imports, Copy | `.psd1` or `.json` map of path prefixes (longest wins). |
 | `-MergeWellKnown`, `-PerFileSubfolder` | ImportPst | Merge into real Inbox, Sent Items…; one subfolder per file. |
@@ -398,6 +400,7 @@ The import-export API is an **Outlook service** resource. Limits per application
 | `-IntervalSeconds` | 5 | Seconds between progress lines. |
 | `-NoAutoReconcile` | off | No automatic lookup of Unknown rows. |
 | `-ReconcileDelaySeconds`, `-ReconcileRounds` | 300, 3 | Wait before a lookup; rounds (1 to 20). |
+| `-ArchiveStopGB` | 95 | Import, ImportPst, Copy into an archive of Exchange Online: stops once the archive holds this many GB. 0 = no limit (chapter 7). |
 | `-Force` | off | PST: restart from zero. Copy: read the source again. Repair: allow an existing destination. |
 | `-KeepAwake` | off | Windows does not sleep by idle during the run. |
 
@@ -410,12 +413,14 @@ The import-export API is an **Outlook service** resource. Limits per application
 | `-OutputPst` | Export, ExportPst | The first PST file, or a folder. |
 | `-PstMaxSizeGB`, `-PstMaxSizeMiB` | Export, ExportPst | Part size (50 GB, at least 1); MiB wins and allows less. |
 | `-SeparateAuxArchives`, `-SkipCheck` | Export, ExportPst | One top folder per auxiliary archive; no check per part. |
-| `-TempPath` | ImportPst | Journal and repair copies. |
-| `-Repair`, `-RepairLevel`, `-NoCheck` | ImportPst | Repair into a copy (default `Rebuild`); skip the check. |
+| `-TempPath` | ImportPst; CheckPst, RepairPst on a folder | Journal and repair copies; the report of a folder. |
+| `-RegisterPath` | ImportPst | The folder that remembers what each PST gave to each mailbox (default `<work folder>\register`). A share serves several computers. |
+| `-ImportAgain`, `-SkipDuplicates` | ImportPst | Send again what was already imported; leave out the messages another PST already gave. |
+| `-NoRepair`, `-RepairLevel`, `-NoCheck` | ImportPst | Leave a damaged PST out instead of repairing it; the level the repair begins with (default `Rebuild`); skip the check. `-Repair` is the default. |
 | `-KeepDamagedAttachments` | ImportPst, RepairPst | Keep unreadable attachments, zero-filled. |
-| `-Destination`, `-Level` | RepairPst | The new file; `Automatic`, `Recompute`, `Rebuild`, `Salvage`. |
+| `-Destination`, `-Level` | RepairPst | The new file, or the folder of the repaired copies; `Automatic`, `Recompute`, `Rebuild`, `Salvage`. |
 | `-MimeConversion`, `-Unread` | ImportEml | `Own` (default) or `Exchange`; import as unread. |
-| `-NoResume` | ExportEml, ImportEml | Ignore the manifest or state file. |
+| `-NoResume` | ExportEml, ImportEml; CheckPst, RepairPst on a folder | Ignore the manifest, the state file or the earlier report. |
 | `-NoTransportHeaders` | ExportEml | Do not reuse stored transport headers. |
 | `-ResolveEml`, `-EmlFile` | ImportEml | Settle Unknown files (`Imported`, `NotImported`); only these files. |
 | `-LogFolder` | all | Folder of the log file. |
@@ -815,6 +820,28 @@ Run the same command after an interruption:
 - Results count **kept**, **partly recovered**, **lost**.
 - A repaired file keeps every readable property. It does not carry: folder properties other than name and class, rules, views (associated items are kept), search folders, a PST password.
 
+### A folder of PST files
+
+`CheckPst` and `RepairPst` take a folder, subfolders included: one command, one report. In the console: **Check and repair a PST**, then **A folder of PST files** ([User guide, 6.4](MailboxTransfer-UserGuide.md#64-a-whole-folder-of-pst-files)).
+
+```powershell
+.\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path \\files\pst -TempPath D:\Reports
+.\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path \\files\pst -Destination \\files\pst-repaired -TempPath D:\Reports
+```
+
+| State in `pst-check.csv` | Meaning |
+|---|---|
+| `Clean` | Ready to import. |
+| `Damaged` | To repair; `RepairLevel` is the level the check recommends. |
+| `InUse` | Open in another program, Outlook for instance. Close it, then check again. |
+| `OldFormat` | ANSI format (Outlook 97 to 2002): move its content into a new file in Outlook. |
+| `Unreadable` | The file cannot be opened: look at the rights and the disk. |
+
+- **One line per file**, written as soon as the file is done: path, size, date, errors, warnings, detail.
+- **Run again:** a file already in the report with the same size and date is not read again, unless `-NoResume`.
+- **Repair:** only the damaged files are written, with the same name and subfolder below `-Destination`, which must be outside `-Path`. `pst-repair.csv`, in `-Destination`, adds the state of the copy: `Repaired`, `ErrorsRemain`, `NotRepaired`. A copy that this report lists is not written again; any other file that is already there is never replaced (`NotRepaired`). Both reports are separated the way the Excel of the user expects it (the list separator of Windows): read them with `Import-Csv -UseCulture`.
+- **Functions:** `Measure-MbtPstFolder` (counts the files, opens none), `Test-MbtPstFolder`, `Repair-MbtPstFolder`.
+
 ### What a PST keeps, drops and recomputes
 
 | | What |
@@ -834,7 +861,7 @@ Run the same command after an interruption:
 ### PST limits
 
 - Unicode PST only: no ANSI, no password, no encryption when writing.
-- A PST is rewritten, never patched in place: the disk must hold both files.
+- A PST is rewritten, never patched in place: the disk must hold both files. A repair asks for the size of the file and 1 GB more before it starts.
 - A single value: 4 GiB less one byte.
 - Memory does not depend on item size (a value above 64 KiB stays a source).
 - Real damage can differ from what the repair expects. `Salvage` also reads the free space of the file: it can bring back old versions of a message. Keep the original, and look at the result before you use it.
@@ -881,9 +908,10 @@ Run the same command after an interruption:
 | `Failed` | Nothing created. Retried by the next run while `-MaxAttempts` remain. |
 | `Refused` | Cannot be imported **for good**. Not retried; listed with the reason. |
 | `Unknown` | The item may exist (chapter 2). |
+| `Present` | PST only. In the mailbox already, from an earlier job: not sent. |
 
 - **Refused** means a bad block, a message not expressible, HTTP 400, 413, 415 or 422, or nothing created on every attempt allowed.
-- The job is **complete** when every row is Done or Refused. With Refused rows: exit 1, `refused-items`, nothing to rerun; the list is `<TempPath>\<JobName>-not-imported.csv`.
+- The job is **complete** when every row is Done, Present or Refused. With Refused rows: exit 1, `refused-items`, nothing to rerun; the list is `<TempPath>\<JobName>-not-imported.csv`.
 - The end of an import reports **this run** and the **whole job**.
 
 <details><summary>Journal rules</summary>
@@ -892,15 +920,52 @@ Run the same command after an interruption:
 - A folder that cannot be created leaves its items Failed (exit 2); the next run retries.
 - An unreadable 2xx answer of `importItem` means the item exists: Unknown, never resent.
 - One process per journal (lock file beside `pstimport.db`). Rows use `synchronous=FULL`: a power cut loses no state.
-- A PST is identified by path, size, date and a content tag. A changed file under the same name is reported.
+- A PST is identified by path, size, date and a content tag. When a file changed between two runs of a job (Outlook opened it), only its messages that were not sent yet are sent.
+- The items of a PST are listed once. A run that continues reads only what is left, and a file that is finished is not read again.
 
 </details>
 
 ### Damaged PST files
 
-- Each PST is checked first. A file with errors is **refused**: nothing imported, and the error names the findings.
-- With `-Repair`, it is repaired into a temporary copy (`-RepairLevel`, `-KeepDamagedAttachments`). The copy is imported and kept, so a second run reads the same nodes.
+- Each PST is checked first. A **damaged** file is repaired into a copy in `<TempPath>\pstimport-work`, and the copy is imported. The file itself is never changed. The copy is deleted once every item of the file is settled.
+- **Level:** the repair begins at `-RepairLevel` and goes deeper by itself when that level cannot read the file. `-KeepDamagedAttachments` as for `RepairPst`.
+- **Disk space:** the copy needs the size of the file and 1 GB more. Without it the file is left out for this run, and the next one tries again.
+- **Messages lost:** a message that could not be read (`Lost`), or only in part (`Partial`: imported without that part), is counted and listed, and the job ends with `damaged-items` (exit 1).
+- A file that cannot be repaired, open in another program, in the old format or not readable is **left out**, with its reason; the other files are imported. When no file can be read, the run stops with the reasons.
+- With files left out, the job ends with `files-in-use` (exit 2: close them, run again) or `refused-files` (exit 1). `<TempPath>\<JobName>-not-imported.csv` lists them first.
+- With `-NoRepair`, every damaged file is left out.
 - `-NoCheck` skips the check. Unreadable messages are then refused one by one.
+- **A file that cannot be reached any more** (a share that is away) stops the run and refuses nothing: the next run goes on.
+
+### PST files imported before
+
+The **register** remembers, for each mailbox, what each PST gave it. It works for every job that uses the same register folder.
+
+| Case | What happens |
+|---|---|
+| The same PST again, renamed or moved, in another job | It is neither checked nor read. The report says when it was imported, by which job and computer. |
+| The same PST with new messages, or with other folders chosen | Only the messages this PST has not given yet are sent; the others are `Present`. |
+| A PST another job is importing into the same mailbox now | Left out (`files-in-use`): run again once that job has ended. |
+| The same message in two different PST files | Sent twice and counted (`duplicates`). With `-SkipDuplicates`: sent once. |
+| Messages deleted from the mailbox since | `-ImportAgain` sends them again. |
+
+- **Several computers:** give all of them the same folder on a share, for instance `-RegisterPath \\files\mbt\register`. Every account that imports needs to write there.
+- **A PST is recognised** by the identity Outlook wrote in it, not by its name. **A message** by its class, subject, dates, message id and attachment sizes.
+- The register says what was sent, not what is in the mailbox today. An item without any identity (some contacts or notes) is not compared between two PST files.
+- `<register>\<mailbox id>\` holds two small files per PST: its state (path, folder, job, computer, counts) and the fingerprints of the messages. No subject, address or content.
+- If the register cannot be written, the import does not start. If it fails during a run, the import goes on, and the next run writes what is missing.
+
+### A mailbox that is full
+
+| Reason | When | Then |
+|---|---|---|
+| `mailbox-full` | Exchange answers that the mailbox or archive is full. | Nothing is refused: what is left stays Pending. Exit 2. Make room, then run the same command again. |
+| `archive-limit` | An archive of Exchange Online holds 95 GB (`-ArchiveStopGB`), Recoverable Items included. | The same. An archive that expands by itself gets its room from Exchange, which can take 30 days. |
+
+- Exchange starts to expand an archive at 90 GB. Until it has done so, an archive that reaches its quota refuses everything: the limit stops the import before.
+- `-ArchiveStopGB 0` takes the limit away, for an archive that has its room already. In an import list, the column `ArchiveStopGB` gives a line its own value.
+- An import of less than 1 GB is not measured.
+- When Exchange has moved a folder to an auxiliary archive, the import follows it there.
 
 ### FastTransfer import rules
 
@@ -928,7 +993,7 @@ Imported items show the import date as **created** date. The original **received
 
 ### A list of imports (batch)
 
-`-Mode Import`, `ImportPst` or `ImportEml` with `-MailboxCsv <file>`: one ordinary import job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes-batch).
+`-Mode Import`, `ImportPst` or `ImportEml` with `-MailboxCsv <file>`: one ordinary import job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Step by step, in the console and on the command line: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes).
 
 - Each line is an ordinary job (folder, events, `status.json`, `report.html`, `request.json`). The batch lives in `batches\<name>\` (chapter 9).
 - The same command, or `-ResumeBatch <name>` with the same `-Mode`, skips complete lines and continues the others.
@@ -940,16 +1005,18 @@ Imported items show the import date as **created** date. The original **received
 | `Location` | | `Primary` or `Archive`. Empty: `-Mailbox`. |
 | `TargetRoot` | | Empty: `-TargetRoot`. Required for `ImportEml`, and for `ImportPst` unless `-MergeWellKnown`. |
 | `SourceMailbox` | | `Import` only: `Primary` or `Archive` of the store. Empty: `-SourceMailbox`. |
+| `ArchiveStopGB` | | `Import` and `ImportPst` into an archive of Exchange Online: the size limit of this line; 0 = none. Empty: `-ArchiveStopGB`. |
 | `Notes` | | Free text. |
 
 <details><summary>File checks, child command, keys, order, safety, end of a line</summary>
 
-**File checks** (`Read-MbtImportBatchCsv`). Headers not case sensitive; comma or semicolon; UTF-8; any other column is a problem. Every problem is printed with its line; nothing starts while one remains. Checked: address, `Location`, `Source`, `TargetRoot` (no empty folder name), `SourceMailbox` (Import only), duplicates (not case sensitive), and with Me a `Mailbox` that is not the signed-in account.
+**File checks** (`Read-MbtImportBatchCsv`). Headers not case sensitive; comma or semicolon; UTF-8, UTF-16 or the code page of Windows; any other column is a problem. Every problem is printed with its line; nothing starts while one remains. Checked: address, `Location`, `Source`, `TargetRoot` (no empty folder name), `SourceMailbox` (Import only), duplicates (not case sensitive), and with Me a `Mailbox` that is not the signed-in account.
 
 **Child command.** `-Mode <mode> -UserPrincipalName <target> -Mailbox <Location> <-StorePath | -PstPath | -EmlPath> <Source> [-TargetRoot <root>] [-SourceMailbox <kind>] -NoPrompt -EventsFile -StopFile -JobId -BatchId`, plus:
 
 - `Import`: `-Folder`, `-MappingFile`, `-ReconcileDelaySeconds`, `-ReconcileRounds`, `-NoAutoReconcile`.
-- `ImportPst`: the same without `-Folder`, plus `-MergeWellKnown`, `-PerFileSubfolder`, `-NoCheck`, `-Repair`, `-RepairLevel`, `-KeepDamagedAttachments`.
+- `ImportPst`: the same without `-Folder`, plus `-MergeWellKnown`, `-PerFileSubfolder`, `-NoCheck`, `-Repair`, `-NoRepair`, `-RepairLevel`, `-KeepDamagedAttachments`, `-RegisterPath`, `-ImportAgain`, `-SkipDuplicates`.
+- `Import`, `ImportPst`: `-ArchiveStopGB`.
 - `ImportEml`: `-MimeConversion`, `-Unread`, `-NoResume`.
 - All: `-Concurrency`, `-MaxAttempts`, `-RetryWaitSeconds`, `-IntervalSeconds`, `-ConfigPath`, the certificate sign-in.
 - `-UserPrincipalName` is the signed-in account (Me) or the target (certificate).
@@ -958,7 +1025,7 @@ Imported items show the import date as **created** date. The original **received
 **Never twice.** A line's key: 12 hex digits of the SHA-256 of the lower-cased address, `Location`, source path, folder and source mailbox.
 
 - Store: `-JobName import-<key>` (journal in the store). PST: `-TempPath <work folder>\imports\<key>` (`pstimport.db`, `pstimport-work`; outside `jobs`, so retention never removes them). EML: `import-state.jsonl` beside the files, keyed by mailbox and folder.
-- The same line in another batch finds the same journal. A single command with another `-JobName` or `-TempPath` is another journal.
+- The same line in another batch finds the same journal. A single command with another `-JobName` or `-TempPath` is another journal; for a PST, the register still knows what was imported.
 
 **Order.** A running line holds its target (`address|Location`) and its source; a line that needs either waits, and the next free line starts. One target's lines run in turn; different mailboxes run side by side. Above one at a time, a child uses `-Concurrency 2` unless given (the service allows 4 per mailbox).
 
@@ -966,7 +1033,7 @@ Imported items show the import date as **created** date. The original **received
 
 **Sign-in.** Me writes into its own mailbox only; others need `-AppOnly`. The command signs in once. A line that needs a sign-in ends `signin-required` and the batch goes on; after three in a row with Me, no other line starts.
 
-**End of a line** (its job's exit code): 0 complete; 2 not complete; 3 uncertain (looked up first next run, or `-Mode Status -Unknown -Check`); 1 failed (error or `refused-items`). Counts: **imported** (`done`), **refused for good** (`refused`, PST), **failed**, **uncertain** (`unknown`).
+**End of a line** (its job's exit code): 0 complete; 2 not complete; 3 uncertain (looked up first next run, or `-Mode Status -Unknown -Check`); 1 failed (error, `refused-items`, `refused-files` or `damaged-items`). The next run tries a failed line again, except `refused-items` and `damaged-items`: that line is finished, and another run changes nothing (to import another copy of a damaged PST, make a new list). When nothing else is left the batch is finished, exit code 1. A line that waits for room or for a PST in use says so. Counts: **imported** (`done`), **refused for good** (`refused`, PST), **failed**, **uncertain** (`unknown`).
 
 </details>
 
@@ -1028,7 +1095,7 @@ Batch exit codes: 0 every line complete; 1 the file has problems, or a line fail
 - The store records that key (`copy.key`). It **refuses** another copy's store, or a `-Mode Export` store.
 - One source copied into two targets shares one store: the second finds the first part complete.
 
-**Plan (`-WhatIf`).** Only the sign-in and the trees are read; no store is created. One block: **read** (source, items, size), **keep** (store), **write** (target, folder; folders created, items only added), **time** (about 4 GiB/h per target, dominated by the import; *at least* when a size is missing or with a period), and the sign-in. With a period, numbers are maximums.
+**Plan (`-WhatIf`).** Only the sign-in and the trees are read; no store is created. One block: **read** (source, items, size), **keep** (store), **write** (target, folder; folders created, items only added), **time** (about 1.3 GiB/h per target, dominated by the import; *at least* when a size is missing or with a period), and the sign-in. With a period, numbers are maximums.
 
 </details>
 
@@ -1054,7 +1121,7 @@ Copy exit codes (whole job): 0 complete; 1 an error, or a refused request (nothi
 
 ### A list of copies (batch)
 
-`-Mode Copy -MailboxCsv <file>`: one copy job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Batch folder as for imports (`batch.json` with `mode: Copy`). Continue with the same command or `-ResumeBatch <name> -Mode Copy`. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes-batch).
+`-Mode Copy -MailboxCsv <file>`: one copy job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Batch folder as for imports (`batch.json` with `mode: Copy`). Continue with the same command or `-ResumeBatch <name> -Mode Copy`. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes).
 
 | Column | Required | Meaning (empty value) |
 |---|:-:|---|
@@ -1193,6 +1260,7 @@ The same message, read two ways: MIME built from an `exportItems` stream, agains
 | `<work folder>\selections\` | The selections the console writes for the command line |
 | `<work folder>\stores\` | Default copy stores and batch stores |
 | `<work folder>\imports\<key>\` | Journals of PST import batches |
+| `<work folder>\register\` | What each PST gave to each mailbox (chapter 7) |
 | `<work folder>\logs\` | Logs of the console's jobs |
 
 - **Work folder:** `-WorkFolder`, else `MAILBOXTRANSFER_WORK_FOLDER`, else `%LOCALAPPDATA%\MailboxTransfer`.
@@ -1246,7 +1314,8 @@ The default places of stores and journals are **not moved**: they stay relative 
 
 - **`batch.json`:** version, name, `mode`, CSV file, options (no secret), and per mailbox: address, `location`, `selection`, `output`, `store` (import: `source`, `targetRoot`, `sourceMailbox`, `key`, `journal`), `state` (pending, running, complete, partial, failed), `job` folder, tries, exit code, reason, counts.
 - **`batch.log`**, **`batch.lock`** (held while a command runs it), **`report.html`** (`Write-MbtBatchReport`). `Get-MbtBatchList -WorkFolder <dir>` lists batches.
-- Each mailbox is an ordinary job with a `request.json`, so **Continue** works on it.
+- Each mailbox is an ordinary job, continued with its batch: **Continue** on the line of the batch in the console, or `-ResumeBatch`.
+- **Making and following a list:** `Save-MbtMailboxList` writes the CSV file, `New-MbtImportList` makes the one of an import from a folder of PST files, `Get-MbtBatchProgress` says how far each line is.
 - A batch with an Exchange Server source keeps the server and the access in its options (never a password), so `-ResumeBatch` reads the same server.
 
 ### Job retention
@@ -1298,7 +1367,7 @@ The default places of stores and journals are **not moved**: they stay relative 
 | `Export` | Items **Exported** in `catalog.db`. | Tree and item list re-read; an item whose change key moved is re-exported; **Failed** retried under `-MaxAttempts`. With `-OutputPst`, complete PST parts are kept. | Step 1 (tree), then only **Pending** items. |
 | `ExportPst` | Complete parts of the manifest (file present, right size, valid header). | The part being written is deleted and rewritten. The source is only read. | *Write the PST files*, after the last complete part. |
 | `Import` | Rows **Done** of the import job (`-JobName`). | Store and target folders (a missing one is created). **InFlight** rows became **Unknown** at opening and are looked up. **Failed** rows retried. | Step 1 (*Verify the export store*), then the rows left. |
-| `ImportPst` | Messages **Done** in `pstimport.db` (file, node, fingerprint). Never added twice, even if the PST is given again. | The PST files. Unknown and Failed as for `Import`. **Refused** is final. | Step 1 (*Check the PST files*), then the messages left. |
+| `ImportPst` | Messages **Done** in `pstimport.db`. Finished files are not read again, nor the list of the items of the others. | The PST files that are not finished. Unknown and Failed as for `Import`. **Refused** is final. | Step 1 (*Check the PST files*), then the messages left. |
 | `ImportEml` | Files **Done** in `import-state.jsonl` (for this mailbox and target folder). | Folder listed again. **InFlight** or **Unknown** files are **not** resent: settle them (`-ResolveEml`). **Failed** retried. | Its only step, *Import the messages*. |
 | `ExportEml` | Files **Exported** in the manifest and still in place. | Items listed again; a missing file is rewritten. `-NoResume` turns this off. | Its only step, *Write the .eml files*. |
 | `Copy` | Export part: items **Exported**. Import part: when `copy.export` is recorded, the source is not read again; rows **Done** are not resent. | Export part as `Export`, import part as `Import`. `-Force` reads the source again. | The part where it stopped: step 5 of 9 (*Verify the export store*) if the export is complete, else step 1 of 9. |
@@ -1317,12 +1386,14 @@ The default places of stores and journals are **not moved**: they stay relative 
 | Code | Meaning | `result.next` |
 |---|---|---|
 | 0 | Complete: nothing left to do, nothing lost. | `done` |
-| 1 | An error stopped the run. Or (`ImportPst`, `ExportPst` from a PST) finished with items refused for good. | `retry` (error), `done` (refused) |
+| 1 | An error stopped the run. Or (`ImportPst`, `ExportPst` from a PST) finished with items refused for good, files left out or messages lost to a repair. | `retry` (error), `done` (refused) |
 | 2 | Not complete, resumable: run the same command again. | `continue`, `signin` |
 | 3 | Rows are Unknown: the item may exist. Settle them, then run again. | `decide` |
 
 - **1, refused items:** `refused-items`, `complete` true, nothing to continue. `<TempPath>\<JobName>-not-imported.csv` and one `item` event per item (first 200) say which.
-- **2:** Pending or Failed rows, a deferred folder, a stop, store items not exported, a target folder not created, a sign-in to renew.
+- **1, files left out:** `refused-files`, the same way: PST files that could not be repaired, in the old format or not readable. Settle them, then run the same command: the files that are done are not read again.
+- **1, messages lost:** `damaged-items`, the same way: a damaged PST was repaired, and some of its messages could not be read. Everything else is imported.
+- **2:** Pending or Failed rows, a deferred folder, a stop, store items not exported, a target folder not created, a sign-in to renew, a mailbox without room (`mailbox-full`, `archive-limit`), PST files in use (`files-in-use`).
 - **3:** settle with `-Mode Status -Unknown -Check`, or `Resolve-MbtEmlUnknown` for `.eml`.
 - A row is **Refused** when retrying cannot change the answer. A console chain ends with its worst code.
 
@@ -1331,12 +1402,12 @@ The default places of stores and journals are **not moved**: they stay relative 
 | `Export` | 2: a folder deferred, a folder or item failed, or stopped. Items left out by a period change nothing. |
 | `ExportPst` | 1 also when a part failed its check. 2: cancelled, items not written, or a store with items not exported yet. |
 | `ExportPst` from a PST | 0 finished; 2 stopped; 1 error, check errors, or messages not copied (`refused-items`). |
-| `Import`, `ImportPst`, `ImportEml` | 0: every row Done. `ImportPst`: refused rows give 1. `Import`: a store with items not exported yet gives 2. |
+| `Import`, `ImportPst`, `ImportEml` | 0: every row Done. `ImportPst`: refused rows, files left out or messages lost to a repair give 1. `Import`: a store with items not exported yet gives 2. |
 | `Copy` | 0 both parts complete; 1 error or refused request; 2 stopped or items left in either part; 3 uncertain items in the import. |
 | Batch (`-MailboxCsv`) | 0 every mailbox complete. 1 CSV problems (nothing started) or a mailbox failed. 2 not complete, nothing lost. |
 | `ExportEml` | 2: failed items or stopped. |
-| `CheckPst` | 0 clean, 2 warnings or stopped, 1 errors. |
-| `RepairPst` | 0 repaired and clean, 2 stopped or errors remain, 1 error. |
+| `CheckPst` | 0 clean, 2 warnings or stopped, 1 errors. A folder: 1 when one file or more is not clean. |
+| `RepairPst` | 0 repaired and clean, 2 stopped or errors remain, 1 error. A folder: 1 when one file or more has no usable copy (`refused-files`). |
 | `Browse`, `Status` | 0 ok, 1 error. |
 
 In a batch, 1 comes before 2 because a failure needs a look. An import line that ends with refused items (exit 1) counts as failed. An import line with uncertain items (exit 3) counts as not complete (2).
@@ -1345,13 +1416,14 @@ In a batch, 1 comes before 2 because a failure needs a look. An import line that
 ## 12. Limits and throughput
 
 **At a glance**
-- **Import:** about 4 GiB per hour per mailbox. **Export:** 30 to about 150 GiB per hour.
+- **Import:** 1 to 3 GiB per hour per mailbox. **Export:** 30 to about 150 GiB per hour.
 - **The limits** are Microsoft's; the tool obeys them.
 
 | What | Value | Source |
 |---|---|---|
 | Items per `exportItems` request | 20 at most | the API |
-| Import speed into one mailbox | **about 4 GiB/h**; more workers do not help | typical value; follows the service limits below |
+| Import speed into one mailbox | **about 1.3 GiB/h** with ordinary mail, up to about 3 GiB/h with very large items; more workers do not help | the upload limit below: an item is sent as base64, so 150 MB carry about 110 MB of mail |
+| Import speed into several mailboxes | the limit is per mailbox: ten mailboxes at the same time go ten times faster | |
 | Export speed | **30 to about 150 GiB/h**, with Microsoft's load | typical value |
 | PST write, check, repair | local disk speed | |
 | Outlook service limits (per app and mailbox) | 10,000 requests / 10 min, 4 concurrent, 150 MB upload / 5 min | Microsoft documentation |

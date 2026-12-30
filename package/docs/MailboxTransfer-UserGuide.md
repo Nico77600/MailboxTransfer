@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: User guide
-version: 1.6.2
+version: 1.7.0
 author: Nicolas Fabert
-updated: 2026-12-29
+updated: 2026-12-30
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---
@@ -32,11 +32,12 @@ scope: Export only reads · Import only adds
 |---|---|---|---|
 | keep a copy of a mailbox, or some folders, on my disk | **Browse and export** | No, it only reads | 4 |
 | put a PST file, an export or `.eml` files into a mailbox | **Import** | Yes, it only adds | 5 |
-| fix a PST file that Outlook calls damaged | **Check and repair a PST** | No, it works on files | 6 |
+| do an import or an export for many mailboxes, from one list | **Many mailboxes** | An import only adds; an export only reads | 9.7 |
+| fix a PST file that Outlook calls damaged, or check a whole folder of them | **Check and repair a PST** | No, it works on files | 6 |
 | only look inside a PST file or an export | **Open an export or a PST** | No | 7 |
 | copy one mailbox into another, in one task | **Copy to another mailbox** | Yes, it only adds | 8 |
 
-![The five task cards: Browse and export, Import, Copy to another mailbox, Check and repair a PST, Open an export or a PST](images/readme-tasks-light.png)
+![The six task cards: Browse and export, Import, Many mailboxes, Copy to another mailbox, Check and repair a PST, Open an export or a PST](images/readme-tasks-light.png)
 
 > [!NOTE]
 > **My mailbox is on an Exchange Server of my company** (on-premises, not in Microsoft 365)? You can export it, browse it and copy it like any other mailbox: on the **From** page, choose **On an Exchange Server of your organisation**. See *My mailbox is on an Exchange Server of my company* in 4.2, and in chapter 8 for a copy.
@@ -63,7 +64,7 @@ You set up the PC once (chapter 3). After that, every task follows the same five
 | **Middle** | One question per page. The answer marked **recommended** is the safe one. |
 | **Bottom strip** | **Back** on the left, the main button on the right. If the main button is grey, the sentence between them says why. |
 
-![The Task page. 1: the stepper. 2: the five task cards. 3: the jobs you can continue. 4: what will happen](images/console-task-light.png)
+![The Task page. 1: the stepper. 2: the six task cards. 3: the jobs you can continue. 4: what will happen](images/console-task-light.png)
 
 > [!TIP]
 > **Every run is also a command.** The Verify and Next steps pages show **The same from the command line**, with a **Copy** button. You never have to type it.
@@ -200,7 +201,7 @@ How to give them, picture by picture: [Setup guide, chapter 5](MailboxTransfer-S
 **Do:**
 
 1. Open **https://github.com/Nico77600/MailboxTransfer/releases/latest**.
-2. Under **Assets**, click **`MailboxTransfer-1.6.2.zip`** (the number may be newer). Not *Source code*.
+2. Under **Assets**, click **`MailboxTransfer-1.7.0.zip`** (the number may be newer). Not *Source code*.
 3. Right-click the ZIP › **Extract All** into a folder such as `C:\Tools\MailboxTransfer`.
 
 **You should see:** `Start-MailboxTransferConsole.cmd` directly in that folder, not one level deeper.
@@ -610,10 +611,13 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 |---|---|
 | **For** | putting a PST file, an export store or `.eml` files into a mailbox, in Microsoft 365 or on an Exchange Server of your organisation |
 | **Changes the mailbox?** | Yes. It only adds. Nothing is deleted or overwritten. |
-| **Time** | hours for a big file (about 4 GiB per hour) |
+| **Time** | hours for a big file (1 to 3 GiB per hour) |
 
 > [!CAUTION]
 > **An import writes to a real mailbox and cannot be undone by the tool.** Do your first one into a test mailbox. To remove what was added, delete it yourself in the mailbox.
+
+> [!TIP]
+> **Several people to fill?** The task **Many mailboxes** does them from one list, several at the same time (9.7).
 
 ### 5.1 Pick the source
 
@@ -623,11 +627,11 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 2. Choose the kind: a PST file (or a folder of parts), an export store, or EML files.
 3. Click **Browse…** and pick it.
 
-**You should see:** the file is checked at once: its size, its parts, and whether it is clean.
+**You should see:** its size, its parts and its folders. The whole file is checked on Verify.
 
 ![The import source. 1: the file and what the check found. 2: what is inside, a tick per folder](images/console-import-from-light.png)
 
-**If not:** an amber line *the file has errors* means the file is damaged. Repair it first (chapter 6), or import anyway: unreadable items are listed and skipped.
+**If not:** an amber line *This file is damaged* means that its folders cannot be shown. You can go on: the import repairs the file into a copy first, and imports everything that can be read.
 
 > [!TIP]
 > **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. In an export store you can also tick single messages, in the Primary or in the Archive, one of them at a time. Nothing ticked still means everything.
@@ -651,7 +655,19 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 **If not:** with **Me**, there is no box for another address: you import into your own mailbox. For a shared or other mailbox, choose **The application (certificate)** on Setup. **Use a code instead**, for an import, is on this **To** page.
 
 > [!WARNING]
-> **"The same folder names" twice creates duplicates.** The tool adds; it does not compare with what is there. Use a new folder each time.
+> **"The same folder names" twice creates duplicates** for an export store and for `.eml` files: the tool adds; it does not compare with what is there. Use a new folder each time. A PST is remembered: it is not sent twice (*More options*, below).
+
+<details>
+<summary>More options: a damaged PST, import again, two PST files with the same messages, a big archive</summary>
+
+| Box | When to tick it |
+|---|---|
+| **Repair a damaged PST file** | Ticked already. The import repairs the file into a copy, imports the copy, then deletes it. Your file is never changed. The copy needs as much disk space as the file. Clear the box to leave a damaged file out. |
+| **Import again what is already in the mailbox** | The tool remembers what each PST gave to each mailbox, and does not send it twice. Tick this if you deleted it from the mailbox and want it back. |
+| **Leave out the messages another PST has already given** | Two PST files of the same person often hold the same messages. Without this box they are imported twice, and counted. |
+| **No size limit for the archive** | The import into an archive stops at 95 GB, so that Exchange has the time to give it more room (up to 30 days). Tick this if the archive has its room already. |
+
+</details>
 
 #### On an Exchange Server (on-premises)
 
@@ -722,6 +738,16 @@ The end of the import has the same titles as an export (4.9):
 
 **If not:** the folder can take a few minutes to appear.
 
+**The end page can also say:**
+
+| It says | What to do |
+|---|---|
+| *PST files could not be imported* | The list gives the reason for each one: a repair that failed, a file open in Outlook (close it), or an old format. The other files are done. |
+| *Damaged PST file was repaired into a copy* | Nothing: your own file was not changed. |
+| *Messages of a damaged PST could not be read completely* | The list says what is missing in each one. Everything else is in the mailbox. Keep the damaged file. |
+| *Waiting for room* | The mailbox or the archive is full. Nothing is lost. When there is room, press **Continue**. |
+| *Imported into this mailbox before* | The PST was already imported: nothing was sent twice. |
+
 ### 5.6 An item needs your decision
 
 Sometimes Microsoft never answers for an item sent. Five minutes later, the tool looks for it in the folder:
@@ -748,7 +774,7 @@ Sometimes Microsoft never answers for an item sent. Five minutes later, the tool
 
 | | |
 |---|---|
-| **For** | a PST file Outlook calls damaged, or will not open |
+| **For** | a PST file Outlook calls damaged, or will not open; or a whole folder of PST files (6.4) |
 | **Changes the original?** | Never. The repair writes a new file. |
 | **Needs** | no sign-in, no network |
 
@@ -757,7 +783,7 @@ Sometimes Microsoft never answers for an item sent. Five minutes later, the tool
 **Do:**
 
 1. On **Setup**, click **Choose a task**, then **Check and repair a PST**, then **Continue**.
-2. Click **Browse…** and pick the file.
+2. Under **What to check**, keep **One PST file**. Click **Browse…** and pick the file.
 
 **You should see:** the check starts by itself. It only reads. Then a title gives the number of **errors** and **warnings**, with a sentence such as *The file has damage, but it can probably be repaired*.
 
@@ -808,6 +834,45 @@ The level is **Automatic**. It starts at the level the check recommends and goes
 ![The repair report: before and after, and the messages kept](images/console-repair-done-light.png)
 
 **Then:** open the new file in Outlook (4.10). Keep the original until you are sure. Next steps also offers **Import into a mailbox** and **How to open the PST in Outlook**.
+
+### 6.4 A whole folder of PST files
+
+Ten files or ten thousand: one job checks them all, and repairs the ones that need it.
+
+**Do:**
+
+1. Under **What to check**, choose **A folder of PST files**, then click **Browse…** and pick the folder. Its subfolders are included.
+2. Click **Continue**. Choose **Check, and repair the damaged files**, or **Only check**.
+3. For a repair, choose the folder of the copies. It must be outside the folder you check.
+4. Click **Continue to Verify**, then **Start the check and the repair**.
+
+**You should see:** how many files the folder holds and their size, before anything is read. Then the Run page, with the file being read and the list of the files to look at.
+
+![A folder of PST files: how many there are, their size, and how it goes](images/console-repair-folder-from-light.png)
+
+![A folder being repaired: the file being read, and the files to look at as they are found](images/console-run-repair-folder-light.png)
+
+**At the end**, each file has one state:
+
+| State | Meaning | What to do |
+|---|---|---|
+| **Clean** | Ready to use. It was not copied. | Nothing |
+| **Repaired** | A repaired copy is in the folder of the copies, with the same name and subfolder | Use the copy; keep the original until you are sure |
+| **To repair** (after **Only check**) | It needs a repair | **Repair the damaged files**: the files are not read a second time |
+| **Repaired in part** | The copy holds what could be read, and still has errors | Open the copy and look at what it holds |
+| **Not repaired** | No copy was written | Read the reason in the list, often the disk space, then **Try the files that are left** |
+| **Open elsewhere** | Another program has it open, Outlook for instance | Close it there, then run it again |
+| **Old format** | Written by Outlook 97 to 2002 | In Outlook, move its content into a new PST |
+| **Not readable** | Not a PST file, or no right to read it | Look at the rights and the disk |
+
+![The end of a check of a folder: what was found, and Repair the damaged files](images/console-done-check-folder-light.png)
+
+![The end of a repair of a folder: the numbers, the files to look at, and the folder of the copies](images/console-repair-folder-done-light.png)
+
+- **Your files are never changed.** A file that is already in the folder of the copies, and that this job did not write, is never replaced.
+- **Stop** when you want. **Continue** does not read again a file that is done.
+- **The list of the files** (`pst-check.csv`, and `pst-repair.csv` in the folder of the copies) opens in Excel: one line for each file. Close it before you continue the job.
+- **Command line:** `-Mode CheckPst -Path <folder>`, or `-Mode RepairPst -Path <folder> -Destination <other folder>`.
 
 <!-- icon: folder -->
 ## 7. Open an export or a PST
@@ -981,7 +1046,7 @@ The line *Why is it slow?* explains the time; it is measured again when the seco
 
 | At a glance | |
 |---|---|
-| **Realistic time** | Import: about **4 GiB per hour** per mailbox, so 50 GB takes about half a day. Export: 30 to 150 GiB per hour. PST work: disk speed. |
+| **Realistic time** | Import: **1 to 3 GiB per hour** per mailbox (about 1.3 with ordinary mail), so 50 GB takes one to two days. Export: 30 to 150 GiB per hour. PST work: disk speed. |
 | **Stop and continue** | Stop, close or switch off at any time. **Continue** does only what is left. |
 | **Sleep** | If the PC sleeps, the job stops. On wake it says *Resumed after sleep*, or you press **Continue**. |
 
@@ -989,7 +1054,7 @@ The line *Why is it slow?* explains the time; it is measured again when the seco
 
 Microsoft limits how much goes into one mailbox, on purpose. Your PC does not change that. The console shows a **range** before you start, and a better one while it runs.
 
-![How fast: import about 4 GiB per hour, export 30 to 150, PST at disk speed](images/readme-speed-light.png)
+![How fast: import 1 to 3 GiB per hour, export 30 to 150, PST at disk speed](images/readme-speed-light.png)
 
 > [!NOTE]
 > **Keep the PC awake.** Tick **Keep this PC awake while it runs** in **Expert mode** on Verify (off by default). It stops sleep from inactivity. It cannot stop a closed lid, a sleep you choose, or a restart.
@@ -1043,7 +1108,7 @@ Microsoft limits how much goes into one mailbox, on purpose. Your PC does not ch
 | *Running now, in another window or process* (no button) | Wait, or stop it where it runs |
 | *Finished on …* | **Open the report**, or **Delete** (9.4) |
 
-A job started from the command line is in the same list. A job of a batch continues from the command line only: a dialog gives the command.
+A job started from the command line is in the same list. A list of mailboxes (9.7) is one line: **Continue** on that line does what is left of the whole list.
 
 **A job that reads an Exchange Server** continues from the same server. If you signed in with **Another account**, the console asks for its password again: it is never saved. From the command line, a job started with `-SourceCredential` is run again with it; `-ResumeJob` alone refuses and says so.
 
@@ -1061,7 +1126,7 @@ A job started from the command line is in the same list. A job of a batch contin
 - **A finished copy** offers **Also delete the copy store**, unticked. Tick it only when you no longer need the proof. For an unfinished copy it is grey: the import part still reads the store.
 
 ![A copy that is not finished: the box for the copy store is grey, and says why](images/console-delete-job-unfinished-light.png)
-- **A PST import** keeps its record in its job folder. Delete it before it ends, import the same PST again, and messages are added twice.
+- **A PST import** that is not finished cannot be continued once its folder is deleted. Import the same PST again: the messages already sent are not sent twice.
 - **Refused:** a job that is running; a job of a batch that is not complete; a job whose folder another job uses.
 
 </details>
@@ -1084,59 +1149,105 @@ In PowerShell 7, in the tool's folder:
 | `.\Invoke-MailboxTransfer.ps1 -ResumeJob <name>` | Continues a job, in the folder it first ran in |
 | `.\Invoke-MailboxTransfer.ps1 -RemoveJob <name>` | Deletes a job, after asking (`-RemoveCopyStore` for a finished copy) |
 
-### 9.7 Many mailboxes (batch)
+### 9.7 Many mailboxes
 
 | At a glance | |
 |---|---|
-| **For** | exporting, importing or copying many mailboxes from one list |
-| **Where** | the command line only; the console shows a batch, read only |
-| **You get** | one job per line, one batch report, and *the same command again continues* |
+| **For** | importing into many mailboxes, or exporting them, from one list |
+| **Where** | the console, task **Many mailboxes**; or the command line, which also copies many mailboxes |
+| **You get** | up to four mailboxes at the same time, one report, and **Continue** for what is left |
 
-**The list** is a CSV file in UTF-8, comma or semicolon (in Excel: *Save as*, *CSV UTF-8*). One line per mailbox (or per import or copy):
+**The list** is a CSV file: the first line names the columns, then one line for each mailbox. The console makes it for you, and reads it again each time you save it in Excel.
 
-| Batch | Mode | Required columns | Useful optional columns |
-|---|---|---|---|
-| Export | `-Mode Export` | `UserPrincipalName` | `Location` (`Primary`, `Archive`, `Both`), `OutputPst`, `SelectionFile`, `Notes` |
-| Import | `ImportPst`, `ImportEml` or `Import` | `Mailbox`, `Source` | `Location`, `TargetRoot`, `SourceMailbox`, `Notes` |
-| Copy | `-Mode Copy` | `SourceAddress`, `TargetAddress` | `SourceLocation`, `TargetLocation`, `TargetLayout`, `TargetRoot`, `TargetArchiveRoot`, `SelectionFile`, `Notes` |
+![The list of an import. 1: import or export. 2: the list, and the buttons that make one. 3: every line, checked](images/console-many-from-light.png)
 
-```text
-UserPrincipalName;Location;OutputPst;Notes
-adele.vance@contoso.com;Both;;Finance
-alex.wilber@contoso.com;Primary;;
-```
+#### Import many PST files
+
+**Before:** put the PST files in one folder, with **one subfolder for each person**. Name each subfolder after the address, for example `alex@contoso.com`.
 
 **Do:**
 
-1. Check the list and see the plan; nothing is written:
+1. On **Setup**, choose **The application (certificate)**: with **Me** you import into your own mailbox only. Click **Choose a task**, then **Many mailboxes**, then **Continue**.
+2. Keep **Import into these mailboxes** and **PST files**. Click **Make it from a folder…**, pick the folder, then **Make the list**. If the names are not addresses (`alex`), type the domain (`contoso.com`): it completes them.
+3. Look at the lines. A line to correct comes first and says why: click **Open the list**, correct it, save it.
+4. Click **Continue**. Choose **Archive** or **Primary mailbox**, the folder, and how many mailboxes work at the same time. Give the job a name.
+5. Click **Continue to Verify**. Read the checks, tick the box, then **Start the imports**.
 
-```powershell
-.\Invoke-MailboxTransfer.ps1 -Mode Export -MailboxCsv D:\Batch\mailboxes.csv -BatchName Wave1 -OutputPst D:\Exports -StorePath D:\Stores -WhatIf
+**You should see:** every mailbox with what it is doing. **To look at** keeps the ones that need you.
+
+![A list with two lines to correct: they come first, each with its reason](images/console-many-from-problems-light.png)
+
+![Where the items go, and how it runs](images/console-many-to-light.png)
+
+![Verify: what will be done, the checks, the box to tick and the same from the command line](images/console-verify-many-light.png)
+
+![The run: each mailbox, its progress, and the filters](images/console-run-many-light.png)
+
+**At the end:** each line to look at says why and what to do. **Continue** tries these lines again; the ones that are complete are not done again. A mailbox that is finished except for messages that were refused, or that could not be read in a damaged PST, is not tried again either: it would change nothing. **Open the report** gives one page for the whole list.
+
+![The end of a list: what is complete, what to look at, and Continue](images/console-done-many-light.png)
+
+> [!TIP]
+> **First time?** Start with a list of two or three mailboxes. Four mailboxes at the same time go about four times as fast as one: Microsoft limits the speed of each mailbox, not of the whole.
+
+#### Export many mailboxes
+
+**Do:**
+
+1. As above, choose **Many mailboxes**, then **Export these mailboxes**.
+2. Click **Type the addresses…** and paste them, one on each line or a column of Excel. Or **Browse…** to a list you have.
+3. Click **Continue**. Choose what to export (Primary, Archive or both) and the folder of the PST files.
+4. Click **Continue to Verify**, then **Start the exports**.
+
+**You should see:** one PST for each mailbox, named after its address. Plan the disk: about twice the size of the mailboxes.
+
+![An export of a list: the mailboxes and what is exported of each one](images/console-many-from-export-light.png)
+
+#### Stop, close, continue
+
+**Stop and keep progress** lets the mailboxes that are working finish the items being sent, and starts no other. After a stop, a restart or a closed window, find the job on the **Task** page, in **Continue a job**, and click **Continue** on its line.
+
+#### The list in detail
+
+In Excel, any CSV format works; comma or semicolon. The columns:
+
+| For | Mode | Required columns | Useful optional columns |
+|---|---|---|---|
+| Export | `-Mode Export` | `UserPrincipalName` | `Location` (`Primary`, `Archive`, `Both`), `OutputPst`, `SelectionFile`, `Notes` |
+| Import | `ImportPst`, `ImportEml` or `Import` | `Mailbox`, `Source` | `Location`, `TargetRoot`, `SourceMailbox`, `ArchiveStopGB`, `Notes` |
+| Copy (command line) | `-Mode Copy` | `SourceAddress`, `TargetAddress` | `SourceLocation`, `TargetLocation`, `TargetLayout`, `TargetRoot`, `TargetArchiveRoot`, `SelectionFile`, `Notes` |
+
+```text
+Mailbox;Source;Location
+adele.vance@contoso.com;D:\pst\adele;Archive
+alex.wilber@contoso.com;D:\pst\alex.pst;Archive
 ```
 
-2. Run it, with the certificate, two mailboxes at a time:
-
-```powershell
-.\Invoke-MailboxTransfer.ps1 -Mode Export -MailboxCsv D:\Batch\mailboxes.csv -BatchName Wave1 -OutputPst D:\Exports -StorePath D:\Stores -ParallelMailboxes 2 -AppOnly
-```
-
-3. To continue, run the same command again, or `-ResumeBatch Wave1`.
-
-**You should see:** one line per mailbox as it ends: `+` complete, `!` not complete, `x` failed.
-
-- **The whole file is checked first.** Every problem is printed with its line. Nothing starts while one is left. An export list ignores unknown columns; an import or copy list refuses them. A copy list written for an earlier version, without the newer columns, is still read.
-- **The same address on two lines** is allowed for different places; its store and PST names then carry the Location. The same Location twice is refused (`Both` already covers Primary and Archive), and so are two lines that write the same PST.
-- **Disk:** a store can be as big as its mailbox. Plan the disk for all of them.
-- **Sign in once**, before the first line. Use **The application (certificate)** (`-AppOnly`): it does not expire at night and reaches every allowed mailbox. With **Me**, the sign-in must stay valid for the whole run: sign in just before you start.
-- **With Me**, only lines that write into **your own** mailbox are accepted, and only your own archive is read.
-- **From an Exchange Server:** add `-SourceServer mail.contoso.com`; each line names its mailbox by its SMTP address (`UserPrincipalName`, or `SourceAddress` for a copy). Nothing is signed in to in Microsoft 365 unless a copy writes into Exchange Online. Run the batch **as the Windows account** that may read (a scheduled task, or `runas /netonly`): a batch refuses `-SourceCredential`, so no password goes in a batch or in its CSV. The same command again, or `-ResumeBatch`, reads the same server.
-- **Into an Exchange Server:** add `-TargetServer mail.contoso.com`; each line names its mailbox by its address. Run the batch **as the Windows account** that may write there (no password in a batch).
-- **Stop** with **Ctrl+C**, or create `stop.request` in `<work folder>\batches\<name>\`. Nothing is lost.
+- **The whole file is checked first.** Every problem is given with its line. Nothing starts while one is left. An export list ignores unknown columns; an import or copy list refuses them. A copy list written for an earlier version, without the newer columns, is still read.
+- **The same address on two lines** is allowed for different places; its store and PST names then carry the Location. The same Location twice is refused (`Both` already covers Primary and Archive), and so are two lines that write the same PST. In an import, one mailbox can have several lines: they run one after the other.
+- **Sign in once**, before the first line. Use **The application (certificate)**: it does not expire at night and reaches every allowed mailbox. With **Me**, only lines that write into **your own** mailbox are accepted, and only your own archive is read.
 - **Never twice.** A line run again adds only what is not there yet.
-- **Report:** `<work folder>\batches\<name>\report.html`. A line counts the mailboxes not started yet; they have no row. **Exit codes:** 0 all complete, 2 not complete (run again), 1 a problem in the file or a failed line.
-- **In the console**, a batch shows as one line, for example *Batch Wave1: 412 of 500 mailboxes complete, 3 failed*, with a button that opens its report. Its unfinished jobs are listed under its name, and **All jobs** has a **Batch** list.
-- **Limits:** up to 4 lines at a time (`-ParallelMailboxes`, default 1). Start with 1 or 2 and look at the *Microsoft slowed us down* counts before going higher. Lines that write into the same mailbox wait for each other.
-- **A batch never finished** keeps its job folders for good. Remove `<work folder>\batches\<name>` when you give it up.
+- **On an Exchange Server:** choose it on the **To** page. The job runs as **the Windows account that runs the console** (or the command): no password goes in a list.
+
+#### From the command line
+
+The page **Verify** shows the exact line, with **Copy**. First the list, made from a folder that holds one subfolder for each person; then an import; then an export:
+
+```powershell
+Import-Module .\MailboxTransfer.psd1
+New-MbtImportList -Path D:\pst -Domain contoso.com -Destination D:\lists\imports.csv
+.\Invoke-MailboxTransfer.ps1 -Mode ImportPst -MailboxCsv D:\lists\imports.csv -BatchName Wave1 -Mailbox Archive -TargetRoot 'Imported PST' -ParallelMailboxes 4 -AppOnly
+.\Invoke-MailboxTransfer.ps1 -Mode Export -MailboxCsv D:\lists\mailboxes.csv -BatchName Leavers -Mailbox All -OutputPst D:\Exports -ParallelMailboxes 4 -AppOnly
+```
+
+- **Try it first** with `-WhatIf` at the end: the list is checked and shown, nothing is written.
+- **You should see** one line per mailbox as it ends: `+` complete, `!` not complete, `x` failed.
+- **To continue**, run the same command again, or `-Mode ImportPst -ResumeBatch Wave1`. A list started here can be continued in the console, and the other way round.
+- **Stop** with **Ctrl+C**, or create `stop.request` in `<work folder>\batches\<name>\`. Nothing is lost.
+- **Exchange Server:** add `-TargetServer mail.contoso.com` for an import, `-SourceServer mail.contoso.com` for an export or a copy. Run it as the Windows account that has the right (a scheduled task, or `runas /netonly`).
+- **Report:** `<work folder>\batches\<name>\report.html`. **Exit codes:** 0 all complete, 2 not complete (run again), 1 a problem in the file or a failed line.
+- **Limits:** up to 4 lines at a time (`-ParallelMailboxes`, default 1).
+- **A list never finished** keeps its job folders for good. Remove `<work folder>\batches\<name>` when you give it up.
 
 Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 
@@ -1182,7 +1293,10 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| Many items **Refused**, *The mailbox is full* | No room left in the mailbox or archive | Import elsewhere, or ask your admin for more room |
+| *Waiting for room*, *The mailbox is full* | No room left in the mailbox or archive | Ask your admin for more room, then **Continue**: nothing was refused |
+| *The archive has reached the size limit of the import* | An archive gets more room from Exchange at 90 GB, which can take 30 days | **Continue** later, or tick **No size limit for the archive** |
+| *PST files in use* | Outlook, or another job, has the file open | Close it there, then **Continue** |
+| A PST is *not imported again* | It was imported into this mailbox before | Nothing; or tick **Import again what is already in the mailbox** (5.2) |
 | *…larger than Exchange accepts* | One item exceeds your company's limit | It is listed and skipped; ask your admin to raise the limit |
 | Duplicates after **the same folder names** | Import adds; it does not compare | Delete the extras yourself; use a new folder next time |
 | Created date is the import date | Exchange sets it | Nothing; the received date is kept |
@@ -1195,9 +1309,11 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 |---|---|---|
 | *The disk D: is full* | No room for the store or the PST | Free space or choose another disk, then **Try again** |
 | *"AUX" is a name Windows keeps for itself* | `AUX`, `CON`, `NUL`, `COM1`… are reserved | Type another name |
-| Amber line on **From**: the PST has errors | The file is damaged | Repair it first (chapter 6), or import anyway |
+| Amber line on **From**: *This file is damaged* | Its folders cannot be read as they are | Go on: the import repairs it into a copy first |
+| A damaged PST *could not be repaired: Not enough disk space* | The copy needs the size of the file and 1 GB more | Free some space, then import the same file again |
 | After a repair: *partly recovered* or *lost* | Part of the data could not be read | Look in **Recovered items**; keep the original |
 | The PST opens but a part is missing | A split PST has several files | Open `adele-002.pst`… too; the manifest lists them |
+| An import of a split PST: only one part is there | A part was moved or renamed | Put `adele.pst`, `adele-002.pst`… in the same folder and pick `adele.pst`: the import takes them all |
 | Outlook says the PST is too big, or asks to repair it | Outlook's own limit, or Outlook rebuilding its index | Use the split size; if our **Check** says clean, let Outlook finish |
 | *The export is already open by another process* | One job at a time per store | Wait for the other job, or close it |
 | *Resumed after sleep*, *Stopped* | The PC slept or the job was stopped | **Continue**; nothing is lost |

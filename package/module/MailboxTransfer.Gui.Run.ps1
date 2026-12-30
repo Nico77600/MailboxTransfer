@@ -153,7 +153,7 @@ function Add-MbtGuiEvent {
             $key = [string](Get-MbtGuiProp $Event 'key')
             $stepId = [string](Get-MbtGuiProp $Event 'step')
             $state = [string](Get-MbtGuiProp $Event 'state' 'running')
-            $tone = switch ($state) { { $_ -in 'done', 'ok' } { 'ok' } { $_ -in 'running', 'run', 'sending' } { 'run' } { $_ -in 'check', 'checking', 'warn', 'warning', 'partial', 'notready', 'not-ready', 'refused', 'decision' } { 'warn' } { $_ -in 'failed', 'bad', 'error', 'lost' } { 'bad' } default { 'wait' } }
+            $tone = switch ($state) { { $_ -in 'done', 'ok', 'repaired' } { 'ok' } { $_ -in 'running', 'run', 'sending' } { 'run' } { $_ -in 'check', 'checking', 'warn', 'warning', 'partial', 'notready', 'not-ready', 'refused', 'left-out', 'decision' } { 'warn' } { $_ -in 'failed', 'bad', 'error', 'lost' } { 'bad' } default { 'wait' } }
             $list = $Run.Objects; if ($kind -eq 'item') { $list = $Run.Items }
             $o = $null
             foreach ($x in $list) { if ($x.Key -eq $key -and $x.Step -eq $stepId) { $o = $x } }
@@ -213,10 +213,11 @@ function Add-MbtGuiEvent {
             $Run.Result = @{ Exit = $exit; Complete = [bool](Get-MbtGuiProp $Event 'complete' ($exit -eq 0)); Counts = Get-MbtGuiProp $Event 'counts' $null; Next = [string](Get-MbtGuiProp $Event 'next'); Reason = [string](Get-MbtGuiProp $Event 'reason') }
             $Run.State = switch ($exit) {
                 0 { 'complete' }
-                2 { if ($Run.StopRequested) { 'stopped' } else { 'partial' } }
+                # small problems only (a check), or errors that remain in the copy (a repair): the work is done
+                2 { switch ($Run.Result.Reason) { 'warnings' { 'complete' } 'errors-remain' { 'refused' } default { if ($Run.StopRequested) { 'stopped' } else { 'partial' } } } }
                 3 { 'decision-final' }
-                # finished, but some items were refused for good (nothing left to run again): not an error
-                1 { if ($Run.Result.Reason -eq 'refused-items') { 'refused' } else { 'error' } }
+                # finished, but some items were refused for good or some files were left out: not an error
+                1 { if ($Run.Result.Reason -in 'refused-items', 'refused-files', 'damaged-items', 'errors') { 'refused' } else { 'error' } }
                 default { 'error' }
             }
             if ($Run.Result.Reason -eq 'signin-required') { $Run.State = 'partial' }
@@ -233,7 +234,7 @@ function ConvertTo-MbtGuiRefusalReason {
     switch -Regex ($Reason) {
         '^cannot be read from the PST' { return 'This message cannot be read from the PST file (it is damaged at this message). It is the only one lost.' }
         '^cannot be expressed|^not sent, the stream built' { return 'Its content cannot be turned into what Microsoft accepts. It was not sent.' }
-        '^refused by the service' { return 'Microsoft refused the content of this message (for instance it is too large, or the mailbox is full).' }
+        '^refused by the service' { return 'Microsoft refused the content of this message (for instance it is too large).' }
         '^gave up after' { return 'Every try failed and nothing was created in the mailbox. Microsoft''s last answer is in the list (CSV).' }
         '^no matching item' { return 'It was not found in the folder after the last try, and the tries allowed are used up.' }
         default { return $(if ($Reason) { $Reason } else { 'Refused.' }) }
@@ -403,6 +404,7 @@ function Get-MbtGuiEta {
     $mean = ($good | Measure-Object -Property GiBPerHour -Average).Average
     $basis = ('Based on the last {0} minutes: {1} GiB per hour.' -f ($good.Count * 5), ([math]::Round($mean, 1)).ToString([cultureinfo]::InvariantCulture))
     if ($Task -eq 'import') { $basis += ' Microsoft limits how fast one mailbox accepts items; we cannot go faster.' }
+    elseif ($Task -eq 'repair') { $basis += ' It depends on the disk, or on the network when the files are on a server.' }
     else { $basis += ' It varies with Microsoft''s load.' }
     [pscustomobject]@{ State = 'ready'; Text = "About $mid left$range"; Basis = $basis }
 }
@@ -410,10 +412,10 @@ function Get-MbtGuiEta {
 #endregion
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC859RyzPfsSpRa
-# qaA16zmgRnXzxBcgnxNp7ZraBgw+u6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDCSsE0oAhUZVEO
+# 1/+sPQHPDaUxsJhin+x8v4XT9qn7JaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -485,28 +487,28 @@ function Get-MbtGuiEta {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCB4puhfVD8G
-# GRk+nkwjpLVT6JKXia7wiQZSHuCUmsjhVzANBgkqhkiG9w0BAQEFAASCAgCwyghm
-# YeT60Fsg6Ajd6AwlSfJXIzAVEU4UFIl+cYvvrAYDIGVnG3yFnazqAvTFGCre23+G
-# cCNv/UfRT733t1/GNPC3unNuqckLni5KwkZiC+J7EIcu3MpnSUw6v5EjDLPx8nHW
-# rQfO4ib5O92AQDjY5L5EPLUJQWntS/M5jkCvtroAflFWq1imCGZPjWHYhk4S37zp
-# 0uUzM0FmqAs380HgNaDGManAxSXFmOxcQpFTw9lJ8vhVnxoywi3dTGjTJMeZrsTb
-# Fu8x65YxKJmRYhliLuDc7EuEKzAFSPL2TkQPpUdL6yY3Z9Bwi5i1urAdbS79jxwk
-# Y5ZBYdWm0jlA5wFlFypX3cvoUGQGcThyfC+MPGKrcxLcvBCXAKvX3o1q5APpJmYE
-# /LsDzKEq0qBlAw/yjuPIxCgSMBAj4JvvXB5S2HqeYGe0V6eJWCTIz+U384wLxvLD
-# TX8AVGEgU5FLMoUUY85V5TibfbMgyST0aQ/ebeSYQIflA5OD7oI3t0h47lrA6+fg
-# mqsxJhb7c3tMI0lRtaTxH2RY/cW3vyQmBGCZeHfydPy6hbs5QL/91yfMyKoV44Km
-# 7DKjuiEa1aweZ2ZBCp/0r+2R97EDqv77r2HpmE0zoOBVcyB+fgkD4xixS8BWVTGV
-# 0S28IgoT/qQdGk2VZ0YTyFYXblI5f1Suw++9CKGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCB6YxX6hW2D
+# CM/lYF72/gwHr32e1BrMc8DMMQcmywelbjANBgkqhkiG9w0BAQEFAASCAgCRKKcw
+# nLpJfUsnQzWlRXG8Dw6B7gbUtRbt4cPe1Xb6VmzTKhpsawhA3IEkEcejGFw7bZNy
+# xTK1uT11G1GMrZAau26PMS8sddR7dbNd/VzI1ruBmeBCRj21tml7f0P9TSvRFmr1
+# U1cj8VyW6kldspTdNa6EqkW93LKEfGhMPBnvXYQaaS0+fe4OwfqnvHlOUi1RHNjb
+# GjWnJdrWOkR/fQBOaDAFMDlE8QuQjf3R4gHINFW+tpqFwiLhGS3hmyrbJVRh0xtG
+# k7WiHr03PH6Wm3aV5YN10MmDNyQrHpEJm9bLF9UbeShEERpLR2y6aAPgA6o+NBOn
+# +jDsKSdcAjlhoOSiYwisnFVPZBZx+zHOMAep6mdT1UPK4TprhMRcVOW+tZPy6kDb
+# 5Ig2Ha+hXu8xrt/HVZ/3a/D/jfSW3Mr5cT7zlWLUGMUqEAL6IR4fLzIn1euMpaKE
+# Q6A1EyWIg3HFKIoorIL0CQGQPQswcS1iLwQv+ETVZo+Veiks+SHtq/D67VyLR3Gs
+# adyj5Y3FmzQu6yPuRrQUDqKk/tVrJJXMCsvsWhcPGArBh+fzZDsMPBaKvHvf8UoV
+# v6n+4VcdJe+biQY8N+gtljlyZH33x+09bHqOH4TcF+U+1mEpBA+V3tcXnKo+hOCc
+# RO638F2jZn+8P3gHRnsHxTbtPcalEkrSKLI7TqGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgoEInUge7OAefcC5UKL/gl55N3ZZaXxUuT1rrOt2MGC8CCG/zheAA0CY1
-# GA8yMDI2MTIyOTA4MjkwNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQghu8TZ2mQph5o0Kak/rCYyLt+J8C8eBA0gVbbY4HtjEgCCHmhcgf0EXyj
+# GA8yMDI2MTIzMDE5NDc0MFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -600,18 +602,18 @@ function Get-MbtGuiEta {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyOTA1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgOVP4eBL9I0XXfh8SRI8rwaA6A0a1
-# rq/7+hWbiIVzD8IwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzQwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg1xM8O6xhalUA50104+gtt8EQ8a3g
+# ULpu0x5S3vr3m/8wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIAsOI1GSiQ1A
-# ZeZvYF+VXL1fqwMDjgbmOHkYK8Vcz12jAiAUDUjatgCwXPy/GOw3If+sgT9V07ky
-# YXfpQp18tDo4KA==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCm0Pv0EBpL
+# +XgbMBCZyTCu8raSjBpaeCSkzGjSe1lFYwIgR0gZpS/F4MHWJykug/k8DmUaEUd+
+# PZ0Zn5D2fFqVSrc=
 # SIG # End signature block

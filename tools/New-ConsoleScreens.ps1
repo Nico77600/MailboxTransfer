@@ -45,7 +45,7 @@ $package = Join-Path (Split-Path $PSScriptRoot -Parent) 'package'
 if (-not $Version) { $Version = (Import-PowerShellDataFile -LiteralPath (Join-Path $package 'MailboxTransfer.psd1')).ModuleVersion }
 $Scenario = @($Scenario | ForEach-Object { $_ -split ',' } | Where-Object { $_ }); $Theme = @($Theme | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if (-not $OutDir) { $OutDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'out\console-screens' }
-foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
+foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
 $script:GuiRoot = $package
 
 function Get-MbtGuiFlowShots {

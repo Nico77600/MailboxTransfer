@@ -106,7 +106,7 @@ $null = New-Item -ItemType Directory -Force -Path $work
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmm', [Globalization.CultureInfo]::InvariantCulture)
 $copyRoot = "MBT-ConsoleLive-$stamp"
 
-foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
+foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
 $script:GuiRoot = $package
 # a source tree has no PackageIntegrity.psd1: the child processes of the console are started with -DevelopmentMode
 $script:GuiDevelopmentMode = -not (Test-Path -LiteralPath (Join-Path $package 'PackageIntegrity.psd1'))

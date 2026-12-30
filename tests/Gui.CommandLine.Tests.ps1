@@ -4,7 +4,7 @@
 BeforeAll {
     $script:Package = Join-Path (Split-Path $PSScriptRoot -Parent) 'package'
     $script:Entry = Join-Path $script:Package 'Invoke-MailboxTransfer.ps1'
-    foreach ($f in 'Core', 'Run', 'Jobs') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
+    foreach ($f in 'Core', 'Run', 'Jobs', 'Pages.Many') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
     # the configuration file of this machine, as the engine reads it: the tenant and the application, and the application that signs in with a certificate
     $script:FileTenant = 'contoso.onmicrosoft.com'; $script:FileClient = '11111111-2222-3333-4444-555555555555'
     $script:FileAppTenant = 'example.onmicrosoft.com'; $script:FileAppClient = '22222222-2222-3333-4444-555555555555'; $script:FileThumb = 'A1B2C3D4E5F60718293A4B5C6D7E8F9012345678'
@@ -213,6 +213,83 @@ Describe 'The command line of a task' {
         }
         It 'the parameters the console keeps to itself are the ones that only make sense inside the console' {
             $script:MbtGuiInternalParameter | Should -Be @('NoPrompt', 'EventsFile', 'StopFile', 'JobId', 'TempPath', 'ConfigPath', 'LogFolder', 'DevelopmentMode', 'CredentialFromInput')
+        }
+    }
+}
+
+Describe 'The command line of a folder of PST files' {
+    It 'a check and a repair name the folder; the results of the check are kept in the work folder, so the repair does not read the files again' {
+        $s = New-TestState; $s.Task = 'repair'; $s.RpKind = 'folder'; $s.RpDo = 'check'; $s.RpPath = 'D:\PST'; $s.RpDest = 'E:\PST-repaired'; $s.WorkFolder = 'D:\MailboxTransfer'
+        $check = @(Get-MbtGuiCommand -Task repair -S $s -Job (New-TestJob))
+        ConvertTo-MbtGuiCommandLine -Command $check -S $s | Should -Be '.\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path D:\PST'
+        $s.RpDo = 'repair'; $s.RpLevel = 'Salvage'; $s.RpKeep = $true
+        $repair = @(Get-MbtGuiCommand -Task repair -S $s -Job (New-TestJob))
+        ConvertTo-MbtGuiCommandLine -Command $repair -S $s | Should -Be '.\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\PST -Destination E:\PST-repaired -Level Salvage -KeepDamagedAttachments'
+        (Get-RunMap $check[0])['TempPath'] | Should -BeLike 'D:\MailboxTransfer\checks\PST-*'
+        (Get-RunMap $repair[0])['TempPath'] | Should -Be (Get-RunMap $check[0])['TempPath']
+        $s.RpPath = 'd:\pst'
+        (Get-RunMap @(Get-MbtGuiCommand -Task repair -S $s -Job (New-TestJob))[0])['TempPath'] | Should -Be (Get-RunMap $check[0])['TempPath'] -Because 'the case of a path is not another folder'
+    }
+}
+
+Describe 'The command line of a list of mailboxes' {
+    BeforeAll {
+        $script:Parameters = (Get-Command $script:Entry).Parameters
+        function New-ManyState([string]$What = 'import') {
+            $s = New-TestState; $s.Task = 'many'; $s.WorkFolder = 'D:\MailboxTransfer'; $s.MnWhat = $What; $s.MnSrc = 'pst'; $s.MnCsv = 'D:\Lists\wave 1.csv'; $s.MnPlace = 'cloud'; $s.MnServer = ''; $s.MnAccess = 'Impersonation'
+            $s.MnLoc = 'Archive'; $s.MnFromLoc = 'Primary'; $s.MnTgtMode = 'new'; $s.MnTgtName = 'Imported PST'; $s.MnDest = 'pst'; $s.MnOut = 'E:\Exports'; $s.MnParallel = 4; $s.MnName = 'Paris office'
+            $s.ImAgain = $false; $s.ImSkipTwins = $false; $s.ImRepair = $true; $s.ImNoLimit = $false
+            $script:Gui.S = $s; $script:Gui.EntryScript = $script:Entry
+            return $s
+        }
+        function Get-ManyCommand([hashtable]$S, [string]$Resume) { $job = New-MbtGuiManyJob -Name $S.MnName; $job.ResumeMode = $Resume; Get-MbtGuiManyCommand -S $S -Job $job }
+    }
+    It 'an import names the list, the job, the archive, the folder and how many mailboxes at a time; the stop file and the silence stay in the console' {
+        $s = New-ManyState
+        $command = Get-ManyCommand $s
+        ConvertTo-MbtGuiCommandLine -Command @($command) -S $s |
+            Should -Be ".\Invoke-MailboxTransfer.ps1 -Mode ImportPst -MailboxCsv 'D:\Lists\wave 1.csv' -BatchName 'Paris office' -Mailbox Archive -TargetRoot 'Imported PST' -UserPrincipalName adele.vance@contoso.com -ParallelMailboxes 4 -WorkFolder D:\MailboxTransfer"
+        $run = Get-RunMap $command
+        $run['StopFile'] | Should -Be 'D:\MailboxTransfer\logs\Paris office.stop.request'
+        $run.Keys | Should -Contain 'NoPrompt'
+    }
+    It 'the choices of an import are on the line: imported again, copies skipped, no repair, the same folders, no limit of the archive' {
+        $s = New-ManyState; $s.ImAgain = $true; $s.ImSkipTwins = $true; $s.ImRepair = $false; $s.MnTgtMode = 'same'; $s.ImNoLimit = $true
+        $map = Get-RunMap (Get-ManyCommand $s)
+        foreach ($name in 'ImportAgain', 'SkipDuplicates', 'NoRepair', 'MergeWellKnown') { $map.Keys | Should -Contain $name }
+        $map['ArchiveStopGB'] | Should -Be '0'
+        $map.Keys | Should -Not -Contain 'TargetRoot'
+    }
+    It 'an export says where the PST files go and their size; to a store, neither' {
+        $s = New-ManyState export; $s.SplitGB = 20
+        $map = Get-RunMap (Get-ManyCommand $s)
+        @($map['Mode'], $map['Mailbox'], $map['OutputPst'], $map['PstMaxSizeGB']) | Should -Be @('Export', 'Primary', 'E:\Exports', '20')
+        $s.MnDest = 'store'
+        $map = Get-RunMap (Get-ManyCommand $s)
+        $map.Keys | Should -Not -Contain 'OutputPst'; $map.Keys | Should -Not -Contain 'PstMaxSizeGB'
+    }
+    It 'on an Exchange Server the line names the server and the access, and signs in to nothing in Microsoft 365' {
+        foreach ($case in @{ What = 'import'; Server = 'TargetServer'; Access = 'TargetAccess' }, @{ What = 'export'; Server = 'SourceServer'; Access = 'SourceAccess' }) {
+            $s = New-ManyState $case.What; $s.MnPlace = 'onprem'; $s.MnServer = 'mail.contoso.com'; $s.MnAccess = 'FullAccess'
+            $map = Get-RunMap (Get-ManyCommand $s)
+            @($map[$case.Server], $map[$case.Access]) | Should -Be @('mail.contoso.com', 'FullAccess')
+            foreach ($name in 'UserPrincipalName', 'CertificateThumbprint', 'TenantId', 'ClientId', 'ArchiveStopGB') { $map.Keys | Should -Not -Contain $name }
+        }
+    }
+    It 'Continue names the job only: it keeps its list, its options and its sign-in' {
+        $s = New-ManyState
+        ConvertTo-MbtGuiCommandLine -Command @(Get-ManyCommand $s 'ImportPst') -S $s | Should -Be ".\Invoke-MailboxTransfer.ps1 -Mode ImportPst -ResumeBatch 'Paris office' -ParallelMailboxes 4 -WorkFolder D:\MailboxTransfer"
+    }
+    It 'every parameter of the lines is a parameter of the script' {
+        foreach ($what in 'import', 'export') {
+            foreach ($source in 'pst', 'store', 'eml') {
+                foreach ($place in 'cloud', 'onprem') {
+                    foreach ($auth in 'user', 'app') {
+                        $s = New-ManyState $what; $s.MnSrc = $source; $s.MnPlace = $place; $s.MnServer = 'mail.contoso.com'; $s.ImAgain = $true; $s.ImSkipTwins = $true; $s.ImRepair = $false; $s.Awake = $true; $s.Tries = 7; $s.Changed['Tries'] = $true; $s.AuthMode = $auth
+                        foreach ($name in (Get-RunMap (Get-ManyCommand $s)).Keys) { $script:Parameters.ContainsKey($name) | Should -BeTrue -Because "-$name ($what, $source, $place, $auth) is a parameter of Invoke-MailboxTransfer.ps1" }
+                    }
+                }
+            }
         }
     }
 }

@@ -34,7 +34,7 @@ $null = New-Item -ItemType Directory -Force -Path $OutDir
 $work = Join-Path $OutDir 'work'
 $null = New-Item -ItemType Directory -Force -Path $work
 
-foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
+foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $package "module\MailboxTransfer.Gui.$f.ps1") }
 $script:GuiRoot = $package
 Initialize-MbtGuiTypes
 $entry = Join-Path $package 'Invoke-MailboxTransfer.ps1'

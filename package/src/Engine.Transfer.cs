@@ -253,6 +253,9 @@ namespace MailboxTransfer
         Task _task, _sampler;
         Exception _error;
         protected readonly CancellationTokenSource Cts = new CancellationTokenSource();
+        /// <summary>For the requests that create an item: after a stop they go on to their answer (cut off, nobody knows whether the item exists), for <see cref="StopGraceSeconds"/> at most.</summary>
+        protected readonly CancellationTokenSource Creations = new CancellationTokenSource();
+        public const int StopGraceSeconds = 60;
         public readonly TransferMetrics Metrics = new TransferMetrics();
         public GraphClient Graph { get; protected set; }
         /// <summary>Length of a window of the sustained-rate report (seconds); tests make it short.</summary>
@@ -264,6 +267,8 @@ namespace MailboxTransfer
         long _winBytes, _winItems, _winFailed;
         int _win429;
         public bool Cancelled { get { return Cts.IsCancellationRequested && _error == null; } }
+        /// <summary>Why the job put itself on hold ("mailbox-full", "archive-limit"), or null: nothing failed, what is left waits for a later run.</summary>
+        public string Paused { get; private set; }
         /// <summary>The error that stopped the job (authorisation refused, too many consecutive failures, disk...), or null.</summary>
         public Exception Error { get { return _error; } }
 
@@ -287,6 +292,7 @@ namespace MailboxTransfer
 
         protected void Begin(Action run)
         {
+            if (Graph != null) Graph.Stop = Cts.Token;
             _task = Task.Factory.StartNew(() =>
             {
                 try { run(); }
@@ -295,7 +301,7 @@ namespace MailboxTransfer
                 finally
                 {
                     Metrics.Phase = Cts.IsCancellationRequested ? "stopped" : "done";
-                    if (Graph != null) { Graph.ThrottleHandler = null; Graph.Notice = null; }
+                    if (Graph != null) { Graph.ThrottleHandler = null; Graph.Notice = null; Graph.Stop = CancellationToken.None; }
                 }
             }, TaskCreationOptions.LongRunning);
             _sampler = Task.Factory.StartNew(Sampler, TaskCreationOptions.LongRunning);
@@ -340,7 +346,14 @@ namespace MailboxTransfer
         protected void Fatal(Exception ex)
         {
             lock (_errorLock) { if (_error == null) _error = ex; }
-            Cts.Cancel();
+            Cancel();
+        }
+
+        /// <summary>Puts the job on hold: nothing new is sent, the requests in flight finish (cancelling them would leave items Unknown). The first reason wins.</summary>
+        protected void Pause(string reason, string message)
+        {
+            lock (_errorLock) { if (Paused != null) return; Paused = reason; }
+            Log(message);
         }
 
         protected void Log(string message) { _messages.Enqueue(message); }
@@ -356,7 +369,11 @@ namespace MailboxTransfer
 
         public bool Wait(int milliseconds) { return _task.Wait(milliseconds) && _sampler.Wait(2000); }
         public bool IsCompleted { get { return _task.IsCompleted && _sampler.IsCompleted; } }
-        public void Cancel() { Cts.Cancel(); }
+        public void Cancel()
+        {
+            Cts.Cancel();
+            Creations.CancelAfter(TimeSpan.FromSeconds(StopGraceSeconds));
+        }
         public TransferSnapshot Snapshot()
         {
             TransferSnapshot s = Metrics.Snapshot(Graph);
@@ -412,7 +429,7 @@ namespace MailboxTransfer
         readonly string _upn;
         readonly HashSet<string> _own;
         readonly Action<string> _log;
-        readonly ConcurrentDictionary<string, byte> _seen = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> _seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public AuxLocationLearner(ExportStore store, string upn, IEnumerable<string> ownMailboxes, Action<string> log)
         {
@@ -427,10 +444,15 @@ namespace MailboxTransfer
                 "asked " + from + ": " + detail);
         }
 
-        /// <summary>Records <paramref name="mailboxId"/> as an auxiliary archive (once). True when it was new.</summary>
+        /// <summary>Records <paramref name="mailboxId"/> as an auxiliary archive (once). True when it was new. When it returns, on any thread, the store knows the mailbox: its items can be written.</summary>
         public bool Learn(string mailboxId, string source, string detail)
         {
-            if (string.IsNullOrEmpty(mailboxId) || _own.Contains(mailboxId) || !_seen.TryAdd(mailboxId, 1)) return false;
+            if (string.IsNullOrEmpty(mailboxId) || _own.Contains(mailboxId)) return false;
+            lock (_seen) return _seen.Add(mailboxId) && Record(mailboxId, source, detail);
+        }
+
+        bool Record(string mailboxId, string source, string detail)
+        {
             try
             {
                 foreach (StoreMailboxLocation known in _store.GetLocations())

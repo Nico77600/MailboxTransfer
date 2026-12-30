@@ -145,7 +145,7 @@ function Get-MbtGlyph {
 
 # Figures of the Plan page and the ETA, in one place. They are shown as ranges.
 $script:Throughput = @{
-    ImportGiBPerHour = @(3, 5)        # Microsoft lets about 4 GiB per hour into one mailbox
+    ImportGiBPerHour = @(1.2, 3)      # Microsoft lets about 1.3 GiB per hour of ordinary mail into one mailbox, more when the items are very large
     ExportGiBPerHour = @(30, 150)     # depends on the load of the service
     ExportMinimumMinutes = @(2, 6)    # never show less than this range for a small export
     EtaWarmupMinutes = 10             # no ETA for the first minutes of a run
@@ -174,6 +174,7 @@ function Format-MbtGuiBytes {
     if ($Bytes -lt 0) { return 'unknown' }
     if ($Bytes -eq 0) { return '0 B' }
     $gb = 1GB; $mb = 1MB; $kb = 1KB
+    if ($Bytes -ge 1TB) { $v = $Bytes / 1TB; return ('{0} TiB' -f [math]::Round($v, $(if ($v -ge 10) { 1 } else { 2 })).ToString([cultureinfo]::InvariantCulture)) }
     if ($Bytes -ge $gb) { $v = $Bytes / $gb; return ('{0} GiB' -f [math]::Round($v, $(if ($v -ge 10) { 1 } else { 2 })).ToString([cultureinfo]::InvariantCulture)) }
     if ($Bytes -ge $mb) { return ('{0} MiB' -f [math]::Round($Bytes / $mb)) }
     return ('{0} KiB' -f [math]::Max(1, [math]::Round($Bytes / $kb)))
@@ -750,7 +751,8 @@ function Step-MbtGuiWork {
         $err = $null; $result = @()
         try {
             $result = @($cur.Shell.EndInvoke($cur.Handle))
-            if ($cur.Shell.HadErrors) { $err = ($cur.Shell.Streams.Error | Select-Object -First 1).ToString() }
+            # HadErrors is also true for an error that the script handled: only an error that was written counts
+            if ($cur.Shell.Streams.Error.Count) { $err = $cur.Shell.Streams.Error[0].ToString() }
         } catch { $err = $_.Exception.Message }
         $cur.Shell.Dispose()
         if ($err) { if ($cur.OnError) { try { & $cur.OnError $err } catch { Write-MbtGuiFault 'OnError' $_ } } }
@@ -807,10 +809,10 @@ function New-MbtGuiTerms {
 }
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAA94WAuvhhqrJT
-# oNqIZ7drsgCLzHe/TRmXuTOTtWiIWKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA2ahN+G3rdHdZ5
+# Mvxei43BE3YffF88+12sUJm1dWGNM6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -882,28 +884,28 @@ function New-MbtGuiTerms {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCA/ra+g1jE7
-# 5jBpdYIIltS9Aoq0WQGNWNtikSUwdfEmlTANBgkqhkiG9w0BAQEFAASCAgALC5wo
-# 8N5IlgA3Dk10mxFH2SK+MYQSRzreDN7viKXqtwJLLlv8LybW1ExXZG2CsRZaI6sd
-# abRQ7hMgWh6GXecuk03VwVudq7a98XDB6SKILb2rJZwnsCtqUTzxDWLhyZORpPmZ
-# Cj3+gUOCDthlMEdi3Bz4tsG1Ap07/wRlSbl8wFPfHutbk4Ikh7a2juZpXdfrUJDc
-# /ZmSwBRyDhNmlG9am8HeBtEBTAhQA8ihEN01zFDIHtXIncd9GsU62zddKFYaWr7u
-# pow+sYGHLMOp3sUYNXDbObeW5hyIluiwwWArwreMfVx3jxADtVqEt+S1YpOc2xEN
-# G66cDJ83cZZ+FlAVEN/pUk0mZYy3BnB24kUXy8tod8jjmqQJvZ9WfpXTVAJqLKUn
-# oYwpXgp/qCXdn+39tYYjBJ85JPUTBHAToNDhL4cUvorXHvVgcgVf1+Q2lCSGvu6w
-# Aj2RnPKx2V5XYeZiWyPGyP4//GeAKaCw8wwLc3cw3GDsih3YVXNnUhQggHyQNPWw
-# 65jq/epdkd4xp7Ep48FQcjqj8i9da3LljGFrP64RTQv3xPQkqnqyzdsRZx9ANQqJ
-# bvTe7V6RREmMUK5HMm9rhwTeIe5skbEO3hda5p5zFtublusvzGa1LFYJAz4Z9kY5
-# wQyxgbeBhSzie5jHIfAM+xcG8W18pQr02b390qGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBd4qZqghxY
+# DpUxnLW0c48H6EStZzj/H7TrkpRV4V7NsjANBgkqhkiG9w0BAQEFAASCAgA/58Dy
+# Kn/3E+99ifn5hy/K3Tul/8z+NxV4Hspuexx8Cw2z5+HVGny1iCipqTnGBI2astNM
+# FLEaoFcZrLhoxBgok3Kegxe4InpDKwEebApyxkhddxmPdZJrhtTUyAskgVhItkkp
+# Y5EjJ07bS5Ib3kY6YiMtQeD85gEEZSyM7OvyXHBkaStpdJ7QH+N00r2PlDuESRCS
+# li0r87OTTqTbFJPd3182ic1GIA5kDFWFLN4KqE8E88MTfs59IBOfcoTCOxpX/9k+
+# CUyHkHlf2o4DM/sIc6AMTKOedW2K0IWdNfHE3TiNMAm6haF2P5p6bLtQLJr/zSOP
+# B8BsA7jZ3Rsa29JGDX6sYjd9FflcQZK9+B+iWsM/E/Er/hKLnj7czm58fEfwtUnB
+# DRX2fHpGvJ6QDuRJbd/CCakNd9J+RFBqONw7vEqa1+drfIvpWLNPjViLbnj+OPfz
+# zcfDD2YccxqRgiL7IfCMdrqTJz7kiFVWmuWhDDBviUUVsEr6Fh/JauevOwSV9ZAS
+# LJUEB21vdYHGXy3w+hDqDwkESdCM7GAeXXNqzB848lEfWEXPpjlo1yAH83batXjY
+# VtrFhqROlZopvKrfqqyg49wtsiLnumeHHPOY445wr6YlH/yeUuJ3seuOIgro3ffh
+# s77FqrzmH5QnIgTXWyAZ0qwF+pK1Fp5NNusWgaGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgfuFljh+EQJZu5eiXqBbeidD6byI0CpXFigt3M0r7muECCHTxbeFHPBuS
-# GA8yMDI2MTIyOTA4MjkwMFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgUs6pIdg/EJ1qzMN8C4PjLhm9I0ADfWMQ1PdGD4ae2zMCCHos+HoQkNx7
+# GA8yMDI2MTIzMDE5NDczNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -997,18 +999,18 @@ function New-MbtGuiTerms {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyOTAwWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgYylQl/PS4M8y2ri4eWl2fhUNRIzk
-# x+6sSSVa0ZGxV+UwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgdf9NaNmoubynMMyX9vMRbZ4UkgAR
+# AbmTyNdvNoFTFT0wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIFBDBDn5CzVb
-# cCSqqDB54i/fGALVXdT0+dZlKoBv+eS9AiBA0oVlvryCc9eUJqRc5Yiq3/IiArp7
-# auC1enFbxhEtBQ==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQDQZkIaUazG
+# xvhnM/EiYpwM7S1tiRX99aFU6mbX7fBLMAIgKGCkv3KHRsyf5eZvvNANilX1XsVK
+# qRHVKdq++iXTvkw=
 # SIG # End signature block

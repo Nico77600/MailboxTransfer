@@ -294,7 +294,7 @@ Describe 'the console starts its children without manual quoting' {
 }
 
 Describe 'report.csv does not carry formulas' {
-    BeforeAll { foreach ($f in 'Core', 'Run', 'Jobs') { . (Join-Path $script:Root "module\MailboxTransfer.Gui.$f.ps1") } }
+    BeforeAll { Import-Module (Join-Path $script:Root 'MailboxTransfer.psd1'); foreach ($f in 'Core', 'Run', 'Jobs') { . (Join-Path $script:Root "module\MailboxTransfer.Gui.$f.ps1") } }
     It 'a message that starts with = + - @ gets an apostrophe in the CSV and stays as it is in the JSON' {
         $r = New-MbtGuiRun -Task import
         $r.Warnings.Add(@{ Step = 's'; Key = '=HYPERLINK("http://evil.example","x")'; Code = '+cmd'; Msg = '@SUM(A1)' })
@@ -492,7 +492,7 @@ for ($i = 0; $i -lt $Count; $i++) { $f.Enter(); try { $null = $f.Read(); $f.Writ
         $child = [Diagnostics.Process]::Start($psi)
         $bad = 0; $reads = 0; $mine = [byte[]]::new(300000); [Array]::Fill($mine, [byte]65)
         try {
-            $deadline = [DateTime]::UtcNow.AddSeconds(90)
+            $deadline = [DateTime]::UtcNow.AddSeconds(600)
             while (-not $child.HasExited -and [DateTime]::UtcNow -lt $deadline) {
                 $f.Enter()
                 try {

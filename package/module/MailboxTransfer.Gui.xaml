@@ -185,6 +185,65 @@
       <Setter Property="Background" Value="Transparent"/>
     </Style>
 
+    <!-- A line of a list of mailboxes: its state, the mailbox and its source or its message, the place, how far it is. -->
+    <DataTemplate x:Key="MbtLineTemplate">
+      <Grid Margin="0,3,0,3">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="26"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="90"/>
+          <ColumnDefinition Width="190"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="LineIcon" Text="&#xE121;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Margin="0,3,0,0" VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+          <TextBlock x:Name="LineDetail" Text="{Binding Detail}" ToolTip="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+          <TextBlock x:Name="LineMessage" Text="{Binding Message}" ToolTip="{Binding Message}" FontSize="12" TextTrimming="CharacterEllipsis" Visibility="{Binding MessageVisibility}" Foreground="{DynamicResource MbtCautionInk}"/>
+        </StackPanel>
+        <TextBlock Grid.Column="2" Text="{Binding Place}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        <StackPanel Grid.Column="3" Margin="8,0,4,0" VerticalAlignment="Center">
+          <TextBlock x:Name="LineState" Text="{Binding StateText}" ToolTip="{Binding StateText}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+          <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="4" Margin="0,4,0,0" Visibility="{Binding BarVisibility}" AutomationProperties.Name="Progress of the mailbox"/>
+        </StackPanel>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Detail}" Value="">
+          <Setter TargetName="LineDetail" Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="ready">
+          <Setter TargetName="LineIcon" Property="Text" Value="&#xE73E;"/>
+          <Setter TargetName="LineIcon" Property="Foreground" Value="{DynamicResource MbtSuccess}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="running">
+          <Setter TargetName="LineIcon" Property="Text" Value="&#xE768;"/>
+          <Setter TargetName="LineIcon" Property="Foreground" Value="{DynamicResource MbtBrandText}"/>
+          <Setter TargetName="LineState" Property="Foreground" Value="{DynamicResource MbtBrandText}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="complete">
+          <Setter TargetName="LineIcon" Property="Text" Value="&#xE73E;"/>
+          <Setter TargetName="LineIcon" Property="Foreground" Value="{DynamicResource MbtSuccess}"/>
+          <Setter TargetName="LineState" Property="Foreground" Value="{DynamicResource MbtSuccessInk}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="partial">
+          <Setter TargetName="LineIcon" Property="Text" Value="&#xE769;"/>
+          <Setter TargetName="LineIcon" Property="Foreground" Value="{DynamicResource MbtCaution}"/>
+          <Setter TargetName="LineState" Property="Foreground" Value="{DynamicResource MbtCautionInk}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="failed">
+          <Setter TargetName="LineIcon" Property="Text" Value="&#xE711;"/>
+          <Setter TargetName="LineIcon" Property="Foreground" Value="{DynamicResource MbtCritical}"/>
+          <Setter TargetName="LineState" Property="Foreground" Value="{DynamicResource MbtCriticalInk}"/>
+          <Setter TargetName="LineMessage" Property="Foreground" Value="{DynamicResource MbtCriticalInk}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="problem">
+          <Setter TargetName="LineIcon" Property="Text" Value="&#xE7BA;"/>
+          <Setter TargetName="LineIcon" Property="Foreground" Value="{DynamicResource MbtCritical}"/>
+          <Setter TargetName="LineMessage" Property="TextWrapping" Value="Wrap"/>
+          <Setter TargetName="LineMessage" Property="Foreground" Value="{DynamicResource MbtCriticalInk}"/>
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
     <!-- Folder tree: tri-state box, glyph, name, count, size. -->
     <HierarchicalDataTemplate x:Key="MbtFolderTemplate" ItemsSource="{Binding Children}">
       <Grid>

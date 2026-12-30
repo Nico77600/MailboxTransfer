@@ -205,6 +205,11 @@ Describe 'The HTML report of a job' {
         $cases = @(
             @{ Name = 'ok'; Result = @{ exit = 0; complete = $true; counts = @{ done = 5; failed = 0 }; next = 'done' }; Text = 'Complete'; Next = 'Nothing is left to do.' }
             @{ Name = 'refused'; Result = @{ exit = 1; complete = $true; counts = @{ done = 5; refused = 2; failed = 0; report = 'D:\work\not-imported.csv' }; next = 'done'; reason = 'refused-items' }; Text = 'Finished, items refused'; Next = 'Nothing can be run again' }
+            @{ Name = 'damaged'; Result = @{ exit = 1; complete = $true; counts = @{ done = 5; filesRepaired = 1; lost = 1; partial = 2 }; next = 'done'; reason = 'damaged-items' }; Text = 'Finished, messages lost'; Next = 'Keep the damaged file' }
+            @{ Name = 'files'; Result = @{ exit = 1; complete = $true; counts = @{ done = 5; filesLeftOut = 2 }; next = 'done'; reason = 'refused-files' }; Text = 'Finished, files left out'; Next = 'the files that are done are not read again' }
+            @{ Name = 'in-use'; Result = @{ exit = 2; complete = $false; counts = @{ done = 5; filesLeftOut = 1 }; next = 'continue'; reason = 'files-in-use' }; Text = 'PST files in use'; Next = 'Close them in the other program' }
+            @{ Name = 'full'; Result = @{ exit = 2; complete = $false; counts = @{ done = 5; pending = 3 }; next = 'continue'; reason = 'mailbox-full' }; Text = 'Waiting for room'; Next = 'Make room in the mailbox, then continue.' }
+            @{ Name = 'limit'; Result = @{ exit = 2; complete = $false; counts = @{ done = 5; pending = 3 }; next = 'continue'; reason = 'archive-limit' }; Text = 'Waiting for room'; Next = 'To go on without this limit: -ArchiveStopGB 0.' }
             @{ Name = 'decide'; Result = @{ exit = 3; complete = $false; counts = @{ done = 5; unknown = 1 }; next = 'decide' }; Text = 'Needs your decision'; Next = 'Settle the uncertain items' }
             @{ Name = 'signin'; Result = @{ exit = 2; complete = $false; counts = @{ done = 5 }; next = 'signin'; reason = 'signin-required' }; Text = 'Sign-in needed'; Next = 'Sign in again' }
             @{ Name = 'noend'; Result = $null; Text = 'Interrupted'; Next = 'Run the same job again' }
@@ -221,6 +226,19 @@ Describe 'The HTML report of a job' {
         }
         (Get-Content -LiteralPath (Join-Path $TestDrive 'verdict-refused\report.html') -Raw) | Should -Match 'not-imported.csv'
         (Get-Content -LiteralPath (Join-Path $TestDrive 'verdict-noend\report.html') -Raw) | Should -Match 'not written \(last event'
+    }
+
+    It 'an import from PST: the files left out with their reason, and what was in the mailbox already' {
+        $dir = New-JobFolder 'pst-files'
+        Write-Status $dir @{ mode = 'ImportPst'; task = 'import' }
+        Write-Events $dir @(
+            @{ at = 0; e = 'plan'; steps = @(@{ id = 'check'; title = 'Check the PST files' }, @{ id = 'send'; title = 'Send the items' }) }
+            @{ at = 2; e = 'item'; step = 'check'; key = 'D:\PST\old.pst'; state = 'left-out'; msg = 'has the old ANSI format'; detail = 'OldFormat' }
+            @{ at = 9; e = 'result'; exit = 1; complete = $true; reason = 'refused-files'; next = 'done'; counts = @{ done = 5; present = 40; duplicates = 7; filesImportedBefore = 2; filesLeftOut = 1 } })
+        $html = Get-Content -LiteralPath (Write-MbtJobHtmlReport -Folder $dir) -Raw
+        $html | Should -Match ([regex]::Escape('D:\PST\old.pst'))
+        $html | Should -Match 'has the old ANSI format'
+        foreach ($tile in @('In the mailbox already', '40'), @('Also in another PST', '7')) { $html | Should -Match ("$([regex]::Escape($tile[0]))</div><div class=""tile-value"">$($tile[1])</div>") }
     }
 
     It 'an empty job folder, a folder without status, and a line that is not JSON do not stop the report' {
@@ -337,6 +355,8 @@ Describe 'The wording of the report' {
             @{ Name = 'ok'; Result = @{ exit = 0; complete = $true; counts = @{ done = 5 }; next = 'done' }; Paragraphs = 1 }
             @{ Name = 'warnings-done'; Result = @{ exit = 2; complete = $true; counts = @{ done = 5 }; next = 'done'; reason = 'warnings' }; Paragraphs = 1 }
             @{ Name = 'refused'; Result = @{ exit = 1; complete = $true; counts = @{ done = 5; refused = 2 }; next = 'done'; reason = 'refused-items' }; Paragraphs = 2 }
+            @{ Name = 'files'; Result = @{ exit = 1; complete = $true; counts = @{ done = 5; filesLeftOut = 2 }; next = 'done'; reason = 'refused-files' }; Paragraphs = 2 }
+            @{ Name = 'in-use'; Result = @{ exit = 2; complete = $false; counts = @{ done = 5 }; next = 'continue'; reason = 'files-in-use' }; Paragraphs = 2 }
             @{ Name = 'failed'; Result = @{ exit = 1; complete = $false; counts = @{ done = 1 }; next = 'retry' }; Paragraphs = 2 }
             @{ Name = 'errors'; Result = @{ exit = 1; complete = $false; counts = @{ done = 1 }; next = 'repair'; reason = 'errors' }; Paragraphs = 2 }
             @{ Name = 'stopped'; Result = @{ exit = 2; complete = $false; counts = @{ done = 1 }; next = 'continue'; reason = 'stopped' }; Paragraphs = 2 }

@@ -157,7 +157,7 @@ Describe 'The CSV file of an import batch' {
     It 'reports a column it does not know, a column twice, a missing required column, an empty file and a missing file' {
         $null = New-Source 'ImportPst' 'col-a'
         $r = Read-MbtImportBatchCsv -Path (New-Csv 'imp-col.csv' "Mailbox,Source,Target,Mailbox`r`nadele@contoso.com,col-a.pst,R,x`r`n") -Mode ImportPst -DefaultTargetRoot R
-        ($r.Problems -join "`n") | Should -Match 'The column Target is not known \(the columns are Mailbox, Source, Location, TargetRoot, SourceMailbox, Notes\)'
+        ($r.Problems -join "`n") | Should -Match 'The column Target is not known \(the columns are Mailbox, Source, Location, TargetRoot, SourceMailbox, ArchiveStopGB, Notes\)'
         ($r.Problems -join "`n") | Should -Match 'The column Mailbox is there twice'
         $none = Read-MbtImportBatchCsv -Path (New-Csv 'imp-nosrc.csv' "Mailbox,Location`r`nadele@contoso.com,Primary`r`n") -Mode ImportPst
         ($none.Problems -join "`n") | Should -Match 'Mailbox and Source are required \(found: Mailbox, Location\)'
@@ -192,6 +192,19 @@ Describe 'The CSV file of an import batch' {
         $g.Rows[0].TargetRoot | Should -Be ''
         $m = Read-MbtImportBatchCsv -Path (New-Csv 'imp-pst-merge.csv' "Mailbox,Source`r`nadele@contoso.com,multi-a.pst`r`n") -Mode ImportPst -MergeWellKnown
         $m.Problems | Should -BeNullOrEmpty
+    }
+    It 'takes the size limit of an archive for each line (ArchiveStopGB): a number, 0 for no limit, empty for the one of the command, and only for an archive of Exchange Online' {
+        foreach ($n in 'stop-a', 'stop-b', 'stop-c', 'stop-d') { $null = New-Source 'ImportPst' $n }
+        $csv = New-Csv 'stop.csv' "Mailbox;Source;Location;archivestopgb`r`na@contoso.com;stop-a.pst;Archive;0`r`nb@contoso.com;stop-b.pst;Archive;105,5`r`nc@contoso.com;stop-c.pst;Archive;`r`nd@contoso.com;stop-d.pst;Primary;`r`n"
+        $r = Read-MbtImportBatchCsv -Path $csv -Mode ImportPst -DefaultTargetRoot 'Imported'
+        $r.Problems | Should -BeNullOrEmpty
+        @($r.Rows.ArchiveStopGB) | Should -Be @('0', '105.5', '', '')
+        $bad = New-Csv 'stop-bad.csv' "Mailbox;Source;Location;ArchiveStopGB`r`na@contoso.com;stop-a.pst;Archive;-1`r`nb@contoso.com;stop-b.pst;Archive;many`r`nc@contoso.com;stop-c.pst;Archive;100001`r`nd@contoso.com;stop-d.pst;Primary;95`r`n"
+        $p = (Read-MbtImportBatchCsv -Path $bad -Mode ImportPst -DefaultTargetRoot 'Imported').Problems
+        $p.Count | Should -Be 4
+        $p[0..2] | ForEach-Object { $_ | Should -Match "is not a size in GB \(0 to 100000; 0: no limit\)" }
+        $p[3] | Should -Be 'line 5: ArchiveStopGB applies to an archive of Exchange Online (-Mode Import and ImportPst) only: leave it empty.'
+        (Read-MbtImportBatchCsv -Path $csv -Mode ImportPst -DefaultTargetRoot 'Imported' -OnPremisesTarget).Problems.Count | Should -Be 2
     }
     It 'accepts a folder of .pst files and one .eml file, relative to the folder of the CSV file' {
         $folder = Join-Path $TestDrive 'csv\pstfolder'; $null = New-Item -ItemType Directory -Force -Path $folder
@@ -237,6 +250,16 @@ Describe 'The arguments of an import' {
         $p[($p.IndexOf('-UserPrincipalName') + 1)] | Should -Be 'shared@contoso.com'
         $p | Should -Contain '-CertificateThumbprint'
     }
+    It 'the size limit of a line wins over the one of the command' {
+        $option = @{ AppOnly = $true; SignInUser = ''; Pass = @{ ArchiveStopGB = 90.5 } }
+        $row = New-ImportRow -Location 'Archive'
+        $a = @(Get-MbtBatchChildArgument -Row $row -Option $option -Job $script:Job -BatchId 'B1' -Mode ImportPst)
+        $a[($a.IndexOf('-ArchiveStopGB') + 1)] | Should -Be '90.5'
+        $row.archiveStopGB = '0'
+        $a = @(Get-MbtBatchChildArgument -Row $row -Option $option -Job $script:Job -BatchId 'B1' -Mode ImportPst)
+        @($a | Where-Object { $_ -eq '-ArchiveStopGB' }).Count | Should -Be 1
+        $a[($a.IndexOf('-ArchiveStopGB') + 1)] | Should -Be '0'
+    }
     It 'a delegated sign-in never receives a line for another mailbox: the arguments are refused before anything is written' {
         { Get-MbtBatchChildArgument -Row (New-ImportRow 'shared@contoso.com') -Option @{ AppOnly = $false; SignInUser = 'adele@contoso.com'; Pass = @{} } -Job $script:Job -BatchId 'B1' -Mode ImportPst } | Should -Throw '*delegated sign-in writes into the mailbox of the signed-in account (adele@contoso.com) only*Nothing was written*'
         { Get-MbtBatchChildArgument -Row (New-ImportRow 'ADELE@contoso.com') -Option @{ AppOnly = $false; SignInUser = 'adele@contoso.com'; Pass = @{} } -Job $script:Job -BatchId 'B1' -Mode ImportPst } | Should -Not -Throw
@@ -244,8 +267,8 @@ Describe 'The arguments of an import' {
     }
     It 'every parameter it uses exists in the entry script' {
         $declared = (Get-Command $script:Entry).Parameters.Keys
-        $pass = @{ Concurrency = 2; MaxAttempts = 3; RetryWaitSeconds = 2; IntervalSeconds = 5; ConfigPath = 'x.psd1'; ReconcileDelaySeconds = 60; ReconcileRounds = 2; RepairLevel = 'Rebuild'; Folder = 'Inbox'; MappingFile = 'D:\m.csv'; MimeConversion = 'Own'
-            NoAutoReconcile = $true; MergeWellKnown = $true; PerFileSubfolder = $true; NoCheck = $true; Repair = $true; KeepDamagedAttachments = $true; Unread = $true; NoResume = $true; TenantId = 't'; ClientId = 'c'; CertificateThumbprint = 'ab' }
+        $pass = @{ Concurrency = 2; MaxAttempts = 3; RetryWaitSeconds = 2; IntervalSeconds = 5; ConfigPath = 'x.psd1'; ReconcileDelaySeconds = 60; ReconcileRounds = 2; ArchiveStopGB = 105; RepairLevel = 'Rebuild'; RegisterPath = 'D:\register'; Folder = 'Inbox'; MappingFile = 'D:\m.csv'; MimeConversion = 'Own'
+            NoAutoReconcile = $true; MergeWellKnown = $true; PerFileSubfolder = $true; NoCheck = $true; Repair = $true; NoRepair = $true; ImportAgain = $true; SkipDuplicates = $true; KeepDamagedAttachments = $true; Unread = $true; NoResume = $true; TenantId = 't'; ClientId = 'c'; CertificateThumbprint = 'ab' }
         foreach ($mode in 'Import', 'ImportPst', 'ImportEml') {
             $a = Get-MbtBatchChildArgument -Row (New-ImportRow -SourceMailbox $(if ($mode -eq 'Import') { 'Primary' } else { '' })) -Option @{ AppOnly = $false; SignInUser = 'adele@contoso.com'; Pass = $pass } -Job $script:Job -BatchId 'B' -Mode $mode
             foreach ($t in $a) { if ($t -match '^-([A-Za-z]+)$') { $declared | Should -Contain $Matches[1] -Because "$mode $t" } }
@@ -378,6 +401,55 @@ Describe 'Running an import batch on stand-in child processes' {
         (Get-BatchRow $r3.Batch 'uncertain-2@contoso.com').state | Should -Be 'complete'
         $r3.ExitCode | Should -Be 2 -Because 'the line that needs a sign-in is still not complete'
     }
+    It 'says that PST files were left out, that messages of a damaged one are lost, and waits for a file open in another program' {
+        $w = New-Work 'files'
+        $b = New-TestImportBatch $w 'Files' @('leftout-1@contoso.com', 'damaged-2@contoso.com', 'inuse-3@contoso.com', 'ok-4@contoso.com') -Source @('f1', 'f2', 'f3', 'f4')
+        $r = Invoke-StubBatch $w $b -Parallel 2
+        @($r.Batch.rows.state) | Should -Be @('failed', 'failed', 'partial', 'complete')
+        $r.Batch.rows[0].message | Should -Match '^finished, but some PST files were left out'
+        $r.Batch.rows[1].message | Should -Match '^finished, but some messages of a damaged PST could not be read'
+        $r.Batch.rows[2].message | Should -Match 'Close them in the other program'
+        $r.ExitCode | Should -Be 1
+        $again = Invoke-StubBatch $w (Read-MbtBatch -Folder (Join-Path $w 'batches\Files'))
+        $again.Batch.rows[2].state | Should -Be 'complete'
+        @($again.Batch.rows.attempts) | Should -Be @(2, 1, 2, 1) -Because 'a file that was left out can be corrected; a message that cannot be read stays lost'
+    }
+    It 'a line that is finished except for messages refused or lost is not run again; when nothing else is left the batch is over, with exit code 1' {
+        $w = New-Work 'over'
+        $b = New-TestImportBatch $w 'Over' @('refused-1@contoso.com', 'damaged-2@contoso.com', 'partial-3@contoso.com') -Source @('o1', 'o2', 'o3')
+        $r = Invoke-StubBatch $w $b
+        @((Get-MbtBatchCount $r.Batch).Left, (Get-MbtBatchState $r.Batch), $r.ExitCode) | Should -Be @(1, 'failed', 1)
+        (Get-MbtBatchProtection -WorkFolder $w).Batches.Contains('Over') | Should -BeTrue
+        $again = Invoke-StubBatch $w (Read-MbtBatch -Folder (Join-Path $w 'batches\Over'))
+        @($again.Batch.rows.attempts) | Should -Be @(1, 1, 2)
+        @((Get-MbtBatchCount $again.Batch).Left, (Get-MbtBatchState $again.Batch), $again.ExitCode) | Should -Be @(0, 'complete', 1)
+        (Get-MbtBatchProtection -WorkFolder $w).Batches.Contains('Over') | Should -BeFalse -Because 'nothing is left to continue'
+        $text = (& { Write-MbtBatchSummary -ExitCode 1 -Batch $again.Batch -Mode ImportPst -Command 'the command' } *>&1 | Out-String)
+        $text | Should -Match 'Import batch finished, some messages were left out'
+        $text | Should -Match 'exit code 1 - finished, except messages'
+        $text | Should -Match 'Nothing can be run again'
+        $text | Should -Not -Match 'the command'
+    }
+    It 'a mailbox without room keeps its other lines waiting and the other mailboxes go on; the next run does them all' {
+        $w = New-Work 'room'
+        $b = New-TestImportBatch $w 'Room' @('full-1@contoso.com', 'FULL-1@contoso.com', 'ok-2@contoso.com') -Source @('w1', 'w2', 'w3')
+        $r = Invoke-StubBatch $w $b
+        @($r.Batch.rows.state) | Should -Be @('partial', 'pending', 'complete')
+        $r.Batch.rows[0].message | Should -Match '^waiting for room\. The mailbox is full\..*Make room in the mailbox, then continue\.'
+        $r.Batch.rows[1].attempts | Should -Be 0
+        $r.ExitCode | Should -Be 2
+        $again = Invoke-StubBatch $w (Read-MbtBatch -Folder (Join-Path $w 'batches\Room'))
+        $again.Batch.rows[0].state | Should -Be 'complete'
+    }
+    It 'an archive at its size limit keeps the lines with the same limit waiting, not a line without a limit' {
+        $w = New-Work 'limit'
+        $b = New-TestImportBatch $w 'Limit' @('limit-1@contoso.com', 'limit-1@contoso.com', 'limit-1@contoso.com') -Source @('x1', 'x2', 'x3')
+        $b.rows[2].archiveStopGB = '0'
+        $r = Invoke-StubBatch $w $b
+        @($r.Batch.rows.state) | Should -Be @('partial', 'pending', 'complete')
+        $r.Batch.rows[0].message | Should -Match '^waiting for room\. The archive has reached the size limit of the import\..*-ArchiveStopGB 0\.$'
+        $r.ExitCode | Should -Be 2
+    }
     It 'writes the report of the batch with the items imported, refused and uncertain in its caption, the jobs of this batch only' {
         $w = New-Work 'report'
         $b = New-TestImportBatch $w 'Rep' @('ok-1@contoso.com', 'uncertain-2@contoso.com', 'refused-3@contoso.com') -Source @('p1', 'p2', 'p3')
@@ -493,6 +565,13 @@ Describe 'The command line of an import batch' {
         $again = Invoke-Cli ($p + @{ ResumeBatch = 'DONE1' })
         $global:CliExit | Should -Be 0
         $again | Should -Match '2 imports: 2 complete, 0 to do'
+        $b.rows[1].state = 'failed'; $b.rows[1].reason = 'damaged-items'; $b.rows[1].exit = 1
+        Save-MbtBatch -Batch $b -Folder (Join-Path $w2 'batches\Done1')
+        $over = Invoke-Cli ($p + @{ ResumeBatch = 'Done1' })
+        $global:CliExit | Should -Be 1
+        $over | Should -Match '2 imports: 1 complete, 0 to do'
+        $over | Should -Match 'every mailbox of this batch is finished: nothing to do'
+        $over | Should -Not -Match 'signing in'
         $wrong = Invoke-Cli (Get-Parameters $p @{ ResumeBatch = 'Done1'; Mode = 'ImportEml' })
         $global:CliExit | Should -Be 1
         $wrong | Should -Match 'The batch Done1 was made for -Mode ImportPst, this command says -Mode ImportEml'
@@ -606,6 +685,43 @@ Describe 'A batch of real imports: the entry script run against the fake service
         }
     }
     AfterAll { Remove-Variable -Name MbtEntryClient, MbtBatchService -Scope Global -ErrorAction SilentlyContinue }
+    It 'a PST into an archive that is full waits: the job, its report and the batch say it, and the batch run again sends everything' {
+        $svc = [MailboxTransfer.Tests.FakeMailboxService]::new()
+        $svc.Quota = 0; $svc.FullStatus = 400
+        $null = $svc.AddMailbox($script:Src)
+        $null = $svc.Archives.Add($script:Src)
+        $global:MbtBatchService = $svc
+        $pst = Join-Path $TestDrive 'csv\real-full.pst'
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path $pst -Parent)
+        $w = [MailboxTransfer.PstWriter]::Create($pst, 'Full')
+        $inbox = $w.CreateFolder($null, 'Inbox', 'IPF.Note')
+        foreach ($n in 1, 2) {
+            $m = [MailboxTransfer.FxMessage]::new()
+            $m.Properties.Add([MailboxTransfer.FxProperty]::FromString(0x001A, 'IPM.Note')); $m.Properties.Add([MailboxTransfer.FxProperty]::FromString(0x0037, "Message $n")); $m.Properties.Add([MailboxTransfer.FxProperty]::FromInt32(0x0E07, 1))
+            [void]$w.AddMessage($inbox, $m)
+        }
+        $w.Close()
+        $csv = New-Csv 'real-full.csv' "Mailbox,Source,Location,TargetRoot,ArchiveStopGB`r`nadele.vance@contoso.com,$pst,Archive,Imported,0`r`n"
+        $read = Read-MbtImportBatchCsv -Path $csv -Mode ImportPst -SignedInUser 'adele.vance@contoso.com' -WorkFolder $script:Work
+        $read.Problems | Should -BeNullOrEmpty
+        $option = @{ AppOnly = $false; SignInUser = 'adele.vance@contoso.com'; Pass = @{ IntervalSeconds = 60 } }
+        $batch = New-MbtBatch -Id 'RealFull' -Csv $csv -Row $read.Rows -Option $option -Mode ImportPst
+        $run = { param($b) Invoke-MbtBatch -WorkFolder $script:Work -Batch $b -EntryScript $script:Entry -Option $option -Launcher $script:Launcher -PollMilliseconds 50 -StartGapMilliseconds 0 6>&1 | Where-Object { $_ -isnot [string] -and $_ -isnot [System.Management.Automation.InformationRecord] } }
+        $r = & $run $batch
+        $r.ExitCode | Should -Be 2 -Because (@($r.Batch.rows.message) -join ' | ')
+        $r.Batch.rows[0].reason | Should -Be 'mailbox-full'
+        $r.Batch.rows[0].message | Should -Match '^waiting for room\. The mailbox is full\.'
+        $dir = Join-Path $script:Work "jobs\$($r.Batch.rows[0].job)"
+        $status = Get-Content -LiteralPath (Join-Path $dir 'status.json') -Raw | ConvertFrom-Json
+        $status.state | Should -Be 'resumable'
+        $status.next | Should -Be 'continue'
+        $status.counts.refused | Should -Be 0
+        [IO.File]::ReadAllText((Join-Path $dir 'report.html')) | Should -Match 'Waiting for room'
+        $svc.Quota = $null
+        $again = & $run (Read-MbtBatch -Folder (Join-Path $script:Work 'batches\RealFull'))
+        $again.ExitCode | Should -Be 0 -Because (@($again.Batch.rows.message) -join ' | ')
+        @($svc.ItemsOf($script:Src)).Count | Should -Be 2
+    }
     It 'imports each folder of .eml files as an ordinary job below its TargetRoot; the same batch run again creates nothing twice' {
         $svc = [MailboxTransfer.Tests.FakeMailboxService]::new()
         $svc.RootOnlyFolders = $true

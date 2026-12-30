@@ -551,10 +551,10 @@ Check 'jobs: a batch is one line with its numbers and its report; the jobs of a 
     Assert-That ($lines.Count -eq 2) "two batch lines, got $($lines.Count)"
     foreach ($l in $lines) { Assert-Reads $l 'Task', 'Title', 'Sub', 'Sub2', 'State', 'Button', 'Folder', 'Report', 'Batch', 'Name', 'Finished', 'CanContinue' 'a batch line' }
     $open = $lines | Where-Object Batch -EQ 'Open'
-    Assert-That ($open.Sub -like '0 of 3 mailboxes complete, 1 not complete, 1 failed, 1 not started*command line*') "the numbers: $($open.Sub)"
-    Assert-That ($open.State -eq 'warn' -and $open.Button -eq 'Open the report') 'a batch that is not complete is a warning with a button that opens the report'
+    Assert-That ($open.Sub -like '0 of 3 mailboxes complete, 1 not complete, 1 failed, 1 not started' -and $open.CanContinue) "the numbers: $($open.Sub)"
+    Assert-That ($open.State -eq 'warn' -and $open.Button -eq 'Open the report') 'a batch that is not complete is a warning with Continue and a button that opens the report'
     $done = $lines | Where-Object Batch -EQ 'Done'
-    Assert-That ($done.State -eq 'ok' -and $done.Sub -like '2 of 2 mailboxes complete*' -and $done.Sub -notlike '*command line*') "a complete batch: $($done.Sub)"
+    Assert-That ($done.State -eq 'ok' -and $done.Sub -like '2 of 2 mailboxes complete*' -and -not $done.CanContinue) "a complete batch: $($done.Sub)"
     $others = @($jobs | Where-Object Task -NE 'batch')
     Assert-That (-not @($others | Where-Object { $_.Title -like 'Export done*' }).Count) 'the jobs of a complete batch are left out'
     Assert-That (@($others | Where-Object { $_.Sub -like 'batch Open - *' }).Count -eq 3) 'the jobs of a batch that is not complete: three, with the name of the batch'
@@ -669,15 +669,47 @@ function New-TestPst([string]$Name, [string[]]$Folders) {
 }
 function Open-Test([string]$Kind, [string]$Path) { Invoke-Call { param($ok, $bad) & $engine.OpenSource $Kind $Path $ok $bad } }
 
-foreach ($parts in 1, 2, 3) {
-    Check "pst: the parts of a file are found whatever their number ($parts part(s))" {
-        $dir = Join-Path $Work ('parts-' + [guid]::NewGuid().ToString('N')); $null = New-Item -ItemType Directory -Path $dir
-        Set-Content -LiteralPath (Join-Path $dir 'archive.pst') -Value 'x'
-        for ($i = 2; $i -le $parts; $i++) { Set-Content -LiteralPath (Join-Path $dir ('archive-{0:000}.pst' -f $i)) -Value 'x' }
-        Set-Content -LiteralPath (Join-Path $dir 'other.pst') -Value 'x'
-        $found = @(Find-MbtGuiPstParts (Join-Path $dir 'archive.pst'))
-        Assert-That ($found.Count -eq $parts) "expected $parts, found $($found.Count)"
-    }
+# a split PST of three parts: the Inbox is in each of them, a folder of its own in the second and in the third
+$splitDir = Join-Path $Work 'split'; $null = New-Item -ItemType Directory -Path $splitDir
+foreach ($part in @(@('split', 'Inbox:60'), @('split-002', 'Inbox:45', 'Projects:2'), @('split-003', 'inbox:3', 'Finance:1'))) { Move-Item -LiteralPath (New-TestPst $part[0] @($part | Select-Object -Skip 1)) -Destination $splitDir }
+function Open-Split([string]$Name, [bool]$Split) { Invoke-Call { param($ok, $bad) & $engine.OpenSource 'pst' (Join-Path $splitDir $Name) $ok $bad $Split } }
+function Get-Kid($Answer, [string]$Name) { @($Answer.Got.Roots[0].Children | Where-Object { $_.Name -eq $Name }) }
+Check 'pst: the first file of a split PST to import shows the folders of all the parts, each one once, and lists their messages from one part to the next' {
+    $r = Open-Split 'split.pst' $true
+    Assert-That (-not $r.Err -and $r.Got.Ok -and $r.Got.Level -eq 'ok') "level $($r.Got.Level), OnError: $($r.Err)"
+    Assert-That ($r.Got.Parts -eq 3 -and $r.Got.Items -eq 111) "parts $($r.Got.Parts), items $($r.Got.Items)"
+    Assert-That ($r.Got.Message -match '3 parts') $r.Got.Message
+    Assert-That ($r.Got.Bytes -eq (Get-ChildItem -LiteralPath $splitDir -File | Measure-Object Length -Sum).Sum) "bytes $($r.Got.Bytes)"
+    $inbox = @(Get-Kid $r 'Inbox')
+    Assert-That ($inbox.Count -eq 1 -and $inbox[0].Count -eq 108) "Inbox: $($inbox.Count) folder(s), $($inbox | ForEach-Object Count) messages"
+    Assert-That (@(Get-Kid $r 'Projects').Count -eq 1 -and @(Get-Kid $r 'Finance').Count -eq 1) 'the folders of the second and of the third part'
+    $ids = [Collections.Generic.HashSet[string]]::new(); $pages = 0; $token = $null
+    do {
+        $page = Invoke-Call { param($ok, $bad) & $engine.SourceItems $r.Got.Roots[0] $inbox[0] $token $ok $bad }
+        Assert-That (-not $page.Err -and $page.Got.Total -eq 108) "total $($page.Got.Total), $($page.Err)"
+        foreach ($row in $page.Got.Rows) { $null = $ids.Add($row.Id) }
+        $last = $page.Got.Rows[-1]; $token = $page.Got.Next; $pages++
+    } while ($token)
+    Assert-That ($ids.Count -eq 108 -and $pages -eq 3) "$($ids.Count) messages in $pages pages"
+    $prev = Invoke-Call { param($ok, $bad) & $engine.SourcePreview $r.Got.Roots[0] $inbox[0] $last $ok $bad }
+    Assert-That (-not $prev.Err -and $prev.Got.Subject -eq 'inbox message 3') "preview of the last message (third part): $($prev.Got.Subject) $($prev.Err)"
+}
+Check 'pst: a later part of a split PST to import is read alone, and the message says so' {
+    $r = Open-Split 'split-002.pst' $true
+    Assert-That ($r.Got.Ok -and $r.Got.Level -eq 'warn' -and $r.Got.Parts -eq 1 -and $r.Got.Items -eq 47) "level $($r.Got.Level), parts $($r.Got.Parts), items $($r.Got.Items)"
+    Assert-That ($r.Got.Message -match 'Part 2 of 3' -and $r.Got.Message -match 'choose split\.pst') $r.Got.Message
+}
+Check 'pst: a split PST that is opened to look at it is read one part at a time' {
+    $r = Open-Split 'split.pst' $false
+    Assert-That ($r.Got.Ok -and $r.Got.Level -eq 'ok' -and $r.Got.Parts -eq 1 -and $r.Got.Items -eq 60) "level $($r.Got.Level), parts $($r.Got.Parts), items $($r.Got.Items)"
+    Assert-That ($r.Got.Message -match 'Part 1 of 3') $r.Got.Message
+}
+Check 'pst: a damaged part of a split PST is named, and the import of all the parts stays possible' {
+    $dir = Join-Path $Work 'split-damaged'; Copy-Item -LiteralPath $splitDir -Destination $dir -Recurse
+    $file = [IO.File]::OpenWrite((Join-Path $dir 'split-003.pst')); $file.SetLength(3000); $file.Dispose()
+    $r = Invoke-Call { param($ok, $bad) & $engine.OpenSource 'pst' (Join-Path $dir 'split.pst') $ok $bad $true }
+    Assert-That (-not $r.Err -and $r.Got.Damaged -and $r.Got.Parts -eq 3) "OnError: $($r.Err)"
+    Assert-That ($r.Got.Message -match 'split-003\.pst is damaged') $r.Got.Message
 }
 foreach ($case in @(
         @{ Name = 'one folder with one message (one part)'; Folders = @('Inbox:1'); Messages = 1; Top = 2 }

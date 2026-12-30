@@ -49,6 +49,8 @@ Describe 'Helpers of the console output and of the log' {
     It 'the numbers of the plan and of the tiles of the console (bytes, counts, spans, time left) are en-US too' {
         Format-MbtGuiBytes 2.5GB | Should -Be '2.5 GiB'
         Format-MbtGuiBytes 47.3GB | Should -Be '47.3 GiB'
+        Format-MbtGuiBytes 3.1TB | Should -Be '3.1 TiB'
+        Format-MbtGuiBytes 1023GB | Should -Be '1023 GiB'
         Format-MbtGuiBytes (3.9MB) | Should -Be '4 MiB'
         Format-MbtGuiCount 3826688 | Should -Be '3,826,688'
         Format-MbtGuiSpan 100 | Should -Be '1.7 h'

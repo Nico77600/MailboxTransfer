@@ -8,7 +8,7 @@
 #
 @{
     RootModule        = 'MailboxTransfer.psm1'
-    ModuleVersion     = '1.6.2'
+    ModuleVersion     = '1.7.0'
     GUID              = 'e3b6a1f4-5d0c-4a8e-9b2f-7c41d8a05e63'
     Author            = 'Nicolas Fabert'
     Description       = 'Mailbox Transfer: exports Exchange Online mailboxes (primary and archive) to local storage and imports them into another mailbox with the Microsoft Graph mailbox import and export API.'
@@ -28,14 +28,14 @@
         'New-MbtBrowseLocation', 'Get-MbtBrowseLocation', 'Get-MbtBrowser', 'Get-MbtBrowseFolder', 'Find-MbtBrowseFolder', 'Get-MbtBrowseItem', 'Get-MbtBrowsePreview'
         'New-MbtBrowseSelection', 'Add-MbtBrowseSelection', 'Save-MbtBrowseSelection', 'Read-MbtBrowseSelection', 'Save-MbtBrowseSelectionSet', 'Read-MbtBrowseSelectionSet', 'Resolve-MbtBrowsePlan', 'Add-MbtBrowseMoveInfo', 'Format-MbtBrowseTotals'
         'Show-MbtBrowseTree', 'Show-MbtBrowseItems', 'Show-MbtBrowsePreview', 'Show-MbtExportPlan'
-        'Test-MbtPst', 'Repair-MbtPst', 'Export-MbtPst', 'Copy-MbtPst', 'Get-MbtPstPreview', 'Show-MbtPstExportPlan', 'Resolve-MbtPstDestination', 'Show-MbtLiveExportPlan',
+        'Test-MbtPst', 'Repair-MbtPst', 'Test-MbtPstFolder', 'Repair-MbtPstFolder', 'Measure-MbtPstFolder', 'Show-MbtPstFolderCount', 'Export-MbtPst', 'Copy-MbtPst', 'Get-MbtPstPreview', 'Show-MbtPstExportPlan', 'Resolve-MbtPstDestination', 'Show-MbtLiveExportPlan',
         'Export-MbtEml', 'Import-MbtEml', 'Resolve-MbtEmlUnknown', 'Compare-MbtEml',
         'Open-MbtEventLog', 'Close-MbtEventLog', 'Write-MbtEvent', 'Write-MbtJobPlan', 'Write-MbtJobStep', 'Write-MbtJobObject', 'Write-MbtJobResult', 'Write-MbtJobError', 'ConvertTo-MbtPlainError', 'Write-MbtJobStatus', 'Get-MbtJob'
         'Set-MbtJobPhase', 'Start-MbtPhaseProgress', 'Stop-MbtPhaseProgress', 'Start-MbtStopWatch', 'Stop-MbtStopWatch', 'Test-MbtStopRequested', 'Get-MbtStopToken', 'Start-MbtKeepAwake', 'Stop-MbtKeepAwake', 'Get-MbtCapability'
         'Get-MbtConfiguredMailboxId', 'Assert-MbtSignInSettings'
-        'Write-MbtJobHtmlReport', 'Get-MbtJobReportModel', 'Write-MbtJobOverview', 'Get-MbtJobOverviewModel', 'Invoke-MbtJobRetention'
+        'Write-MbtJobHtmlReport', 'ConvertTo-MbtCsvRow', 'Get-MbtWaitText', 'Get-MbtJobReportModel', 'Write-MbtJobOverview', 'Get-MbtJobOverviewModel', 'Invoke-MbtJobRetention'
         'Get-MbtDefaultWorkFolder', 'Get-MbtJobField', 'Get-MbtJobListing', 'Get-MbtJobDescription', 'Find-MbtJob', 'Get-MbtJobRemovalPlan', 'Remove-MbtJob', 'Get-MbtJobResumeText', 'New-MbtCliJob', 'Read-MbtJobRequest', 'Get-MbtCliJobParameter', 'Get-MbtFolderBytes'
-        'Read-MbtBatchCsv', 'Read-MbtBatch', 'Save-MbtBatch', 'New-MbtBatch', 'Compare-MbtBatchRow', 'Invoke-MbtBatch', 'Write-MbtBatchReport', 'Get-MbtBatchList', 'Get-MbtBatchProtection', 'Get-MbtBatchFolder', 'Find-MbtBatchFolder', 'Test-MbtBatchName', 'Get-MbtBatchCount', 'Get-MbtBatchState', 'Get-MbtBatchChildArgument', 'Resolve-MbtBatchOutput', 'Write-MbtBatchLog', 'Write-MbtBatchSummary', 'Show-MbtBatchPlan', 'Format-MbtBatchToken', 'Read-MbtImportBatchCsv', 'Compare-MbtImportBatchRow', 'Get-MbtBatchMode', 'Get-MbtImportBatchKey', 'Get-MbtImportChildArgument', 'Get-MbtBatchRowLock', 'Read-MbtCopyBatchCsv', 'Compare-MbtCopyBatchRow', 'Get-MbtCopyChildArgument'
+        'Read-MbtBatchCsv', 'Read-MbtBatch', 'Save-MbtBatch', 'New-MbtBatch', 'Compare-MbtBatchRow', 'Invoke-MbtBatch', 'Write-MbtBatchReport', 'Get-MbtBatchList', 'Get-MbtBatchProtection', 'Get-MbtBatchFolder', 'Find-MbtBatchFolder', 'Test-MbtBatchName', 'Get-MbtBatchCount', 'Test-MbtBatchRowOver', 'Get-MbtBatchState', 'Get-MbtBatchChildArgument', 'Resolve-MbtBatchOutput', 'Write-MbtBatchLog', 'Write-MbtBatchSummary', 'Show-MbtBatchPlan', 'Format-MbtBatchToken', 'Read-MbtImportBatchCsv', 'Compare-MbtImportBatchRow', 'Get-MbtBatchMode', 'Get-MbtImportBatchKey', 'Get-MbtImportChildArgument', 'Get-MbtBatchRowLock', 'Read-MbtCopyBatchCsv', 'Compare-MbtCopyBatchRow', 'Get-MbtCopyChildArgument', 'Save-MbtMailboxList', 'New-MbtImportList', 'Get-MbtBatchProgress'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
@@ -43,10 +43,10 @@
 }
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCXCzUvXvynuxoL
-# Ix87SkTdXRjVYalY1zbhkFaIdJR/jqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAHaOFTvfba8C3j
+# 4mTlJRpU7dnSh1w0d8nAp0hLR32jiaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -118,28 +118,28 @@
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAug9gzmk7F
-# T2BbFVVKscO7glfRVM3+iTbw8F0J4V4K2TANBgkqhkiG9w0BAQEFAASCAgCMykDV
-# mAvM1JpqnaBLdE7+wVax76Ux58Pv+iNtuyi/80EirP2MHk6NpVo2IiZIHQUzt+2v
-# 7PuZN8QR3/zEg0nH0ZR0E8J0doSy17q3rZw4iusb/XEqgPpu6xfQvfjES+4K2mra
-# rEszJX6AsiURx4wgWNVmqtP+3tO9QhD7RE8jXT28ftsxlQgMBefXqCVrs4WkbDZu
-# IpsDBSg0M1XdsSN52qIaXzZq5SasBM/P3bRK1BJT+WRe9oXfT7r0KcwbIfUjQjTH
-# 7qGgXucDxsvnBfeZJadmEvDH8Gl9HbL/sKSn0mRGJrPTMA0wzgl8jFm61ZKgp7cF
-# 9JwcGHSSW44+DCjncdNOwykE+FZD4JhA69M/sqLL4kBFrVfwGYlGGMcBywapRL42
-# S6IUHdyBMe4tkzUBlohfncSlwFt40163ULK38FJfEzln8rD7/39Jyhf6AiASPFEK
-# TMVqieblkC+TRD3GHRtBDnmVdN21BfuIL2DaRqJ1+y3gFXB7r/MMYxXPXzf4rhCd
-# YnGVHhNbuREt5234a3/FPc6P6b2uegSYI9F8ujbzeHawvCGna1+a/N6wtx5R4ILe
-# rOZ8CzG9dfMo41wHbwDdjzU/dKs+rzD9hMvYj3JjzIusXCRl9YiVGUpak7F77eTh
-# PQCB++QelqRyKH96GlCzxitQBDMX+DY23uc/pKGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBqE193jXUE
+# nMa2kukn3jLIqZq8ULuSx/ZoGbtqN9rB2TANBgkqhkiG9w0BAQEFAASCAgBSGzrN
+# MD44L56E6bCg0CiXRL9m4aEBGFKgStHeLiD4RoeL2pt+NNlfoAslbD1lnXkmufW6
+# Yi8nysFuY5XmmWQ5RrWeeLae2nSalr7jyDnF7Nwful8kbe8ULyWEli/G7DuJtVN3
+# U3rkB/y+fPl+sRlbOxpMeWQ5a89lH3rapKzkXmWJpr0yftoPJJJr1dVGec6e/Rm4
+# PFjJ5094e950daclONY/zJdXP321sS+hWhIMCGpnPHaf0ltIq5dO9QBVwRkkrft3
+# Z6N+bq6g7f0oc0oPmQGAEtAiv9CtvZ0MvB73RjMiQE/O3JAPmZz2sueyfZYWpCxu
+# AfYRPrsgzuW07PkDqRUf5/Y3vQNyWjm+/k8mnS5qVycqzq7ZNA228EbjW6B+wWoj
+# 5yQkyOYykJI9V2n2fYm/rOf8nixrby3QnEVUwgLMuX+4+hLDlH2WkxGyC76S9kY/
+# J2GxgXM4mcRfFpxhPs0r2hGY9+OkekZ6IVlFCRZgt7dsDa+cv+9e1JyTb9/EC6Lt
+# ThK+rFIFIp+I1149AqGPrTYJh25zqUBmr9PVlSoPo62QaIz2dPXVHRZ/NOowv5cE
+# 1VlaZSyVfOfuDMgKvyqCT32nBdKo2ejrqeiaj6PXoC87FiHC0VOXaqpVWtOdHK/f
+# cTusTh/IiKqN0XhoVir07H20utvTO0VP+HX2JqGCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgOV6gVwspE+XU5y2pgeuiHtTSvDeSgXAzljU6UTzbANoCCDro69qntAmY
-# GA8yMDI2MTIyOTA4Mjg1NVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgcauqsNohcQn4z9c6bhWkBgdA6jiVpL+RN5ZL4UBY4OwCCHcPpAbaXIQn
+# GA8yMDI2MTIzMDE5NDczNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -233,18 +233,18 @@
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyODU1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg1bwwKPO2g9lMQ0EeMeonISl/WNdY
-# 9PAHDDG5VLpUcJIwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgpQ6TjYSlv0zvk7RotNG8EKTkOED1
+# KNGlRRBky3fyeggwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIC/5vrWYrWh3
-# oYbHhnn36G0aHhNm7hOpy9AGOUSfyZ6xAiEA3pxvn2b4YvOe8frRPsqRTTGUg+r8
-# xlVYQSh5ztnxlnA=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQD+/QCs/qJu
+# EvwIqIekcce6peSy6oTaWL++umGOMbu2ZgIhAMBeG2CPH9b35oN5aTuyKQkLIqBB
+# CZNdMR9Boq27isP0
 # SIG # End signature block

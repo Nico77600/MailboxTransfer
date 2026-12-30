@@ -1,9 +1,9 @@
 ---
 title: Mailbox Transfer
 subtitle: Setup guide
-version: 1.6.2
+version: 1.7.0
 author: Nicolas Fabert
-updated: 2026-12-29
+updated: 2026-12-30
 requires: Entra ID admin · 15 minutes · once
 scope: The tool never gets more than you grant
 ---
@@ -597,19 +597,44 @@ Writing, from a store into an Exchange Server:
 
 Each mailbox is named by its **SMTP address**. `-Mailbox Archive` reads or writes its archive (In-Place archive, enabled first with `Enable-Mailbox -Archive`); `-Mailbox All` reads the Primary and the Archive. A mailbox of an Exchange Server has no auxiliary archive.
 
-### 12.5 More than 4 workers (optional)
+### 12.5 A long transfer: lift the limits of Exchange
 
-`-Concurrency` is 4 by default. With an Exchange Server on every side the tool reads or writes (`-SourceServer` for an export, `-TargetServer` for an import, both for a copy), it accepts up to **16**. Exchange Online keeps its limit of 4: a copy between an Exchange Server and Exchange Online stays at 4.
+Exchange Server gives each mailbox a **budget of server time** (its throttling policy). With the default policy, a big transfer uses it up in a few minutes. Exchange then answers `ErrorServerBusy`, the tool waits **5 minutes**, and so on. Nothing is lost, but the transfer is several times slower.
 
-- **The PC that runs the tool needs spare CPU.** Decoding the answers of Exchange is the heavy part; beyond 4 workers more speed comes only if the processor is not already busy.
-- **Each worker is one more concurrent EWS connection of the account.** The throttling policy of the account counts them (`EwsMaxConcurrency`); once it is reached Exchange answers `ErrorServerBusy`, the tool waits and lowers its workers. For a long transfer, give the service account a policy of its own. The values below are an example: adapt them to your own policy, and check them with `Get-ThrottlingPolicy`.
+For the time of the transfer, create a policy without this budget. The values are an example: adapt them to your servers.
 
 ```powershell
 New-ThrottlingPolicy MbtTransfer -EwsMaxConcurrency 50 -EwsMaxBurst Unlimited -EwsRechargeRate Unlimited -EwsCutoffBalance Unlimited
+```
+
+**Who gets this policy depends on the right given in 12.2:**
+
+| Right | Give the policy to |
+|---|---|
+| Impersonation | **Each mailbox** read or filled. On the service account it changes nothing. |
+| Full Access | The **service account**. |
+
+```powershell
+# Impersonation: every mailbox of the scope
+Get-Mailbox -ResultSize Unlimited -Filter "CustomAttribute1 -eq 'MailboxTransfer'" | Set-ThrottlingPolicyAssociation -ThrottlingPolicy MbtTransfer
+
+# Full Access: the service account
 Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy MbtTransfer
 ```
 
-A policy applies after a few minutes (the cache of the mailbox servers). Start with 8 workers and look at the *retries* and the throttling lines of the run before going higher.
+A policy applies after a few minutes (the cache of the mailbox servers). Once the transfer is over, put the default policy back:
+
+```powershell
+Get-Mailbox -ResultSize Unlimited -Filter "CustomAttribute1 -eq 'MailboxTransfer'" | Set-ThrottlingPolicyAssociation -ThrottlingPolicy $null
+Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy $null
+Remove-ThrottlingPolicy MbtTransfer
+```
+
+**More than 4 workers (optional).** `-Concurrency` is 4 by default. With an Exchange Server on every side the tool reads or writes (`-SourceServer` for an export, `-TargetServer` for an import, both for a copy), it accepts up to **16**. Exchange Online keeps its limit of 4: a copy between an Exchange Server and Exchange Online stays at 4.
+
+- **The PC that runs the tool needs spare CPU.** Decoding the answers of Exchange is the heavy part; beyond 4 workers more speed comes only if the processor is not already busy.
+- **Each worker uses the budget too.** Without the policy above, more workers only empty it sooner.
+- Start with 8 workers and look at the *retries* and the throttling lines of the run before going higher.
 
 ### 12.6 If it fails
 
@@ -620,6 +645,7 @@ A policy applies after a few minutes (the cache of the mailbox servers). Start w
 | `... cannot open the mailbox ...` with `-TargetAccess FullAccess` or `-SourceAccess FullAccess` | No Full Access yet | 12.2: wait up to 2 hours |
 | `Exchange has no mailbox ...` | Not the primary SMTP address | `Get-Mailbox <name> | Select PrimarySmtpAddress` |
 | `Exchange cannot reach the server of ...` (`ServerLocatorError`) | The mailbox database is not mounted, or the server is down | `Get-MailboxDatabase -Status`, the DAG |
+| `throttled: ... 503 ... Retry-After 300 s`, again and again | The budget of the default throttling policy is used up | 12.5 |
 | `The archive of ... cannot be found` | No archive, or enabled just now | `Enable-Mailbox -Archive`; recycle `MSExchangeServicesAppPool` |
 | `The certificate of ... must be trusted` | The PC does not trust the EWS certificate | 12.3 |
 | `Kerberos sign-in refused, Windows authentication continues with NTLM` (a warning, the run goes on) | The name of the server is a load balancer and its Kerberos service account (alternate service account) is not in step with the servers | Check the Kerberos setup of the name: the service principal names (`setspn -Q HTTP/<name>`) and the alternate service account (`Get-ClientAccessService -WithAlternateServiceAccountConfiguration`, `RollAlternateServiceAccountPassword.ps1`); until then the tool uses NTLM |

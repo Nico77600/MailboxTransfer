@@ -2,6 +2,42 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
+## 1.7.0 — 2026-12-30
+
+Importing PST files: many files, big files, files already imported.
+
+### Added
+- **A PST is not imported twice into the same mailbox**, even renamed, moved, from another job or another computer (`-RegisterPath` on a share). When Outlook opened it since, only its new messages are sent. `-ImportAgain` sends everything again.
+- **The same messages in two PST files** are counted, and left out with `-SkipDuplicates`.
+- **A full mailbox or archive stops the import without refusing anything**: the same command goes on once there is room. An import into an archive stops at 95 GB, so that Exchange has the time to expand it; `-ArchiveStopGB` changes or removes this limit, also line by line in an import list.
+- **A damaged PST is repaired by the import itself**: into a copy, which is imported, then deleted. The file itself is never changed. What could not be read is counted and listed. `-NoRepair`, or a box in the console, leaves a damaged file out instead.
+- **Console, Many mailboxes**: import into many mailboxes, or export them, from one list. The console makes the list (from the folder of the PST files, or from addresses you paste), checks every line, runs up to four mailboxes at the same time, shows each one, and continues what is left.
+- **Check or repair a whole folder of PST files**, in the console or with one command (`-Mode CheckPst` and `-Mode RepairPst` with a folder): one report says what each file needs.
+- **Console**: the end of an import lists the PST files left out with what to do for each one, and **More options** has the new choices.
+
+### Changed
+- **One PST that cannot be read no longer stops the others**: a file that cannot be repaired, open in Outlook, in the old format or not readable is left out with its reason, and the rest is imported.
+- **Big PST files**: a run that continues does not check nor list a file again, and a file that is finished is not read again. A repair checks the disk space first.
+- The import follows a folder that Exchange moved to an auxiliary archive, whatever answer Exchange gives.
+- **Time estimates**: an import into one mailbox of Microsoft 365 goes at 1 to 3 GiB per hour (about 1.3 with ordinary mail), the upload limit of the service. The plan, the console and the guides said 4.
+- **Setup guide, Exchange Server**: the throttling policy of a long transfer goes on each mailbox when the account uses impersonation, on the service account with Full Access.
+- An import, a check or a repair that went to its end says what it left out or found, instead of "failed" or "stopped".
+- Microsoft.Data.Sqlite 11.0.1. PowerShell 7.6 stays the minimum; 7.7 is supported.
+
+### Fixed
+- **Split PST**: picking its first file imports all its parts, also when they are named `-0002`, and the console shows the folders of all of them.
+- A list saved by Excel in the code page of Windows is read with its accents, also while Excel has it open.
+- **Console**: a repair whose copy still has errors said that no file was written.
+- **Console**: an export can be prepared by an account that has no Documents folder, such as a service account; the page did not open.
+- An export that was stopped and continued showed only the items of its last run, on the page of the end, in the reports and in the list of many mailboxes. It now shows everything that is exported.
+- **Many mailboxes**: a mailbox that is finished except for messages that were refused, or that could not be read in a damaged PST, was done again each time the list was continued, and the list never ended.
+- A share that is away for a moment no longer makes items refused: the file is opened again, or the run stops and the next one goes on.
+- A stop lets the requests in flight finish, up to one minute, instead of leaving their items uncertain. A long wait asked by the service ends at once.
+- **Exchange Server**: when the front end loses the answer of the mailbox server (error 503 during an upload), the item is looked up in the target folder instead of being sent a second time.
+- After Ctrl+C the job says that it was stopped, how much is done and how to go on; `-Mode Status` no longer shows it as running.
+- An export or an import could stop with *Unknown mailbox* when two workers discovered the same auxiliary archive at the same moment.
+- The list of the items that were not imported can be opened in a spreadsheet safely: a subject that looks like a formula stays text.
+
 ## 1.6.2 — 2026-12-29
 
 ### Fixed

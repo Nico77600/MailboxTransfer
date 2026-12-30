@@ -95,7 +95,7 @@ namespace MailboxTransfer
         public string MailboxId { get; set; }
         public StoreMailboxKind Kind { get; set; }
         public string Upn { get; set; }
-        /// <summary>How it was discovered: "Graph", "OperatorFile", "Parameter", "Redirect308", "ExportMoved", "Import409", "ExportTarget"...</summary>
+        /// <summary>How it was discovered: "Graph", "OperatorFile", "Parameter", "Redirect308", "ExportMoved", "Import409", "Import308", "ExportTarget"...</summary>
         public string Source { get; set; }
         public string Detail { get; set; }
         public int Rank { get; set; } = RankLearned;
@@ -419,7 +419,7 @@ namespace MailboxTransfer
     /// <summary>
     /// Local store of an export. Thread-safe: any number of threads may call WriteItem/WriteItemAsync and the read APIs.
     /// </summary>
-    public sealed class ExportStore : IDisposable
+    public sealed class ExportStore : IDisposable, IImportRoutes
     {
         public const int SchemaVersion = 1;
         public const int MaxPreviewBodyBytes = 1024;
@@ -2486,8 +2486,18 @@ CREATE TABLE IF NOT EXISTS exportOption(
             finally { ExitOp(); }
         }
 
-        /// <summary>Puts an item back to Pending (failed or unknown, once the caller knows it is safe to replay).</summary>
-        public void MarkImportPending(long importKey) { SetImport(importKey, StoreImportState.Pending, null, null, null); }
+        /// <summary>A row taken for an import that did not take place (a stop, a full mailbox): Pending again, and the attempt is not counted.</summary>
+        public void ReturnImportItem(long importKey)
+        {
+            EnterOp(true);
+            try
+            {
+                lock (_dbLock)
+                using (var cmd = Cmd(W(), "UPDATE importItem SET state=@s, attempts=MAX(attempts-1,0), updated_utc=@u WHERE import_key=@k", null, "@s", (int)StoreImportState.Pending, "@u", NowMs(), "@k", importKey))
+                    if (cmd.ExecuteNonQuery() == 0) throw new InvalidOperationException("Import item " + importKey + " not found.");
+            }
+            finally { ExitOp(); }
+        }
 
         /// <summary>Resolves an Unknown item after a check on the target: imported (Done) or not (Pending).</summary>
         public void ResolveImportUnknown(long importKey, bool imported, string targetItemId)

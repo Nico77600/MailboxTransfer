@@ -20,6 +20,8 @@ function ConvertTo-MbtGuiMessage {
             if (-not $u) { $u = 'ms-appx-web://microsoft.aad.brokerplugin/<application id>' }
             "Microsoft does not accept the sign-in window for this application yet. Ask your administrator to add this redirect URI to the app registration (Authentication, Mobile and desktop applications): $u. Until then, use a code instead."; break
         }
+        'is damaged .*without -NoRepair' { 'This PST file is damaged, and its repair is turned off. Go back to Into, open More options and tick Repair a damaged PST file.'; break }
+        'could not be repaired: (?<why>.+)$' { "This PST file is damaged, and it could not be repaired. $($Matches.why.Substring(0, 1).ToUpperInvariant() + $Matches.why.Substring(1))"; break }
         'sign-in window was closed before' { 'The sign-in window was closed before the sign-in was finished. Press Sign in to try again, or use a code instead.'; break }
         'sign-in window did not finish within' { 'The sign-in window did not finish in time. Press Sign in to try again, or use a code instead.'; break }
         'AADSTS50173|AADSTS700082|grant has expired|signin-required' { 'Your sign-in has expired. Sign in again to continue. Nothing is lost.'; break }
@@ -131,7 +133,7 @@ function Start-MbtGuiSignIn {
         $s.SigningIn = $false; $s.Signed = $true; $s.Token = $info; $s.Account = $info.Account; $s.CodeShown = $false; $s.SignInCts = $null
         # a copy that reads an Exchange Server signs in to Microsoft 365 for the mailbox that receives it: the folders on screen are the ones of the Exchange Server
         if (Get-MbtGuiSourceOnPrem) { $g.McTargetArchive = $null; $s.PlanState = 'idle'; if ($s.Task -eq 'mailcopy' -and $s.AuthMode -eq 'app') { Start-MbtGuiTargetArchiveLookup } }
-        else { Read-MbtGuiLocations }
+        elseif ($s.Task -ne 'many') { Read-MbtGuiLocations }
         Show-MbtGuiPage
     }.GetNewClosure() {
         param($msg)
@@ -208,7 +210,7 @@ function Sync-MbtGuiLocationRoots {
 
 function New-MbtGuiSignInCard {
     <# Sign in (not yet), or Mailbox (signed in). Wording is generic on purpose: who may sign in for another mailbox depends on the rights the account has. #>
-    param([ValidateSet('export', 'import', 'copyto')][string]$Use = 'export')
+    param([ValidateSet('export', 'import', 'copyto', 'many')][string]$Use = 'export')
     $g = $script:Gui; $s = $g.S
     if ($s.Signed) {
         $box = New-GuiTextBox -Text $s.Mailbox -ReadOnly -Automation 'Mailbox address'
@@ -220,17 +222,17 @@ function New-MbtGuiSignInCard {
         $missing = if ($gaps.Count) { "$($gaps -join ', ') ($(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permissions)" } else { 'Nothing' }
         $facts = New-GuiFacts @(@('Access', $(if ($tok) { [string](Get-MbtGuiProp $tok 'Access' 'Delegated (you, with your rights)') } else { 'Delegated (you, with your rights)' })), @('Can read', $(if ($tok -and (Get-MbtGuiProp $tok 'CanReadMail' $false)) { 'Mail, folders, items (live view)' } else { 'Folders and items (listing without subjects)' })), @('Missing', $(if ($missing -eq 'Nothing') { New-GuiText 'Nothing' 'Muted' } else { $missing })))
         $more = New-GuiMore -Summary 'Sign-in details' -Content @($facts)
-        $msgs = @((New-GuiMessage -Kind ok -Icon check -Text $(if ($s.AuthMode -eq 'app') { "Connected as the application (chosen in Setup), working on **$($s.Account)**. Nothing is kept on this PC." } else { "Signed in as **$($s.Account)** (delegated, chosen in Setup). The sign-in is kept on this PC, encrypted for your Windows account." })))
+        $msgs = @((New-GuiMessage -Kind ok -Icon check -Text $(if ($s.AuthMode -eq 'app' -and $Use -eq 'many') { "Connected as the application (chosen in Setup). It opened **$($s.Account)**; the other mailboxes of the list must be in its scope too. Nothing is kept on this PC." } elseif ($s.AuthMode -eq 'app') { "Connected as the application (chosen in Setup), working on **$($s.Account)**. Nothing is kept on this PC." } else { "Signed in as **$($s.Account)** (delegated, chosen in Setup). The sign-in is kept on this PC, encrypted for your Windows account." })))
         if ($tok -and -not $tok.CanReadMail) { $msgs += New-GuiMessage -Kind warn -Icon warn -Text "Subjects need the $(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permission **Mail.Read**. You can still export." }
-        return (New-GuiCard -Title 'Mailbox' -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
+        return (New-GuiCard -Title $(if ($Use -eq 'many') { 'Sign-in' } else { 'Mailbox' }) -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
     }
     $app = ($s.AuthMode -eq 'app') -and (Get-MbtGuiCapability 'AppOnly')
     $box = New-GuiTextBox -Text $s.Mailbox -Automation 'Mailbox address' -OnChange { param($x, $e) $s.Mailbox = $x.Text; if ($Use -eq 'copyto') { $s.McTarget = $x.Text.Trim() } }
     $eff = Get-MbtGuiEffectiveSignIn -S $s
     $content = @()
-    $content += New-GuiText $(if ($Use -eq 'copyto') { 'Mailbox that receives the copy' } elseif ($app) { 'Mailbox the application works on' } else { 'Mailbox to look at' }) 'Label'
+    $content += New-GuiText $(if ($Use -eq 'copyto') { 'Mailbox that receives the copy' } elseif ($app -and $Use -eq 'many') { 'Mailbox used to try the sign-in' } elseif ($app) { 'Mailbox the application works on' } elseif ($Use -eq 'many') { 'Your address' } else { 'Mailbox to look at' }) 'Label'
     $content += $box
-    $content += New-GuiText $(if ($Use -eq 'copyto' -and $app) { 'Required: the application has no mailbox of its own. It signs in for the mailbox that receives the copy, which must be in the scope of the application.' } elseif ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
+    $content += New-GuiText $(if ($Use -eq 'copyto' -and $app) { 'Required: the application has no mailbox of its own. It signs in for the mailbox that receives the copy, which must be in the scope of the application.' } elseif ($app -and $Use -eq 'many') { 'The first one of the list is proposed. The application must have every mailbox of the list in its scope.' } elseif ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
     $change = New-GuiLink 'Change in Setup' { Open-MbtGuiSetup }; $change.FontSize = 12; $change.HorizontalAlignment = 'Left'; $change.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
     $facts = New-GuiFacts @(@('Sign in as', $(if ($app) { 'The application (certificate)' } else { 'Me (delegated)' })), @('Tenant', $(if ($eff.Tenant) { $eff.Tenant } else { 'not set (open Setup)' })))
     $content += $facts
@@ -878,8 +880,13 @@ function Get-MbtGuiCommandLine {
         The command line(s) of the task as an operator would type them (ConvertTo-MbtGuiCommandLine): the parameters that are a choice, no plumbing of the
         console, no value that is the default. With -Job: the job that ran; without: the one the Start button would begin.
     #>
-    param([Parameter(Mandatory)][ValidateSet('export', 'import', 'repair', 'copy', 'mailcopy')][string]$Task, $Job)
+    param([Parameter(Mandatory)][ValidateSet('export', 'import', 'repair', 'copy', 'mailcopy', 'many')][string]$Task, $Job)
     $s = $script:Gui.S
+    if ($Task -eq 'many') {
+        # the Exchange Server of a list is opened by the Windows account of the console, whatever was chosen for another task
+        $own = $s.Clone(); $own.SrcAccount = 'windows'
+        return (ConvertTo-MbtGuiCommandLine -Command @(Get-MbtGuiManyCommand -S $own -Job $(if ($Job) { $Job } else { New-MbtGuiManyJob -Name $s.MnName })) -S $own)
+    }
     $stub = if ($Job) { $Job } else { New-MbtGuiPreviewJob -Task $Task }
     try { $commands = @(Get-MbtGuiCommand -Task $Task -S $s -Job $stub) } catch { return '' }
     return (ConvertTo-MbtGuiCommandLine -Command $commands -S $s)
@@ -924,7 +931,7 @@ function New-MbtGuiSignInCheckRow {
 
 function New-MbtGuiCloudSignInCheckRow {
     $s = $script:Gui.S
-    if ($s.Signed) { return (New-MbtGuiCheckRow -State ok -Text 'Sign-in is valid' -Detail $(if ($s.AuthMode -eq 'app') { "the application, working on $($s.Account)" } else { "$($s.Account), delegated" })) }
+    if ($s.Signed) { return (New-MbtGuiCheckRow -State ok -Text 'Sign-in is valid' -Detail $(if ($s.AuthMode -eq 'app') { "the application, $(if ($s.Task -eq 'many') { 'tried on' } else { 'working on' }) $($s.Account)" } else { "$($s.Account), delegated" })) }
     return (New-MbtGuiCheckRow -State bad -Text 'Not signed in' -Detail 'go back to From and sign in')
 }
 
@@ -993,10 +1000,10 @@ function Build-MbtGuiExportPlanPage {
 #endregion
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDi4uFHiMc8arBn
-# Lt7voi8BSULzBv4qCaS8O2nfuH/4NqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBUAXC83Kb30Fy3
+# N0Ay5NHE0aQF/dwNCoAupsQXIx//HaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1068,28 +1075,28 @@ function Build-MbtGuiExportPlanPage {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAzRYLcfn7f
-# 5Ru4ZjO8Yg76BCZgUtpvGjvLUt6mvmps2zANBgkqhkiG9w0BAQEFAASCAgA5c0KG
-# VxzH81va3nl1wttdTbvhQEA0670fObiPIVfiBpRgzpM0lfLKSoxBJM34WNMXQW3n
-# 8VijZ9Dm2BroO5gUFM04aAASu7YHlJCsp3jR7DbubpOzLdfSEJk3YOzxGo52Q4b0
-# QMHnryAiosGpafk1JQlU+al0RrQSmfj5kDHQ+iZb5aeH7abC+BE3F3mOSevxbn2j
-# OiZxtautWr0FR6uad9pi2x1L/ibIIsgFeZIjOlryKgP2XmCBdOEs6gv/4CLeUb4j
-# A/d/jppR1BIkoNVLIbFLyWHkXEfHbAE/TuZjg/1Vltbbcn3XbIni5F3KUxq052I5
-# cDLpNSrNAjN7kZCPV/ZmciMmS/l9vXQKzMuKvl65E7EWVFaebj1TWH9KykzFRhy8
-# y8hVHnUiPOG0OEmOwlQVBrdUvkK6zWzn58l/yyOXzRkIaJoxvq9Z7SoLpHYr/JAy
-# kQvsZrvQqNdxiXXev8FuyP0RoJpn2bEe/pQBgmSwPKF7kbff7+hjNtyOCsrDyh6z
-# WuIc+r0hT879EbJpYMthrskF7V5r9yWLV1SMCpwBdGieV2rPd74BUtJj6GvgcjWk
-# RBG3sw8J4iX0v0vzNgC5zjiMwvELmOtFU2Wwp8KlpZkbxULmJcD/FWd8SYfO5msi
-# U1MVWzl0eV2Mj1A1q6aLKAcujallLdEKjAKHBKGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAVrxRAnypB
+# XOfdB14hkudY09KJokzuHv11Go2MSlT3XDANBgkqhkiG9w0BAQEFAASCAgBzjT8O
+# 0p8Lof58zhtii3hP371e71W03wp1qS2japfwGCpoDsW3JyO0WeracMzx99YgaIcH
+# pJpynTl9uoO2tglvxMNizosIeTXP+3nKHZ3J77LNLjRnwS0QjtFwN2zdSarlCdj3
+# cF3vMENgf5hCr75YwJAVDR4gLRVL4e2W6JIUlr1ap5neeGERL8G+dfoPd+PTpDCB
+# 8ybD/78Ynvsfia1IOOJ4dJJ1oZG3owtvpf364eU4la2+KqPRnI64z1I50Wcyi579
+# E6bnEkftgQyWfOGyaT83q7eV9gVcUfvmjz/CYY9KabX/zqgDD12y5ree8nBFnyYh
+# RzPsm9wMAv11bwiK1NX44CFs0tjVoUDd4Ge8HU4/ptkpWs/DVN98tSCEafcsfiFv
+# Ejt/UVLqOAdA1LlsZHqo+WQQw82EWsiNaYc9VX6Y3Jv7YM4fjE8qph5ca02yxq5f
+# JhAYqDEiG+u3+TXLyttL/0U2CHK7W4VrkJb7wI/SeGu7Jf942bBIzcvZDO7vCqBg
+# haqsPjqsGgNU3zbI/NzQa0v8doNzC1kzN6U95ysuHQ5jXcm4QUY9jd+jkfYwg/lD
+# qV0yEFg34D78ZKj90FZ5uzREZ7oDAdVyaq179+zhwXwFxuCQ+ufPW9lsxXYoixxu
+# oTMXV0APH5WTgsuKs1ZNy1nULmjjXX/L04QWk6GCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQglK1D0zTm08p0NdhA5lzJuSnPuTPgZwL2uKdilHvGlMQCCF3alxknAgQ/
-# GA8yMDI2MTIyOTA4MjkwM1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgypdJP7qujzwe3QoSYG5/vjIAhQUHy5m54NL/9Cr2OuYCCDGIHXMTa4F7
+# GA8yMDI2MTIzMDE5NDczOFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1183,18 +1190,18 @@ function Build-MbtGuiExportPlanPage {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyOTAzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgir/OPftPozvsxVECgRn6PJ7VEaxl
-# /BhGoGreqGi/39cwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgUZ+0a0HiLpM/PEFvVbXbMPgLK3nu
+# wE5uFlXr8gsCcHEwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQDxw/AF4/D3
-# Izo4J9WH1mKzPV8s9NPn2D56l+jO3iwEWQIgDD/F8oqwZQT2NhTLMIXTDhg9CSiX
-# UodM1F2hshtipgg=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQC5vo8jkB3K
+# ACv3aojUFvegQ0au2BQSXmMG+3Dxp4iIsQIhAKbJPJwD1hOKMkpWzbWVObAUomiV
+# /SlyKQ75XJ5Dgyab
 # SIG # End signature block

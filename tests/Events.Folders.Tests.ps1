@@ -266,7 +266,7 @@ Describe 'Entry script against the fake service: the folders of every mode' {
     It 'ImportPst -WhatIf lists the folders as plan objects and sends nothing' {
         $svc = New-Service
         $ev = Join-Path $script:Tmp 'job-importpst-plan\events.jsonl'
-        $r = Invoke-InProcess $svc @{ Mode = 'ImportPst'; PstPath = $script:Pst; PrimaryMailboxId = $script:Dst; TargetRoot = 'FromPst'; TempPath = (Join-Path $script:Tmp 'pst-work2'); WhatIf = $true; EventsFile = $ev }
+        $r = Invoke-InProcess $svc @{ Mode = 'ImportPst'; PstPath = $script:Pst; PrimaryMailboxId = $script:Dst; TargetRoot = 'FromPst'; TempPath = (Join-Path $script:Tmp 'pst-work2'); RegisterPath = (Join-Path $script:Tmp 'register-plan'); WhatIf = $true; EventsFile = $ev }
         $r.Exit | Should -Be 0
         $e = Read-Events $ev
         $plan = Get-Objects $e 'plan'

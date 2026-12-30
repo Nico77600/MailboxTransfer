@@ -25,10 +25,10 @@
 </p>
 
 **Author:** Nicolas Fabert  
-**Version:** 1.6.2 ([changelog](CHANGELOG.md))
+**Version:** 1.7.0 ([changelog](CHANGELOG.md))
 
 > [!TIP]
-> **Download** **`MailboxTransfer-1.6.2.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
+> **Download** **`MailboxTransfer-1.7.0.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
 
 > [!IMPORTANT]
 > **PowerShell 7.6 or later** (`pwsh.exe`) is required, for the console and the command line. Windows PowerShell 5.1 is refused. Install it once: `winget install Microsoft.PowerShell`.
@@ -54,7 +54,7 @@ Mailbox Transfer **exports from and imports into Exchange Online and Exchange Se
 - **You see before you copy.** Browse the mailbox, tick folders or messages, read the plan, then start.
 - **A long job survives.** Sleep, network loss, Microsoft throttling: press **Continue**, only what is left is done.
 - **PST done properly.** The real folder tree, split at 50 GB, every file checked. No Outlook needed.
-- **Honest about time.** About 4 GiB per hour into one mailbox: the window says so before you start.
+- **Honest about time.** 1 to 3 GiB per hour into one mailbox: the window says so before you start.
 
 > [!CAUTION]
 > An import writes to a real mailbox. It only **adds** items (nothing is deleted, overwritten or renamed), but the tool cannot undo it: try it on a test mailbox first.
@@ -171,7 +171,7 @@ Every task goes through the same five pages. One question per page, the safe cho
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-speed-dark.png">
-  <img alt="Import into one mailbox about 4 GiB per hour, export from a mailbox 30 to 150 GiB per hour (observed up to about 150), writing, checking and repairing a PST as fast as your disk" src="package/docs/images/readme-speed-light.png">
+  <img alt="Import into one mailbox 1 to 3 GiB per hour, export from a mailbox 30 to 150 GiB per hour (observed up to about 150), writing, checking and repairing a PST as fast as your disk" src="package/docs/images/readme-speed-light.png">
 </picture>
 </details>
 
@@ -188,7 +188,7 @@ Every task goes through the same five pages. One question per page, the safe cho
 <table>
   <tr>
     <td width="50%" valign="top"><a href="package/docs/images/console-setup-light.png"><img alt="The Setup page of the console: the box This computer with its lights, the box Sign-in with Me or The application, the box Files and folders, the button Choose a task" src="package/docs/images/console-setup-light.png"></a><br><sub><b>Setup</b> &middot; the lights of this computer, the sign-in</sub></td>
-    <td width="50%" valign="top"><a href="package/docs/images/console-task-light.png"><img alt="The Task page of the console: the five task cards and the jobs you can continue" src="package/docs/images/console-task-light.png"></a><br><sub><b>Task</b> &middot; the five tasks and the jobs to continue</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-task-light.png"><img alt="The Task page of the console: the six task cards and the jobs you can continue" src="package/docs/images/console-task-light.png"></a><br><sub><b>Task</b> &middot; the six tasks and the jobs to continue</sub></td>
   </tr>
 </table>
 </details>
@@ -224,12 +224,27 @@ Every task goes through the same five pages. One question per page, the safe cho
 </details>
 
 <details>
-<summary><b>Check and repair a PST</b> · the check, before and after</summary>
+<summary><b>Many mailboxes</b> · one list, several mailboxes at the same time</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-many-from-light.png"><img alt="The list of an import: import or export, the buttons that make the list, every line checked" src="package/docs/images/console-many-from-light.png"></a><br><sub><b>From</b> &middot; the list, made for you, every line checked</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-run-many-light.png"><img alt="The Run page of a list: each mailbox with its progress, and the filters Working, To look at, Complete and Waiting" src="package/docs/images/console-run-many-light.png"></a><br><sub><b>Run</b> &middot; each mailbox, and what to look at</sub></td>
+  </tr>
+</table>
+</details>
+
+<details>
+<summary><b>Check and repair a PST</b> · the check, before and after, a whole folder</summary>
 <br>
 <table>
   <tr>
     <td width="50%" valign="top"><a href="package/docs/images/console-repair-from-damaged-light.png"><img alt="The check of a damaged PST in words: what was found, the level that repairs it, the button Repair into a new file" src="package/docs/images/console-repair-from-damaged-light.png"></a><br><sub><b>Check</b> &middot; what was found, in words</sub></td>
     <td width="50%" valign="top"><a href="package/docs/images/console-repair-done-light.png"><img alt="The repair report: the result, the check before and after, the messages kept" src="package/docs/images/console-repair-done-light.png"></a><br><sub><b>Next steps</b> &middot; before and after</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="package/docs/images/console-run-repair-folder-light.png"><img alt="The Run page of a folder of PST files: the file being read and the files to look at" src="package/docs/images/console-run-repair-folder-light.png"></a><br><sub><b>Run</b> &middot; a whole folder of PST files</sub></td>
+    <td width="50%" valign="top"><a href="package/docs/images/console-repair-folder-done-light.png"><img alt="The end of the repair of a folder: the numbers, the files to look at, the folder of the copies" src="package/docs/images/console-repair-folder-done-light.png"></a><br><sub><b>Next steps</b> &middot; what each file needs</sub></td>
   </tr>
 </table>
 </details>
@@ -246,7 +261,8 @@ cd C:\Tools\MailboxTransfer
 .\Invoke-MailboxTransfer.ps1 -Mode ImportPst -PstPath D:\old\archive.pst -TargetServer mail.contoso.com -MailboxId alex@contoso.com -TargetRoot Imported/archive   # into an Exchange Server
 .\Invoke-MailboxTransfer.ps1 -Mode Export -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -StorePath D:\store -OutputPst D:\pst\alex.pst   # from an Exchange Server
 .\Invoke-MailboxTransfer.ps1 -Mode Copy -SourceServer mail.contoso.com -MailboxId alex@contoso.com -Mailbox All -UserPrincipalName alex@contoso.com -WhatIf   # Exchange Server to Microsoft 365: the plan
-.\Invoke-MailboxTransfer.ps1 -Mode CheckPst  -Path D:\pst\mail.pst                           # read only
+.\Invoke-MailboxTransfer.ps1 -Mode ImportPst -MailboxCsv D:\lists\imports.csv -BatchName Wave1 -Mailbox Archive -TargetRoot Imported -ParallelMailboxes 4 -AppOnly   # many mailboxes, from one list
+.\Invoke-MailboxTransfer.ps1 -Mode CheckPst  -Path D:\pst\mail.pst                           # read only; a folder: every PST file in it
 .\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path D:\pst\mail.pst -Destination D:\pst\mail.repaired.pst
 ```
 

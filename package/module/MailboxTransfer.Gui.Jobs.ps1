@@ -274,6 +274,25 @@ function ConvertTo-MbtGuiInputLine {
     return ($line | ConvertTo-Json -Compress -Depth 3)
 }
 
+function Get-MbtGuiDefaultWorkFolder {
+    <# The work folder when none is chosen: the one Invoke-MailboxTransfer.ps1 takes too. #>
+    if ($env:MAILBOXTRANSFER_WORK_FOLDER) { return $env:MAILBOXTRANSFER_WORK_FOLDER }
+    return (Join-Path $env:LOCALAPPDATA 'MailboxTransfer')
+}
+
+function Get-MbtGuiDefaultOutFolder {
+    <# The folder proposed for the files of an export: in Documents, or in the work folder for an account that has no Documents folder (a service account, a folder on a share that is away). #>
+    param([Parameter(Mandatory)][string]$WorkFolder, [AllowEmptyString()][string]$Documents = [Environment]::GetFolderPath('MyDocuments'))
+    if ($Documents) { return [IO.Path]::Combine($Documents, 'MailboxTransfer') }
+    return [IO.Path]::Combine($WorkFolder, 'exported')
+}
+
+function Get-MbtGuiLimitArguments {
+    <# An import into an archive stops at a size limit, unless the operator took it away. #>
+    param([Parameter(Mandatory)][hashtable]$S)
+    if (Get-MbtGuiProp $S 'ImNoLimit' $false) { return @('-ArchiveStopGB', '0') }
+}
+
 function Get-MbtGuiCommand {
     <#
         The command lines of a task (one or several, run one after the other). Returns objects with Arguments (for Invoke-MailboxTransfer.ps1) and
@@ -335,11 +354,19 @@ function Get-MbtGuiCommand {
             $a.AddRange([string[]]@('-JobName', $Job.JobName, '-NoPrompt'))
             switch ($S.ImSrc) {
                 # the journal of a PST import lives in the job folder: Continue (same folder) finds it again
-                'pst' { $a.AddRange([string[]]@('-PstPath', $S.ImPath, '-TempPath', [IO.Path]::Combine($Job.Folder, 'work'))) }
+                'pst' {
+                    $a.AddRange([string[]]@('-PstPath', $S.ImPath, '-TempPath', [IO.Path]::Combine($Job.Folder, 'work')))
+                    $work = [string](Get-MbtGuiProp $S 'WorkFolder' '')
+                    if ($work -and $work.TrimEnd('\') -ine (Get-MbtGuiDefaultWorkFolder).TrimEnd('\')) { $a.AddRange([string[]]@('-RegisterPath', [IO.Path]::Combine($work, 'register'))) }
+                    if (Get-MbtGuiProp $S 'ImAgain' $false) { $a.Add('-ImportAgain') }
+                    if (Get-MbtGuiProp $S 'ImSkipTwins' $false) { $a.Add('-SkipDuplicates') }
+                    if (-not (Get-MbtGuiProp $S 'ImRepair' $true)) { $a.Add('-NoRepair') }
+                }
                 'eml' { $a.AddRange([string[]]@('-EmlPath', $S.ImPath)) }
                 default { $a.AddRange([string[]]@('-StorePath', $S.ImPath)) }
             }
             $a.AddRange([string[]]@('-Mailbox', $S.TgtLoc))
+            if ($S.ImSrc -ne 'eml' -and $S.TgtLoc -eq 'Archive' -and -not $onPremises) { $a.AddRange([string[]]@(Get-MbtGuiLimitArguments -S $S)) }
             # a shared mailbox (or another user's) is given by its address
             if (-not $onPremises) {
                 if ($S.ImShared) { $a.AddRange([string[]]@('-MailboxId', $S.ImShared)) }
@@ -401,6 +428,7 @@ function Get-MbtGuiCommand {
                 } elseif ($S.TgtMode -eq 'new' -and $S.TgtName) { $a.AddRange([string[]]@('-TargetArchiveRoot', '')) }
             }
             if ($S.Mapping) { $a.AddRange([string[]]@('-MappingFile', $S.Mapping)) }
+            if (-not $copyToOnPrem) { $a.AddRange([string[]]@(Get-MbtGuiLimitArguments -S $S)) }
             $a.AddRange([string[]]@('-StorePath', $Job.StorePath, '-TempPath', [IO.Path]::Combine($Job.Folder, 'temp'), '-NoPrompt', '-ReconcileDelaySeconds', [string]([int]$S.Reconcile * 60)))
             $a.AddRange([string[]]$tuning)
             $a.AddRange([string[]]$common)
@@ -417,11 +445,17 @@ function Get-MbtGuiCommand {
             $out.Add([pscustomobject]@{ Title = 'Write the PST files'; Arguments = $a.ToArray() })
         }
         'repair' {
+            $folder = (Get-MbtGuiProp $S 'RpKind' 'file') -eq 'folder'
+            $check = $folder -and $S.RpDo -eq 'check'
             $a = [Collections.Generic.List[string]]::new()
-            $a.AddRange([string[]]@('-Mode', 'RepairPst', '-Path', $S.RpPath, '-Destination', $S.RpDest, '-Level', $S.RpLevel))
-            if ($S.RpKeep) { $a.Add('-KeepDamagedAttachments') }
+            $a.AddRange([string[]]@('-Mode', $(if ($check) { 'CheckPst' } else { 'RepairPst' }), '-Path', $S.RpPath))
+            if (-not $check) {
+                $a.AddRange([string[]]@('-Destination', $S.RpDest, '-Level', $S.RpLevel))
+                if ($S.RpKeep) { $a.Add('-KeepDamagedAttachments') }
+            }
+            if ($folder) { $a.AddRange([string[]]@('-TempPath', (Get-MbtGuiCheckFolder -WorkFolder $S.WorkFolder -Path $S.RpPath))) }
             $a.AddRange([string[]]$common)
-            $out.Add([pscustomobject]@{ Title = 'Repair'; Arguments = $a.ToArray() })
+            $out.Add([pscustomobject]@{ Title = $(if ($check) { 'Check' } else { 'Repair' }); Arguments = $a.ToArray() })
         }
         'check' {
             $a = [Collections.Generic.List[string]]::new()
@@ -600,7 +634,7 @@ function Start-MbtGuiProcess {
     $psi = New-MbtGuiProcessStartInfo -Argument $arguments.ToArray() -WorkingDirectory (Split-Path $Job.EntryScript -Parent) -Redirect
     # the password of "Another account" for the Exchange Server that is read goes to this child only, on its standard input: never an argument, an environment variable or a file
     $secret = $null
-    if (@($cmd.Arguments) -contains '-SourceServer') { $secret = Get-MbtGuiSourceSecret -S $script:Gui.S }
+    if ($Job.Task -ne 'many' -and @($cmd.Arguments) -contains '-SourceServer') { $secret = Get-MbtGuiSourceSecret -S $script:Gui.S }
     if ($secret) { $psi.ArgumentList.Add('-CredentialFromInput'); $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false) }
     $process = [Diagnostics.Process]::Start($psi)
     if ($secret) {
@@ -692,14 +726,13 @@ function Get-MbtGuiStopWait {
     return [int]([datetime]::UtcNow - $Job.StopAsked).TotalSeconds
 }
 
-function ConvertTo-MbtGuiCsvRow {
-    <# A row for the CSV: a text that starts with = + - @ (or a tab or a carriage return) is taken for a formula by a spreadsheet, so it gets a leading apostrophe. #>
-    param([Parameter(Mandatory, ValueFromPipeline)]$Row)
-    process {
-        $copy = [ordered]@{}
-        foreach ($p in $Row.PSObject.Properties) { $copy[$p.Name] = if ($p.Value -is [string] -and $p.Value -match '^[=+\-@\t\r]') { "'" + $p.Value } else { $p.Value } }
-        [pscustomobject]$copy
-    }
+function Get-MbtGuiCheckFolder {
+    <# Where the check of a folder of PST files keeps its report: the same place for the same folder, so that a repair after a check does not read the files again. #>
+    param([Parameter(Mandatory)][string]$WorkFolder, [Parameter(Mandatory)][string]$Path)
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($full.ToUpperInvariant()))).Substring(0, 8).ToLowerInvariant()
+    $name = [IO.Path]::GetFileName($full) -replace '[^\w\.\-]', '_'
+    return [IO.Path]::Combine($WorkFolder, 'checks', $(if ($name) { "$name-$key" } else { $key }))
 }
 
 function Write-MbtGuiRunReport {
@@ -741,7 +774,7 @@ function Write-MbtGuiRunReport {
     }
     foreach ($t in $targets) {
         $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $t.Json -Encoding utf8
-        $rows | ConvertTo-MbtGuiCsvRow | Export-Csv -LiteralPath $t.Csv -Encoding utf8
+        $rows | ConvertTo-MbtCsvRow | Export-Csv -LiteralPath $t.Csv -Encoding utf8
         $written.Add($t.Json); $written.Add($t.Csv)
     }
     if (-not $NoHtml -and (Test-Path -LiteralPath (Join-Path $Folder 'events.jsonl') -PathType Leaf)) {
@@ -782,10 +815,10 @@ function Get-MbtGuiReportPath {
 }
 
 # SIG # Begin signature block
-# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAq52Og7hognTiG
-# SjvFDsW7FbGwCtoY61DJANdfM5HeG6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBIii/lb8eQQWpD
+# OvFc2Ptlbc54OcdwNcPQDcg+9I9vJ6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -857,28 +890,28 @@ function Get-MbtGuiReportPath {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAdGBvm/wxG
-# zfTuvS0JGsnsumz19lhAWPHEptNlXx7bWTANBgkqhkiG9w0BAQEFAASCAgBTLtYI
-# nRwYcJSby7U0ACs9zy/qiAlYJwJGD56Q+7SDyKU0/GJJ1JjmKDDEAYY612pVutSz
-# XEvd5MLM/3rpyh5xB8q8h47k2o9x6CQffxk29ut4BWTVIFvk66TxLn7BNIOn9XU1
-# Zr3yHQ9X8994m2QElSnMx5tLQrUgz+5KQZ69tC5gvW5eqQ5RcBOz2BfKXLQlI7ip
-# zuEowCVhQA/1gCQWnMT2HTu2NMg0aQdk/GZm7GsKRf7IgPlIdYROPalefhYe8EsQ
-# jeWqpTJzNorHDwn4Lv1OvhARquv01AI9Fcsr4hQvcnYGg0tsrjgLHdvxpChwBxf8
-# RgPF/zZLW2w9ZVXCbM0XOfWEYJzFqgz3GT2B2oOgkPMCZUJI4XLMQ9EWvsotndcH
-# Cmxt7mR89TZcptKYp1hcG9ikwlAG1O99kvGtutXpQKoU5g/W3lJ78x40lgxAZeqT
-# 4PSz1RZUpvZwPzH7zAhyl/uNFgbfzFfU24E4UHr0d3eoU/3UB3zD/ug7kbrk4Bp2
-# QtCGKioyUnOl+/CbQtZmErwwRBfSQjRWSJoO66dIdY9zj14SIkliO98lnGC7ekA4
-# xzzG0SIkb+i/xm+k+291XydGARQrjebXr85oMYCzCUYXZ5LRtvcAQHCmv5qhLbPm
-# eK31XiKicBKXcB2LTDF4r803KupQWZPQCox2CKGCFLwwghS4BgorBgEEAYI3AwMB
-# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAU1hxGYQCk
+# FY2kA56H+Ofghy5dIWvN86M6uIDGcg7UGTANBgkqhkiG9w0BAQEFAASCAgASMRD8
+# td1WUrVtO/ZCWCCSfMwwY3uHqzFIJZ2ts6pOI7jW589wDOr3HTFWBhiyPu7QIt/8
+# poxX/HGfLUTR79uH9fb3+F1GsB0DjCMyDAc+WjD+tZO7NDHD4Zu5cimMvCtHPNar
+# EkdF9RMp216yJABADZTW+Ir/XYYA3v4Hhhp7018qvn1r+s0dNfJsjL4m4pihAFXX
+# NJg8PVW11Scat0+rLZ8hXDQ/qxp33E+cxjhhtf657V5IlnPPZHFzj5YG4GEz0shE
+# +TZCz/c1xBjB+8mCNt+T6LnyB/+AYJ6KCxn9g1ZYLqPumd6czbvPRToZptQU/+56
+# AhSSJBc77W6ABapp6L6mJP67j5dWwgKdY65kkvf0fk5Gb9Ol+zTVf5/sHD1he1UD
+# wwjouKxWUvhVjX8xIfJ06Cs1rdKpIPX18kfkDTmTIDai12iJeiNUqLpj+KFCiftC
+# 4eoyvE6z3oC4KAAJpoFY8quuC4o9V+8D4VxASa9EJR+BJE3sd/I1UVUVAJdMVouL
+# BQn6jTpe7mCTE+44QnBoJpMNjaL/gr6X4g7VOOuBjN0HaSsWKCzOREUJMDlPHIGY
+# IVbCtaYtqQYmRww8uKcSzsik7YQEybndCLS5IfFH2jM4nCBxPuA2em9p56SC1T3p
+# x6CFa1mNp5I06wy4ZuNZwYZgWBhs2nRU/4mB6KGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQg4B266vBW06FlrKN6Mgbgk1U3R840L9+geeoFPd0vSi4CCCepz57H2V6F
-# GA8yMDI2MTIyOTA4MjkwMVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgK/cuQcWxC8xsCoLg9FxH1efQTxUBDMx+I9V1Tn8TSU8CCENk23LP+R9S
+# GA8yMDI2MTIzMDE5NDczOFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -972,18 +1005,18 @@ function Get-MbtGuiReportPath {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyOTAxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgDcd0kp8JyfGP1JBComifZ5U6/fcl
-# ungcPod7Az3PfJkwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM4WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgGrcOvxtmy6YGM7hGApSTpBtef5xu
+# rC8xyRpe1WJx9G4wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQDXdmzGcPD2
-# uN7cBnW3pb1DFfXYW1aWahfZzczqUU9xdgIhAON5KV6w0qUQq+keVKOO5D32RgYP
-# YslKB/TbIJN7ic4P
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCIdSEJUlQL
+# XwAGqw3OgHtyKEa1ZNNwL+qNePG8SOVuHQIgY73DFYYvDmoOpCTmp6pyb06bW4N+
+# 5n67cQmgiHrdLMY=
 # SIG # End signature block

@@ -25,8 +25,8 @@
 //  The result of a run counts what THIS run did; JobTotal / JobDone / JobFailed / JobUnknown / JobPending count the whole job (all runs
 //  together, Unknown rows left by an earlier run included): the job is complete only when JobComplete is true.
 //
-//  Auto-expanding archive: a folder of the main archive can live in an auxiliary archive. The service then answers importItem 409 "the target
-//  session is expected in mailbox X" (and folder requests 308 to X). The import records X as an AuxArchive location, creates (or reuses) an import
+//  Auto-expanding archive: a folder of the main archive can live in an auxiliary archive. The service then answers importItem 409 or 308
+//  "the target session is expected in mailbox X" (and folder requests 308 to X). The import records X as an AuxArchive location, creates (or reuses) an import
 //  session for X and asks again there, with the folder id as X lists it: the documentation shows the same folder id in X, and when X does not know
 //  that id the folder is found in the tree of X by its path (same names under the same parent path). A folder is never created in an auxiliary
 //  archive by this routing: the folder of the main archive is the logical owner, a second tree in X would diverge from it; an item whose folder
@@ -70,6 +70,8 @@ namespace MailboxTransfer
         public double ReconcileDelaySeconds = 300;
         /// <summary>How many times a row may be looked up (and imported again when nothing was found) before it is left Unknown.</summary>
         public int ReconcileRounds = 3;
+        /// <summary>The job waits once the target holds this many bytes (see <see cref="MailboxRoom"/>); 0: no limit.</summary>
+        public long StopAtBytes;
     }
 
     public sealed class ImportFolderPlan
@@ -177,14 +179,21 @@ namespace MailboxTransfer
         }
     }
 
+    /// <summary>Where the routes of an import job are kept: the export store, or the journal of an import from PST.</summary>
+    public interface IImportRoutes
+    {
+        Dictionary<string, KeyValuePair<string, string>> GetImportRoutes(long jobId);
+        void SaveImportRoute(long jobId, string fromMailbox, string fromFolder, string toMailbox, string toFolder);
+    }
+
     /// <summary>
     /// What an import knows about the folders that live in an auxiliary archive: (planned mailbox, folder) -> (mailbox that serves it, folder id as
-    /// that mailbox lists it). Shared by the workers of a job; kept in the store (table importRoute) so that a resumed run starts with it.
+    /// that mailbox lists it). Shared by the workers of a job; kept with the job (IImportRoutes) so that a resumed run starts with it.
     /// </summary>
     public sealed class ImportRouter
     {
         readonly MailboxApi _api;
-        readonly ExportStore _store;
+        readonly IImportRoutes _store;
         readonly ConcurrentDictionary<string, KeyValuePair<string, string>> _routes = new ConcurrentDictionary<string, KeyValuePair<string, string>>(MailboxFolderKeyComparer.Instance);
         readonly ConcurrentDictionary<string, string> _paths = new ConcurrentDictionary<string, string>(MailboxFolderKeyComparer.Instance);
         readonly Dictionary<string, List<FolderInfo>> _trees = new Dictionary<string, List<FolderInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -193,7 +202,7 @@ namespace MailboxTransfer
         public long JobId;
         public AuxLocationLearner Learner;
 
-        public ImportRouter(MailboxApi api, ExportStore store) { _api = api; _store = store; }
+        public ImportRouter(MailboxApi api, IImportRoutes store) { _api = api; _store = store; }
 
         static string Key(string mailbox, string folder) { return mailbox + "|" + folder; }
 
@@ -246,16 +255,16 @@ namespace MailboxTransfer
     {
         static readonly Regex ExpectedMailbox = new Regex(@"expected in mailbox\s+(?<id>MBX:[0-9A-Fa-f-]+@[0-9A-Fa-f-]+)", RegexOptions.Compiled);
 
-        /// <summary>The mailbox named by a 409 "Invalid import session. The target session is expected in mailbox MBX:..." or null.</summary>
+        /// <summary>The mailbox named by "Invalid import session. The target session is expected in mailbox MBX:..." (409, or 308 ErrorArchiveFolderMovedPermanently), or null.</summary>
         public static string ExpectedMailboxOf(GraphException ex)
         {
-            if (ex == null || ex.StatusCode != 409 || ex.Message == null) return null;
+            if (ex == null || (ex.StatusCode != 409 && ex.StatusCode != 308) || ex.Message == null) return null;
             Match m = ExpectedMailbox.Match(ex.Message);
             return m.Success ? m.Groups["id"].Value : null;
         }
 
         /// <summary>
-        /// Imports an item of the store. 409 "the target session is expected in mailbox X" (the folder lives in an auxiliary archive
+        /// Imports an item of the store. "The target session is expected in mailbox X" (409 or 308: the folder lives in an auxiliary archive
         /// of an auto-expanding archive): X is recorded as an AuxArchive location, a session is created (or reused) for X and the item is asked
         /// again there with the folder id as X lists it: the same id (as the documentation shows), else the folder of the same path in the tree of X.
         /// A folder is never created in X. 401: the token of the session expired before its time, a new session replaces it.
@@ -299,7 +308,7 @@ namespace MailboxTransfer
                             other + " (MailboxLocationType AuxArchive in Get-MailboxLocation). The folder id must be the one that mailbox lists. Nothing was created. " + ex.Message, ex.Url);
                     redirects++;
                     if (log != null) log("the folder lives in the auxiliary archive " + other + ": creating an import session for it");
-                    if (router != null && router.Learner != null) router.Learner.Learn(other, "Import409", "importItem into folder " + folderId + " of " + mailbox + " answered 409 expecting this mailbox");
+                    if (router != null && router.Learner != null) router.Learner.Learn(other, "Import" + ex.StatusCode, "importItem into folder " + folderId + " of " + mailbox + " answered " + ex.StatusCode + " expecting this mailbox");
                     mailbox = other;
                     session = pool.Get(mailbox, ct);
                     if (onRoute != null) onRoute(mailbox, folder);
@@ -327,8 +336,18 @@ namespace MailboxTransfer
             }
         }
 
+        static readonly Regex FullMailbox = new Regex(@"quota[^.]*(exceed|reached)|exceed[^.]*quota|mailbox is full|InsufficientStorage", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>The mailbox has no room left (its quota is reached). It says nothing about the item: every other one gets the same answer until there is room, and nothing was created.</summary>
+        public static bool IsMailboxFull(Exception ex)
+        {
+            var ge = ex as GraphException;
+            if (ge == null || ge.StatusCode == 429) return false;   // the quota of a 429 is the one of the requests
+            return ge.StatusCode == 507 || FullMailbox.IsMatch(ge.ErrorCode ?? "") || FullMailbox.IsMatch(ge.Message ?? "");
+        }
+
         /// <summary>
-        /// The request was refused or never fully sent, so nothing was created: 4xx, 429 and 503 after the retries, and an upload interrupted
+        /// The request was refused or never fully sent, so nothing was created: 3xx, 4xx, 429 and 503 after the retries, and an upload interrupted
         /// before the last byte of the body (UploadInterrupted) or before its first byte (NotSent). Anything else may have created the item.
         /// </summary>
         public static bool NothingCreated(Exception ex)
@@ -336,7 +355,7 @@ namespace MailboxTransfer
             var ge = ex as GraphException;
             // a 2xx answer that could not be read means the item exists: never "nothing created"
             if (ge == null) return !(ex is OperationCanceledException) && !(ex is System.Text.Json.JsonException);
-            return (ge.StatusCode >= 400 && ge.StatusCode < 500) || ge.StatusCode == 503 || ge.ErrorCode == "UploadInterrupted" || ge.ErrorCode == "NotSent";
+            return (ge.StatusCode >= 300 && ge.StatusCode < 500) || ge.StatusCode == 503 || ge.ErrorCode == "UploadInterrupted" || ge.ErrorCode == "NotSent";
         }
     }
 
@@ -376,6 +395,61 @@ namespace MailboxTransfer
                 found.Add(i.Id);
             }
             return found;
+        }
+    }
+
+    /// <summary>
+    /// The room an import may use in an archive: it stops at a limit, before the service refuses everything. The service gives neither the quota nor the size of an archive, so the size is
+    /// the sum of the items its folders list (Recoverable Items count too), plus what was sent since. The folders served by an auxiliary archive are not in it: they have their own room.
+    /// </summary>
+    public sealed class MailboxRoom
+    {
+        /// <summary>A smaller import is not worth the listing of a whole archive: the limit leaves more than that before the quota. Tests make it small.</summary>
+        public static long SmallestImport = 1024L * 1024 * 1024;
+
+        readonly MailboxApi _api;
+        readonly string _mailbox;
+        readonly long _limit;
+        long _size = -1, _sent;
+
+        public MailboxRoom(MailboxApi api, string mailbox, long limit) { _api = api; _mailbox = mailbox; _limit = limit; }
+
+        public long Size { get { return Interlocked.Read(ref _size); } }
+        public long Limit { get { return _limit; } }
+        /// <summary>The limit is reached, as far as the sizes sent tell: the service gives an item another size than its stream, so <see cref="Measure"/> has the last word.</summary>
+        public bool Reached { get { long s = Size; return s >= 0 && s >= _limit; } }
+        /// <summary>Nothing was sent since the last measure.</summary>
+        public bool Exact { get { return Interlocked.Read(ref _sent) == 0; } }
+
+        /// <summary>An item was created in <paramref name="mailbox"/>.</summary>
+        public void Sent(string mailbox, long bytes)
+        {
+            if (Size < 0 || !MailboxApi.SameMailbox(mailbox, _mailbox)) return;
+            Interlocked.Add(ref _sent, bytes); Interlocked.Add(ref _size, bytes);
+        }
+
+        /// <summary>Lists the whole archive and returns its size.</summary>
+        public long Measure(int workers, CancellationToken ct)
+        {
+            List<FolderInfo> folders = _api.GetFolderTree(_mailbox, ct);
+            try { folders.AddRange(_api.GetRecoverableItemsTree(_mailbox, null, ct).Folders); }
+            catch (GraphException ex) when (ex.StatusCode == 404) { }
+            folders = folders.Where(f => f.TotalItemCount > 0).ToList();
+            long total = 0;
+            MailboxApi.RunBounded(folders.Count, workers, ct, i =>
+            {
+                try
+                {
+                    foreach (ItemInfo item in _api.EnumerateItems(_mailbox, folders[i].Id, 1000, ct))
+                    {
+                        if (!MailboxApi.SameMailbox(item.MailboxId, _mailbox)) break;
+                        Interlocked.Add(ref total, item.Size);
+                    }
+                }
+                catch (ContentNotAvailableException) { }   // on its way to an auxiliary archive: this room is being given back
+            });
+            Interlocked.Exchange(ref _size, total); Interlocked.Exchange(ref _sent, 0);
+            return total;
         }
     }
 
@@ -484,6 +558,8 @@ namespace MailboxTransfer
         readonly HashSet<string> _failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public int Created { get; private set; }
         public int Failed { get; private set; }
+        /// <summary>The answer that says the mailbox is full, or null. The folders after it are not asked: they would get the same one.</summary>
+        public GraphException Full { get; private set; }
         public List<string> Problems { get; } = new List<string>();
 
         public FolderEnsurer(MailboxApi api, string mailboxId, IEnumerable<FolderInfo> existingTree)
@@ -503,7 +579,7 @@ namespace MailboxTransfer
                 if (_folders.ContainsKey(path)) continue;
                 int slash = path.LastIndexOf('/');
                 string parentPath = slash < 0 ? null : path.Substring(0, slash);
-                if (parentPath != null && _failed.Contains(parentPath)) { _failed.Add(path); Failed++; continue; }
+                if (Full != null || (parentPath != null && _failed.Contains(parentPath))) { _failed.Add(path); Failed++; continue; }
                 FolderInfo parent = null;
                 if (parentPath != null) _folders.TryGetValue(parentPath, out parent);
                 string type = typeOf == null ? null : typeOf(path);
@@ -515,7 +591,8 @@ namespace MailboxTransfer
                 }
                 catch (GraphException ex)
                 {
-                    if (ex.StatusCode == 401 || ex.StatusCode == 403) throw;
+                    if (ImportHelper.IsMailboxFull(ex)) Full = ex;
+                    else if (ex.StatusCode == 401 || ex.StatusCode == 403) throw;
                     _failed.Add(path);
                     Failed++;
                     string why = "folder '" + path + "' not created: " + ex.Message;
@@ -540,7 +617,45 @@ namespace MailboxTransfer
         }
     }
 
-    public sealed class ImportJob : TransferJob
+    /// <summary>What the imports of a store and of a PST do when the target has no room left: they wait, and nothing is refused for it.</summary>
+    public abstract class ImportJobBase : TransferJob
+    {
+        protected MailboxRoom Room;
+
+        static string Gb(long bytes) { return (bytes / 1073741824.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB"; }
+        static string Short(string s) { return s != null && s.Length > 300 ? s.Substring(0, 300) + "..." : s; }
+
+        /// <summary>Measures the archive before anything is sent. An archive that cannot be measured is imported without the limit: the answer of a full mailbox still stops the job.</summary>
+        protected void MeasureRoom(MailboxRoom room, CancellationToken ct)
+        {
+            string phase = Metrics.Phase;
+            Metrics.Phase = "room";
+            Log("measuring the archive: the import stops when it holds " + Gb(room.Limit));
+            try
+            {
+                long size = room.Measure(TransferLimits.MaxConcurrency, ct);
+                Log("the archive holds " + Gb(size) + (size < room.Limit ? ", " + Gb(room.Limit - size) + " left before the limit" : ""));
+                Room = room;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { Log("WARNING: the archive could not be measured (" + Short(ex.Message) + "): the import goes on without the limit of " + Gb(room.Limit)); }
+            Metrics.Phase = phase;
+        }
+
+        /// <summary>The limit looks reached: measured again with nothing being sent, then the job waits, or goes on with the room there really is.</summary>
+        protected void CheckRoom(CancellationToken ct)
+        {
+            if (Paused != null || !Room.Reached) return;
+            long size = Room.Size;
+            if (!Room.Exact) try { size = Room.Measure(TransferLimits.MaxConcurrency, ct); } catch (GraphException) { }
+            if (Room.Limit - size > Room.Limit / 100) Log("the archive holds " + Gb(size) + ", the import goes on");
+            else Pause("archive-limit", "the archive holds " + Gb(size) + ", the limit is " + Gb(Room.Limit) + ": the import waits for room");
+        }
+
+        protected void PauseFull(string mailbox, Exception ex) { Pause("mailbox-full", "the mailbox " + mailbox + " is full, the import waits for room: " + Short(ex.Message)); }
+    }
+
+    public sealed class ImportJob : ImportJobBase
     {
         readonly MailboxApi _api;
         readonly ExportStore _store;
@@ -664,6 +779,7 @@ namespace MailboxTransfer
             _result.FoldersCreated = folders.Created;
             _result.FoldersFailed = folders.Failed;
             lock (_result.Problems) _result.Problems.AddRange(folders.Problems);
+            if (folders.Full != null) PauseFull(target, folders.Full);
 
             _result.JobName = _o.JobName;
             StoreImportJob job = _store.FindImportJob(_o.JobName);
@@ -726,6 +842,7 @@ namespace MailboxTransfer
             Metrics.BeginTransfer(pending.Count, pending.StoredBytes);
             _labels = new StoreFolderLabels(_store);
             foreach (StoreFolderCount c in _store.GetImportPendingByFolder(job.JobId)) Metrics.Folders.Expect(_labels.Label(c.FolderKey), c.Count);
+            if (Paused == null && _o.StopAtBytes > 0 && pending.StoredBytes >= MailboxRoom.SmallestImport) MeasureRoom(new MailboxRoom(_api, target, _o.StopAtBytes), ct);
             RunWorkers(_o.Concurrency, n => ImportLoop(job.JobId, ct));
             if (_o.AutoReconcile) ReconcileTail(job.JobId, ct);
 
@@ -741,7 +858,7 @@ namespace MailboxTransfer
             _result.FoldersInAux = _router.Count;
             _result.AuxArchives = _router.Mailboxes;
             foreach (TimeSpan t in _sessions.Lifetimes) _result.SessionLifetimeSeconds.Add(t.TotalSeconds);
-            _result.Completed = !ct.IsCancellationRequested;
+            _result.Completed = !ct.IsCancellationRequested && Paused == null;
             Metrics.Phase = "done";
             _result.Final = Snapshot();
             string summary = _result.ReconcileSummary();
@@ -757,9 +874,15 @@ namespace MailboxTransfer
         /// <summary>One worker: takes the Pending rows one by one; when an Unknown row is due for its lookup, settles the Unknown rows first.</summary>
         void ImportLoop(long jobId, CancellationToken ct)
         {
-            while (!ct.IsCancellationRequested)
+            while (!ct.IsCancellationRequested && Paused == null)
             {
                 if (ReconcileDue()) ReconcilePass(jobId, ct);
+                if (Room != null && Room.Reached)
+                {
+                    _gate.BeginExclusive(ct);
+                    try { CheckRoom(ct); } finally { _gate.EndExclusive(); }
+                    continue;
+                }
                 _gate.Enter(ct);
                 try
                 {
@@ -943,17 +1066,20 @@ namespace MailboxTransfer
 
         void ImportOne(StoreImportItem it, CancellationToken ct)
         {
-            if (ct.IsCancellationRequested) { _store.MarkImportPending(it.ImportKey); return; }
+            if (ct.IsCancellationRequested) { _store.ReturnImportItem(it.ImportKey); return; }
             _attemptStart[it.ImportKey] = DateTime.UtcNow;
+            string mailbox = it.TargetMailbox;
             try
             {
-                ImportResult r = ImportHelper.ImportWithSession(_api, _sessions, _store, it.TargetMailbox, it.TargetFolder, it.ItemKey, it.Length ?? 0, ct, Log,
-                    _router, (m, f) => _store.SetImportTarget(it.ImportKey, m, f));
+                ImportResult r = ImportHelper.ImportWithSession(_api, _sessions, _store, it.TargetMailbox, it.TargetFolder, it.ItemKey, it.Length ?? 0, Creations.Token, Log,
+                    _router, (m, f) => { mailbox = m; _store.SetImportTarget(it.ImportKey, m, f); });
                 _store.MarkImportDone(it.ImportKey, r.ItemId);
+                if (Room != null) Room.Sent(mailbox, r.Bytes);
                 Metrics.ItemDone(r.Bytes);
                 Metrics.Folders.Done(FolderLabel(it.ItemKey), r.Bytes);
                 Succeeded();
             }
+            catch (NotSentException) { _store.ReturnImportItem(it.ImportKey); }
             catch (OperationCanceledException)
             {
                 _store.MarkImportUnknown(it.ImportKey, "interrupted while the request was in flight: the item may exist");
@@ -963,6 +1089,7 @@ namespace MailboxTransfer
             }
             catch (Exception ex)
             {
+                if (ImportHelper.IsMailboxFull(ex)) { _store.ReturnImportItem(it.ImportKey); PauseFull(mailbox, ex); return; }
                 Metrics.ItemFailed();
                 if (ImportHelper.NothingCreated(ex))
                 {

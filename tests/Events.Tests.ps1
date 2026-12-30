@@ -425,6 +425,12 @@ Describe 'PhaseProgress: what a long silent phase says' {
         [MailboxTransfer.ProgressText]::FoldersRead(1) | Should -Be '1 folder read'
         [MailboxTransfer.ProgressText]::FoldersRead(0) | Should -Be '0 folders read'
         [MailboxTransfer.ProgressText]::FoldersRead(1240) | Should -Be '1,240 folders read'
+        $p = [MailboxTransfer.PstProgress]::new(); $p.Phase = 'block B-tree'; $p.BytesTotal = 100GB
+        [MailboxTransfer.ProgressText]::Pst($p) | Should -Be 'block B-tree'
+        $p.BytesDone = 45GB
+        [MailboxTransfer.ProgressText]::Pst($p) | Should -Be 'block B-tree: 45% of 100.0 GB'
+        $p.Phase = 'messages'; $p.BytesDone = 0; $p.Items = 1200; $p.ItemsTotal = 35000
+        [MailboxTransfer.ProgressText]::Pst($p) | Should -Be 'messages: 1,200 of 35,000 items'
     }
     It 'turns the progress of the reading of a selection into the words of the console' {
         $path = Join-Path $TestDrive 'phase-3.jsonl'
@@ -679,6 +685,16 @@ Describe 'Invoke-MailboxTransfer.ps1 -EventsFile (child pwsh)' {
     }
 }
 
+Describe 'the technical message of a failure' {
+    It 'is in the log file, the plain sentence is what the job shows' {
+        $log = Start-MbtLog -Directory (Join-Path $TestDrive 'failure-logs')
+        try { $failure = Write-MbtJobError -Message 'The lookup of https://contoso.example/x answered HTTP 403 ErrorAccessDenied' } finally { Stop-MbtLog }
+        $failure.Code | Should -Be 'access-denied'
+        $failure.Message | Should -Not -Match 'https'
+        Get-Content -LiteralPath $log -Raw | Should -Match 'DETAIL\] Technical message: The lookup of https://contoso\.example/x answered HTTP 403'
+    }
+}
+
 Describe 'Wait-MbtTransferJob and a stop request' {
     AfterEach { Stop-MbtStopWatch; Close-MbtEventLog }
     It 'cancels the job when the stop file appears, says so, and goes on until the job ends' {
@@ -696,6 +712,37 @@ Describe 'Wait-MbtTransferJob and a stop request' {
         $out = Wait-MbtTransferJob -Job $job -IntervalSeconds 1 6>&1 | Out-String
         $job.CancelCalls | Should -Be 1
         $out | Should -Match 'stop requested'
+    }
+    It 'writes how far the job got when the command itself is stopped (Ctrl+C)' {
+        $file = Join-Path $TestDrive 'jobs\ctrlc\events.jsonl'
+        # a session of its own: it is stopped as Ctrl+C stops a command
+        $ps = [powershell]::Create()
+        $null = $ps.AddScript({
+                param($Support, $Package, $File)
+                . $Support
+                Import-StoreEngine -PackageRoot $Package -WithTestSupport
+                Open-MbtEventLog -Path $File -Task export
+                Write-MbtJobPlan -Steps @(@{ Id = 'tree'; Title = 'Read the folder tree' }, @{ Id = 'list'; Title = 'List the items' }, @{ Id = 'download'; Title = 'Download the items' })
+                # the 80 messages on their way arrive after the stop
+                $job = [pscustomobject]@{ Cancelled = $false; Error = $null; IsCompleted = $false; Items = 0 }
+                $job | Add-Member ScriptMethod Wait { param($ms) if ($this.Cancelled) { $this.Items = 80; $this.IsCompleted = $true } else { Start-Sleep -Milliseconds 20 }; return $this.IsCompleted }
+                $job | Add-Member ScriptMethod Cancel { $this.Cancelled = $true }
+                $job | Add-Member ScriptMethod TakeMessages { , @() }
+                $job | Add-Member ScriptMethod Snapshot { [pscustomobject]@{ Phase = 'export'; Items = $this.Items; TotalItems = 233; Bytes = 1; TotalBytes = 2 } }
+                $job | Add-Member ScriptMethod GetThrottleEvents { , @() }
+                $job | Add-Member ScriptMethod GetWindows { , @() }
+                try { Wait-MbtTransferJob -Job $job -IntervalSeconds 0 } finally { Close-MbtEventLog }
+            }).AddArgument((Join-Path $PSScriptRoot 'support\Import-StoreEngine.ps1')).AddArgument($script:Root).AddArgument($file)
+        try {
+            $run = $ps.BeginInvoke()
+            $until = [DateTime]::UtcNow.AddSeconds(60)
+            while (-not ((Test-Path -LiteralPath $file) -and (Select-String -LiteralPath $file -Pattern '"e":"step".*"id":"download"' -Quiet)) -and -not $run.IsCompleted -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
+            $ps.Stop()
+        } finally { $ps.Dispose() }
+        $steps = @(Read-Events $file | Where-Object { $_.e -eq 'step' -and $_.id -eq 'download' })
+        $steps.Count | Should -BeGreaterThan 0
+        $steps[-1].done | Should -Be 80
+        $steps[-1].total | Should -Be 233
     }
 }
 
@@ -759,6 +806,11 @@ Describe 'Entry script against the fake service: events of an export and an impo
         $res = $ev[-1]
         $res.e | Should -Be 'result'; $res.exit | Should -Be 0; $res.complete | Should -BeTrue; $res.counts.done | Should -Be 10; $res.counts.failed | Should -Be 0
         (Get-Content (Join-Path (Split-Path $evx) 'status.json') -Raw | ConvertFrom-Json).state | Should -Be 'complete'
+
+        $eva = Join-Path $script:Tmp 'job-again\events.jsonl'
+        $null = Invoke-InProcess $svc @{ Mode = 'Export'; StorePath = $store; TempPath = (Join-Path $script:Tmp 'tmp'); PrimaryMailboxId = $script:Src; Concurrency = 2; EventsFile = $eva }
+        $all = (Read-Events $eva)[-1].counts
+        @($all.done, $all.bytes) | Should -Be @(10, $res.counts.bytes) -Because 'an export that goes on says what is exported in all, not only by its last run'
 
         $evp = Join-Path $script:Tmp 'job-plan\events.jsonl'
         $p = Invoke-InProcess $svc @{ Mode = 'Import'; StorePath = $store; PrimaryMailboxId = $script:Dst; TargetRoot = 'R'; WhatIf = $true; EventsFile = $evp }

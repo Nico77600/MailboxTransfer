@@ -8,7 +8,12 @@
         partial-...  not complete the first time (exit 2), complete the next time
         uncertain-.. uncertain items the first time (exit 3), complete the next time
         refused-...  finished with items refused for good (exit 1, reason refused-items)
+        leftout-...  finished with PST files left out (exit 1, reason refused-files)
+        damaged-...  finished with messages lost to the repair of a damaged PST (exit 1, reason damaged-items)
+        inuse-...    a PST file is open in another program the first time (exit 2, reason files-in-use), complete the next time
         fail-...     an error (exit 1)
+        full-...     the mailbox has no room the first time (exit 2, reason mailbox-full), complete the next time
+        limit-...    the archive is at its size limit (exit 2, reason archive-limit); complete with -ArchiveStopGB 0
         signin-...   needs a sign-in (exit 2, reason signin-required)
         crash-...    ends with exit 1 before it writes anything
         asker-...    writes the file named by MBT_STUB_STOPFILE (a stop request of the batch), then completes
@@ -60,10 +65,15 @@ if ($local -like 'slow-*') {
 }
 if ($local -like 'uncertain-*' -and $runs -eq 1) { & $write 'needs-decision' 3 $null @{ done = 3; unknown = 2 }; exit 3 }
 if ($local -like 'refused-*') { & $write 'complete' 1 'refused-items' @{ done = 4; refused = 2 }; exit 1 }
+if ($local -like 'leftout-*') { & $write 'complete' 1 'refused-files' @{ done = 4; filesLeftOut = 2 }; exit 1 }
+if ($local -like 'damaged-*') { & $write 'complete' 1 'damaged-items' @{ done = 4; filesRepaired = 1; lost = 1; partial = 1 }; exit 1 }
+if ($local -like 'inuse-*' -and $runs -eq 1) { & $write 'resumable' 2 'files-in-use' @{ done = 4; filesLeftOut = 1 }; exit 2 }
 if ($local -like 'fail-*') {
     [IO.File]::AppendAllText($events, ((@{ v = 1; t = (& $now); e = 'error'; code = 'mailbox-not-found'; msg = 'We cannot find this mailbox. Check the address.'; tech = 'ErrorMailboxNotFound' } | ConvertTo-Json -Compress) + "`n"), $utf8)
     & $write 'error' 1 $null @{ done = 0; failed = 0 }; exit 1
 }
+if ($local -like 'full-*' -and $runs -eq 1) { & $write 'resumable' 2 'mailbox-full' @{ done = 6; pending = 4 }; exit 2 }
+if ($local -like 'limit-*' -and [string]$named.ArchiveStopGB -ne '0') { & $write 'resumable' 2 'archive-limit' @{ done = 6; pending = 4 }; exit 2 }
 if ($local -like 'signin-*') { & $write 'resumable' 2 'signin-required' @{}; exit 2 }
 if ($local -like 'partial-*' -and $runs -eq 1) { & $write 'resumable' 2 $null @{ done = 3; failed = 1 }; exit 2 }
 Start-Sleep -Milliseconds ([int]$(if ($local -like 'ok-pause*') { 700 } else { 50 }))

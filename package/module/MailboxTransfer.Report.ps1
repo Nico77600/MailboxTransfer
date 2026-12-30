@@ -148,6 +148,53 @@ function Read-MbtReportJsonFile {
     } catch { return $null }
 }
 
+function ConvertTo-MbtCsvRow {
+    <#
+    .SYNOPSIS
+        A row for a CSV file that a person opens in a spreadsheet.
+    .DESCRIPTION
+        A text that starts with = + - @ (or a tab or a carriage return) is taken for a formula by a spreadsheet: it gets a leading apostrophe. Subjects and folder names are written by anybody.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory, ValueFromPipeline)]$Row)
+    process {
+        $copy = [ordered]@{}
+        foreach ($p in $Row.PSObject.Properties) { $copy[$p.Name] = if ($p.Value -is [string] -and $p.Value -match '^[=+\-@\t\r]') { "'" + $p.Value } else { $p.Value } }
+        [pscustomobject]$copy
+    }
+}
+
+function Get-MbtWaitText {
+    <#
+        What a job that waits for something outside of it says (room in the mailbox, a file another program or another job holds): Title, Sentence and Next. $null for any other reason.
+        -NoParameter leaves the parameters of the command line out of Next (the console has a box instead).
+    #>
+    param([AllowEmptyString()][string]$Reason, [switch]$NoParameter)
+    switch ($Reason) {
+        'mailbox-full' {
+            [pscustomobject]@{
+                Title    = 'Waiting for room'
+                Sentence = 'The mailbox is full. Nothing was refused and nothing is lost: the items that are left wait for room.'
+                Next     = 'Make room in the mailbox, then continue. An archive that expands by itself gets its room from Exchange, which can take 30 days.'
+            }
+        }
+        'archive-limit' {
+            [pscustomobject]@{
+                Title    = 'Waiting for room'
+                Sentence = 'The archive has reached the size limit of the import. Nothing is lost: the items that are left wait for room.'
+                Next     = 'An archive that expands by itself gets its room from Exchange, which can take 30 days: continue then.' + $(if (-not $NoParameter) { ' To go on without this limit: -ArchiveStopGB 0.' })
+            }
+        }
+        'files-in-use' {
+            [pscustomobject]@{
+                Title    = 'PST files in use'
+                Sentence = 'Some PST files are in use and were not imported: another program (Outlook, for instance) has them open, or another job imports them into this mailbox. The other files are done.'
+                Next     = 'Close them in the other program, or wait for the end of the other job, then continue: only those files are read.'
+            }
+        }
+    }
+}
+
 function Get-MbtReportVerdict {
     <# The result of a job in a few words: Text, Tone (ok, warn, fail, info), Next (what to do, in plain words). #>
     param($Result, [bool]$Interrupted)
@@ -166,12 +213,20 @@ function Get-MbtReportVerdict {
             if ($reason -eq 'refused-items') {
                 return @{ Text = 'Finished, items refused'; Tone = 'warn'; Sentence = 'The job finished, but some items were refused for good.'; Next = 'Nothing can be run again: trying again cannot change the answer of the service. The items that were refused are listed below and in the list of items not imported.'; NextTone = 'warn' }
             }
+            if ($reason -eq 'damaged-items') {
+                return @{ Text = 'Finished, messages lost'; Tone = 'warn'; Sentence = 'The job finished, but a damaged PST held messages that could not be read, or only in part.'; Next = 'Nothing can be run again: what can be read is imported. The messages are listed below and in the list of items not imported. Keep the damaged file: another copy of it, a backup for instance, may still hold them.'; NextTone = 'warn' }
+            }
+            if ($reason -eq 'refused-files') {
+                return @{ Text = 'Finished, files left out'; Tone = 'warn'; Sentence = 'The job finished, but some PST files were left out.'; Next = 'The files that were left out are listed below, each one with its reason and what to do. Then run the same job again: the files that are done are not read again.'; NextTone = 'warn' }
+            }
             if ($reason -eq 'errors') {
-                return @{ Text = 'Errors found'; Tone = 'fail'; Sentence = 'The job found errors in the file.'; Next = 'Repair the file (console: Repair a PST file; command line: -Mode RepairPst), then check the new file.'; NextTone = 'warn' }
+                return @{ Text = 'Errors found'; Tone = 'fail'; Sentence = 'The job found errors.'; Next = 'Repair the file (console: Check and repair a PST; command line: -Mode RepairPst), then check the new file.'; NextTone = 'warn' }
             }
             return @{ Text = 'Failed'; Tone = 'fail'; Sentence = 'An error stopped the job. What was done before it is kept.'; Next = 'Read the error above, fix its cause, then run the same job again. It does only what is left.'; NextTone = 'warn' }
         }
         2 {
+            $wait = Get-MbtWaitText -Reason $reason
+            if ($wait) { return @{ Text = $wait.Title; Tone = 'warn'; Sentence = $wait.Sentence; Next = $wait.Next; NextTone = 'warn' } }
             $text = switch ($reason) { 'stopped' { 'Stopped' } 'signin-required' { 'Sign-in needed' } 'warnings' { 'Finished with warnings' } 'errors-remain' { 'Errors remain' } default { 'Not complete' } }
             $sentence = switch ($reason) {
                 'stopped' { 'The job was stopped. Nothing was lost.' }
@@ -182,7 +237,7 @@ function Get-MbtReportVerdict {
             }
             $nextText = switch ($next) {
                 'signin' { 'Sign in again, then continue the job: it does only what is left.' }
-                'repair' { 'Repair the file (console: Repair a PST file; command line: -Mode RepairPst).' }
+                'repair' { 'Repair the file (console: Check and repair a PST; command line: -Mode RepairPst).' }
                 'done' { '' }
                 default { 'Continue the job (console: Continue; command line: run the same command again). It does only what is left.' }
             }
@@ -468,6 +523,7 @@ function Get-MbtJobReportModel {
         $folderShown = [Collections.Generic.List[hashtable]]::new($MaxFolders)
         for ($i = 0; $i -lt $folderRows.Count; $i++) { if ($take[$i]) { $folderShown.Add($folderRows[$i]) } }
     }
+    foreach ($id in @($items.Keys)) { if ($items[$id].State -eq 'repaired') { $items.Remove($id) } }
     $itemShown = @($items.Values | Select-Object -First $MaxItems)
 
     $title = [string](Get-MbtReportValue $status 'title' '')
@@ -590,7 +646,7 @@ function Get-MbtReportBadge {
     $tone = switch -Regex ($State) {
         '^(done|ok|complete|clean|exported|imported)$' { 'ok' }
         '^(failed|error|lost|bad)$' { 'fail' }
-        '^(running|partial|check|checking|notready|not-ready|refused|warning|warn|decision|unknown)$' { 'warn' }
+        '^(running|partial|check|checking|notready|not-ready|refused|left-out|warning|warn|decision|unknown)$' { 'warn' }
         '^(planned|waiting|wait)$' { 'wait' }
         default { 'info' }
     }
@@ -639,7 +695,7 @@ function ConvertTo-MbtJobReportHtml {
     $counts = $Model.Counts
     $spec = @(
         @('done', 'Items done', 'ok', $true), @('recovered', 'Recovered', 'ok', $false), @('itemsWritten', 'Items written', 'ok', $false), @('foldersCreated', 'Folders created', '', $false), @('folders', 'Folders', '', $false),
-        @('failed', 'Failed', 'fail', $true), @('refused', 'Refused', 'warn', $false), @('deferred', 'Deferred', 'warn', $false), @('unknown', 'To settle', 'warn', $false), @('pending', 'Left to do', 'warn', $false),
+        @('failed', 'Failed', 'fail', $true), @('refused', 'Refused', 'warn', $false), @('present', 'In the mailbox already', '', $false), @('duplicates', 'Also in another PST', '', $false), @('filesImportedBefore', 'Files imported before', '', $false), @('filesLeftOut', 'Files left out', 'warn', $false), @('filesRepaired', 'Files repaired', '', $false), @('deferred', 'Deferred', 'warn', $false), @('unknown', 'To settle', 'warn', $false), @('pending', 'Left to do', 'warn', $false),
         @('partial', 'Partly recovered', 'warn', $false), @('lost', 'Lost', 'fail', $false), @('orphan', 'Orphans', 'warn', $false), @('errors', 'Errors', 'fail', $false), @('warnings', 'Warnings', 'warn', $false), @('infos', 'Notes', '', $false),
         @('skipped', 'Skipped', '', $false), @('resumed', 'Resumed', '', $false), @('kept', 'Items kept', '', $false), @('outsidePeriod', 'Outside the period', '', $false), @('withoutDate', 'Kept without a date', '', $false), @('bytes', 'Data', 'bytes', $false), @('fileBytes', 'File size', 'bytes', $false), @('parts', 'PST files', '', $false)
     )
@@ -837,10 +893,10 @@ function Write-MbtJobHtmlReport {
 }
 
 # SIG # Begin signature block
-# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBgCQe6XrS14tA2
-# T9ot7PZ4Z+X9UtWRWiu8GANM4HW1iaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDry4omBWI7GzJd
+# 2yiXjEL9QBFPJ3s8336Y7cQHgyBb5qCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -912,28 +968,28 @@ function Write-MbtJobHtmlReport {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDjuI5Kqx7W
-# jHo+LsLLI9qUFhFxJYSQRLbys3CL3k0ziDANBgkqhkiG9w0BAQEFAASCAgB7VhRP
-# vSvkFlyHD1VhKGHebJfevlPlfINCGiCBYQ8goxMBRjxDF0/zEEAhoqSUhbA3y5Uv
-# baXMoFQ2pmsycLKlsxGeNtRV6ybyf8EtNdQpHkMdJ1Bq+E+L6LK43zMeypkZkRmE
-# fHj5o3w3lAY9AUZFLX9th8jCmMyesyQYK2XCMZWtwAnEeYlNmKx+uAad67QKB9XB
-# MaYQkhiZop27zjIxMjsMEffTyKem3MthjelMFBMb1x16JpAhJJ5f6sxvdQEpRxiJ
-# MsIKahdZMKbuHcrwsVTx6d70en8Sl+qoPbshr+bY58EJhZJLqkJEHJunumUdeQUY
-# GU4L1B5NfyNhclB3gdtvEcHA3HGhi4efb4zYfPep8Pz5yp7WT7BdRTrWArIwTXiV
-# fkDLe/FvGXRkwVKFYxfZGi7NEWyE6w7/F8xNVAb6hSgWR8iKvsycX/1lrBF8tQ0h
-# oLnaRfgnWA/X5vq5+bPh6VWrOzomvA1On5CVkWt2oXZ+M46s+h50o0caeCvj0dhf
-# /Co+xTtGcYCujlFiN8rB+SDTh3AS7k+9q52oRPBFGQFbv1Cih8/UIpLpLu0MuNan
-# YimCW0QQz4FcYpURY7vTpNC9yzX81wFUa539mZbJWq5qqZOdOQitJ43NJr7KN2au
-# tRx9QLLTfD4nOuJ27vvsVdjkmWXf/oCid9aGe6GCFLwwghS4BgorBgEEAYI3AwMB
-# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAOxQRonCAK
+# 1Lxq8snfAOdetngwOa0ZFsb2nbgfZYYBWTANBgkqhkiG9w0BAQEFAASCAgCdYimH
+# 3WCt8dio48JufVdKY9nkfwi2slKJJiKa5kKeSCfkvwhpcc9xc+s3rrTK/eis44td
+# 9rmSt5BKcU7UndHZwE74aQPMwPls2ZY9HDjvaS6pmgR3Zxpv2lpCoXZIU8ix/gat
+# TMOU+K44pqVspcavzMbQEHgVXKBEvs9fR+Q/JglKdtiy7gcF3hWMn5h11yh8xZR7
+# xL9n8sI9y5UO+6WCx4Y3B8tef/0LhUg8sVJrt9vOu20dzo7bpCwRoH8PH0AqRjVP
+# 5gpeGwPQHtHnof5Md/emeElUxRT5rBOjcyi1+gXTOfjuTAvEbXU5rJcMcWcGG4IX
+# VKOCQuLFx57c/fGZEV5fq7F1EMbTUSdiPsHOHmH0W+5rr1PpsNHU33BniPVTeqyH
+# 3hYeEpsNnsZ/zOqPPSayF1oJEpwtcTwUyExvUpgTvMPVCBSBBO5nUMe43Vw/SKqB
+# if5tSjwOkl7L5ScO44lGMoX+izzrFD6/W60MLO2NWjZvy1xVgyzcTJ/qUFNhKoqX
+# 0fBSTyHxPYsaK5BOFK/SlrKnM9u1wDXwafJv5oOBwWV1r+SiLyQqrobOeCU3l4Kp
+# xVr42g3vSyTlGJcJQOvE7lNNG/xuuHH6/rR/50j0irTz6ZK1GhYNlb0VWexH4Cjd
+# /as5HbJOuS8sOmP3Dkl7hfgcwI6oCiq3JtQ2M6GCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgx1hqqtNh0ekKvatcXxTCqpd19G+APko88nS3s3K97xoCCEvtyjWJBmfg
-# GA8yMDI2MTIyOTA4MjkwNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgOnBjuXrcoDQ58KIJmNUSjhlGGEXTKIz3asclY5nMAvMCCFAHWEGyrEcn
+# GA8yMDI2MTIzMDE5NDc0M1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1027,18 +1083,18 @@ function Write-MbtJobHtmlReport {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyOTA2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg7e92dwWWBnQVpW7gNzsWtqvIB+aj
-# sGxOKYR4/VAPMt4wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzQzWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg7JyjSxTVpVi/HkLL/aNXWMn4h6YD
+# 2/ECsfukc1DTkRswgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQDN4m0iZ9sU
-# u0a7e6mn1DMYDmJ8tavPvTQZR9TJMYuqRAIhAOGj4DIEp7lGcfh4t8iTGKL+5CMx
-# ASw3sIXLtWwI3RPz
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCIEoM9voWO10C
+# eUX8CXj5dRbFTYa0ZwlIV6j6InMj51txAiBR+hgDZROZ2YHQBrDvx8S1JEdIvcFt
+# 8gnVQiOWjn37Bg==
 # SIG # End signature block

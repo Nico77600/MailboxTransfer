@@ -218,7 +218,7 @@ function Write-MbtJobResult {
     # a job that never got to a step of its own (a check, a repair) ends the step that reads what an earlier run did with the result
     if ($script:JobInfo.Steps.ContainsKey('resume') -and $script:JobInfo.Steps['resume'] -eq 'running') { $script:JobInfo.Steps['resume'] = 'done'; $script:EventLog.Step('resume', 'done', -1, -1, -1, -1, $null) }
     $script:EventLog.Result($ExitCode, $isComplete, $(if ($Counts) { $Counts } else { @{} }), $Next, $(if ($Reason) { $Reason }))
-    $state = if ($ExitCode -eq 0 -or ($ExitCode -eq 1 -and $Reason -eq 'refused-items')) { 'complete' } elseif ($ExitCode -eq 3) { 'needs-decision' } elseif ($ExitCode -eq 2) { if ($Reason -eq 'stopped') { 'stopped' } else { 'resumable' } } else { 'error' }
+    $state = if ($ExitCode -eq 0 -or ($ExitCode -eq 1 -and $Reason -in 'refused-items', 'refused-files', 'damaged-items')) { 'complete' } elseif ($ExitCode -eq 3) { 'needs-decision' } elseif ($ExitCode -eq 2) { if ($Reason -eq 'stopped') { 'stopped' } else { 'resumable' } } else { 'error' }
     $script:JobInfo.Finished = $true
     $write = @{ JobFolder = $script:JobInfo.Folder; State = $state; ExitCode = $ExitCode; Next = $Next; Reason = $Reason }
     if ($Counts) { $write.Counts = $Counts }
@@ -253,6 +253,7 @@ function Write-MbtJobError {
     if (-not $Plain) { $Plain = $p.Message }
     if ($script:EventLog) { $script:EventLog.Error($Code, $Plain, $Message) }
     if ($script:JobInfo) { $script:JobInfo.Failure = @{ code = $Code; message = $Plain } }
+    if ($Plain -ne $Message) { Write-MbtLog DETAIL "Technical message: $Message" }
     [pscustomobject]@{ Code = $Code; Message = $Plain }
 }
 
@@ -845,10 +846,10 @@ function Write-MbtPstExportEvent {
 #endregion
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBQGnLZCrGWM0As
-# Jg8zSJ3KcEiyYKiMz2sNisp/WPz0TqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD1l7Us1ulEDirC
+# Rv7RmejzX349dzWZP1n3ta9iqufJRaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -920,28 +921,28 @@ function Write-MbtPstExportEvent {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDMTmRViS3T
-# hB1367b4yKAIEYBhF+BnVrUstialS18PsjANBgkqhkiG9w0BAQEFAASCAgBW+11p
-# iKCsJenhAnwei22bhkDNwD+f4n6efvZHy4DI7AdH3ziZyve3QD5LWPNEqsU8U1n7
-# HAUYgSmbhUimOX18b7Ie/XRmN5twgmboC7JlaXPlCUgNq8Mh+QXsZlNrP+I486Ix
-# GossPaP8UM6pXZj5HgNF04k34Q6Z2TgUG0YF1RUbuASBwHIJOArv5biy5P7OvI2C
-# /aSiZ2p+SS1NK3GbvKqtpOLNBxSL44PhmaxsT11wgYVegtcSbxrbl6xAvggSlYHU
-# By4qXVbNH7E5BloGJAsTN+mJDmrIHljhEr/IIbf9A3bZfU1NfZZr8/+WsCpHezmn
-# GPuxnhiRL4Muz2aFrSaZxPUxCWP5tgMGlXz6X+Zdsce9nJc7WtNw/xsfSb8L/bL5
-# ENN0P717KJmaxViAgNtJbXYseAZzffRqKmMoAVO35/pa8qWQ0swqEHBKIBdOxALp
-# 4yW/xugnW+ipuKwF117yaUo8E33+HYn7tqb3/bZLp+w2wKpuHV2H2rvy2h5Xh2ZI
-# islvptILSvR5IZuF06G1qi9vSrEHiTornU8MIAXXh8t91FLE/RW56omdSBb+Yyoz
-# 581avUVdlyX65xx3RozOOTDmmtoiE/byyehpAD+pZOkCRuVj+vU3NgL6S12G9+VY
-# 8vPdmQWqwMy0RPv9yF7H004ibbVAZ7uYz2GX0qGCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCXlGsygErg
+# RQvSGQSV1sBx9pa03I84hEjoJqA69X8C6zANBgkqhkiG9w0BAQEFAASCAgCqBv1O
+# mlQn8umwiMf2bn52zfP7IgKdzxWlFQzqiBNpiKy5wZWoQknPTp31RgAXqo0UmTRD
+# Q+rj9h15AUOSmlGxFS8vEYXVMLccqUxvm4+SOSs1vOrvsE1UXQ1z5yXvMv++jzbG
+# oEi7iCbHtXuzrT3RjO2hLUYjMqb/a0asTK99a6GbIDy7dLpiuy6KU7QE+iqkl0wR
+# AsFB2zh9QaXljqDtpz3o+TFDTS7FrdoB8f+xNeFgbuq4ShrBPyYOAtilvjS3QYRw
+# X8HORrGg7WgmqxzMX7sS2p0okUgxKoEOLMF44dBvl139mbcRgEdAzNNb19nHw/5n
+# YzJ3tfm7bAgjMeBomqrBp9T6ZhB1QEkQGHqYroS2vl/jmuqRUqdyGqeDt73/kyWe
+# feKIHo1cb0LyR0pNBSY6IoWdX2AIi3nOHa1OdDd4T1Z4ONumjzblQIsAPspYdYP3
+# ZBIgJtMNaP2Aqz/KRph9AKUgdm6+mNOrVOtlpKSqrgOBKl8ZDhPlIeofoqCGV2V0
+# vfBfa4gk0UDt3Gs/iqwvXdd7x/Qs+rYNTpYhZO5Q3BKFi32h0nt0f4CcR53eDB8F
+# hjfBLjcNReii35ggvM+9LEnoIAaRX/EohytpWVheTYhtEltgcBOUtqwye8kfoaC6
+# E3Gl/rCPB1pbOwjFBJmLH+2aRlMBe9yPkRyaFKGCFLowghS2BgorBgEEAYI3AwMB
+# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgJrPiD39U8njparLga+GOW2U8MrttQWP3sx4xWj3XK/8CCEfa/lMj3wQp
-# GA8yMDI2MTIyOTA4Mjg1N1owAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQg5SMO48cbfmuessyX1xy5AXiZewj7VMAFCHFjEI4qvsACCAh8m77Gfzty
+# GA8yMDI2MTIzMDE5NDczNlowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -1035,18 +1036,18 @@ function Write-MbtPstExportEvent {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyODU3WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgK6ZZtSejycVQcXmSNhwcxa2QGJpE
-# OwFpYc6zJdLLEs8wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM2WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQg6isp1Z+8/TCAZLSSh+CZGVJn2eD2
+# RMvWVib6heaNrWswgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIQCcaxMP/ph9
-# Uw7qVMEprTaRoRqlM+vZ40nN98W8+gY9rQIgWQkP7Yj3SsugZMhww/bq0oaS/PAh
-# plHk6N2Pc9PTl2A=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCICcvu3GrNH7E
+# 6/1E9VV8sUrgKk7Q/lm3iuQT/2HsRXYDAiAhiXa8kgwnXd66BWAtpR1/5RO0YR8M
+# ioeUjO8wsqfoXA==
 # SIG # End signature block

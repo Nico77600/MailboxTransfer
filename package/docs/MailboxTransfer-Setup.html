@@ -162,9 +162,9 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
   main { padding: 0; max-width: none; } .section { break-inside: avoid-page; box-shadow: none; } .part { break-before: page; }
 }
 </style></head><body>
-<aside><div class="brand"><div class="brand-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="brand-name">Mailbox Transfer</div><div class="brand-sub">Setup guide &middot; v1.6.2</div></div></div>
+<aside><div class="brand"><div class="brand-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="brand-name">Mailbox Transfer</div><div class="brand-sub">Setup guide &middot; v1.7.0</div></div></div>
 <nav aria-label="Contents"><a href="#what-you-are-setting-up" data-target="what-you-are-setting-up"><span class="nav-badge">1</span><span class="nav-text">What you are setting up</span></a><a href="#who-signs-in-and-what-it-can-reach" data-target="who-signs-in-and-what-it-can-reach"><span class="nav-badge">2</span><span class="nav-text">Who signs in, and what it can reach</span></a><a href="#admin-roles-you-need" data-target="admin-roles-you-need"><span class="nav-badge">3</span><span class="nav-text">Admin roles you need</span></a><a href="#register-the-app-with-the-script" data-target="register-the-app-with-the-script"><span class="nav-badge">4</span><span class="nav-text">Register the app with the script</span></a><a href="#register-the-app-in-the-portal" data-target="register-the-app-in-the-portal"><span class="nav-badge">5</span><span class="nav-text">Register the app in the portal</span></a><a href="#add-a-certificate-only-if-needed" data-target="add-a-certificate-only-if-needed"><span class="nav-badge">6</span><span class="nav-text">Add a certificate (only if needed)</span></a><a href="#limit-the-application-to-some-mailboxes-optional" data-target="limit-the-application-to-some-mailboxes-optional"><span class="nav-badge">7</span><span class="nav-text">Limit the application to some mailboxes (optional)</span></a><a href="#write-the-configuration" data-target="write-the-configuration"><span class="nav-badge">8</span><span class="nav-text">Write the configuration</span></a><a href="#check" data-target="check"><span class="nav-badge">9</span><span class="nav-text">Check</span></a><a href="#if-it-fails" data-target="if-it-fails"><span class="nav-badge">10</span><span class="nav-text">If it fails</span></a><a href="#renew-the-certificate" data-target="renew-the-certificate"><span class="nav-badge">11</span><span class="nav-text">Renew the certificate</span></a><a href="#exchange-server-on-premises-reading-and-writing" data-target="exchange-server-on-premises-reading-and-writing"><span class="nav-badge">12</span><span class="nav-text">Exchange Server (on-premises): reading and writing</span></a></nav></aside>
-<main><header class="hero" id="top"><div class="hero-top"><div class="hero-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="eyebrow">Setup guide</div><h1>Mailbox Transfer</h1></div><button type="button" id="theme" class="ghost" title="Light / dark"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button></div><div class="badges"><span class="badge badge-accent">Version 1.6.2</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Updated 2026-12-29</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nicolas Fabert</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Entra ID admin &#183; 15 minutes &#183; once</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>The tool never gets more than you grant</span></div><p class="lead">For the <strong>Entra ID administrator</strong>. You register the tool once for the whole company, then give the operator <strong>two values</strong>, or three with a certificate. The operator does the rest with the <a href="MailboxTransfer-UserGuide.html">User guide</a>.</p>
+<main><header class="hero" id="top"><div class="hero-top"><div class="hero-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="eyebrow">Setup guide</div><h1>Mailbox Transfer</h1></div><button type="button" id="theme" class="ghost" title="Light / dark"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button></div><div class="badges"><span class="badge badge-accent">Version 1.7.0</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Updated 2026-12-30</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nicolas Fabert</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Entra ID admin &#183; 15 minutes &#183; once</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>The tool never gets more than you grant</span></div><p class="lead">For the <strong>Entra ID administrator</strong>. You register the tool once for the whole company, then give the operator <strong>two values</strong>, or three with a certificate. The operator does the rest with the <a href="MailboxTransfer-UserGuide.html">User guide</a>.</p>
 <blockquote>
 <p>Reading from or writing into mailboxes of an <strong>Exchange Server</strong> (on-premises)? That side needs no app registration: see <a href="#exchange-server-on-premises-reading-and-writing">chapter 12</a>, for the Exchange administrator.</p>
 </blockquote>
@@ -1016,16 +1016,47 @@ Get-Mailbox -Filter &quot;CustomAttribute1 -eq 'MailboxTransfer'&quot; | Format-
     -MailboxId alex@contoso.com -TargetRoot 'From Microsoft 365'
 </code></pre></div>
 <p>Each mailbox is named by its <strong>SMTP address</strong>. <code>-Mailbox Archive</code> reads or writes its archive (In-Place archive, enabled first with <code>Enable-Mailbox -Archive</code>); <code>-Mailbox All</code> reads the Primary and the Archive. A mailbox of an Exchange Server has no auxiliary archive.</p>
-<h3 id="more-than-4-workers-optional">12.5 More than 4 workers (optional)</h3>
-<p><code>-Concurrency</code> is 4 by default. With an Exchange Server on every side the tool reads or writes (<code>-SourceServer</code> for an export, <code>-TargetServer</code> for an import, both for a copy), it accepts up to <strong>16</strong>. Exchange Online keeps its limit of 4: a copy between an Exchange Server and Exchange Online stays at 4.</p>
-<ul>
-<li><strong>The PC that runs the tool needs spare CPU.</strong> Decoding the answers of Exchange is the heavy part; beyond 4 workers more speed comes only if the processor is not already busy.</li>
-<li><strong>Each worker is one more concurrent EWS connection of the account.</strong> The throttling policy of the account counts them (<code>EwsMaxConcurrency</code>); once it is reached Exchange answers <code>ErrorServerBusy</code>, the tool waits and lowers its workers. For a long transfer, give the service account a policy of its own. The values below are an example: adapt them to your own policy, and check them with <code>Get-ThrottlingPolicy</code>.</li>
-</ul>
+<h3 id="a-long-transfer-lift-the-limits-of-exchange">12.5 A long transfer: lift the limits of Exchange</h3>
+<p>Exchange Server gives each mailbox a <strong>budget of server time</strong> (its throttling policy). With the default policy, a big transfer uses it up in a few minutes. Exchange then answers <code>ErrorServerBusy</code>, the tool waits <strong>5 minutes</strong>, and so on. Nothing is lost, but the transfer is several times slower.</p>
+<p>For the time of the transfer, create a policy without this budget. The values are an example: adapt them to your servers.</p>
 <div class="code"><div class="code-head"><span>PowerShell</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code>New-ThrottlingPolicy MbtTransfer -EwsMaxConcurrency 50 -EwsMaxBurst Unlimited -EwsRechargeRate Unlimited -EwsCutoffBalance Unlimited
+</code></pre></div>
+<p><strong>Who gets this policy depends on the right given in 12.2:</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Right</th>
+<th>Give the policy to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Impersonation</td>
+<td><strong>Each mailbox</strong> read or filled. On the service account it changes nothing.</td>
+</tr>
+<tr>
+<td>Full Access</td>
+<td>The <strong>service account</strong>.</td>
+</tr>
+</tbody>
+</table></div>
+<div class="code"><div class="code-head"><span>PowerShell</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code># Impersonation: every mailbox of the scope
+Get-Mailbox -ResultSize Unlimited -Filter &quot;CustomAttribute1 -eq 'MailboxTransfer'&quot; | Set-ThrottlingPolicyAssociation -ThrottlingPolicy MbtTransfer
+
+# Full Access: the service account
 Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy MbtTransfer
 </code></pre></div>
-<p>A policy applies after a few minutes (the cache of the mailbox servers). Start with 8 workers and look at the <em>retries</em> and the throttling lines of the run before going higher.</p>
+<p>A policy applies after a few minutes (the cache of the mailbox servers). Once the transfer is over, put the default policy back:</p>
+<div class="code"><div class="code-head"><span>PowerShell</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code>Get-Mailbox -ResultSize Unlimited -Filter &quot;CustomAttribute1 -eq 'MailboxTransfer'&quot; | Set-ThrottlingPolicyAssociation -ThrottlingPolicy $null
+Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy $null
+Remove-ThrottlingPolicy MbtTransfer
+</code></pre></div>
+<p><strong>More than 4 workers (optional).</strong> <code>-Concurrency</code> is 4 by default. With an Exchange Server on every side the tool reads or writes (<code>-SourceServer</code> for an export, <code>-TargetServer</code> for an import, both for a copy), it accepts up to <strong>16</strong>. Exchange Online keeps its limit of 4: a copy between an Exchange Server and Exchange Online stays at 4.</p>
+<ul>
+<li><strong>The PC that runs the tool needs spare CPU.</strong> Decoding the answers of Exchange is the heavy part; beyond 4 workers more speed comes only if the processor is not already busy.</li>
+<li><strong>Each worker uses the budget too.</strong> Without the policy above, more workers only empty it sooner.</li>
+<li>Start with 8 workers and look at the <em>retries</em> and the throttling lines of the run before going higher.</li>
+</ul>
 <h3 id="if-it-fails-1">12.6 If it fails</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -1062,6 +1093,11 @@ Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy 
 <td><code>Get-MailboxDatabase -Status</code>, the DAG</td>
 </tr>
 <tr>
+<td><code>throttled: ... 503 ... Retry-After 300 s</code>, again and again</td>
+<td>The budget of the default throttling policy is used up</td>
+<td>12.5</td>
+</tr>
+<tr>
 <td><code>The archive of ... cannot be found</code></td>
 <td>No archive, or enabled just now</td>
 <td><code>Enable-Mailbox -Archive</code>; recycle <code>MSExchangeServicesAppPool</code></td>
@@ -1084,7 +1120,7 @@ Set-ThrottlingPolicyAssociation -Identity svc-mailboxtransfer -ThrottlingPolicy 
 </tbody>
 </table></div>
 </div></section>
-<footer>Mailbox Transfer 1.6.2 &middot; Nicolas Fabert &middot; generated 2026-12-29 08:17 from MailboxTransfer-Setup.md</footer></main>
+<footer>Mailbox Transfer 1.7.0 &middot; Nicolas Fabert &middot; generated 2026-12-30 20:46 from MailboxTransfer-Setup.md</footer></main>
 <button type="button" id="to-top" title="Back to top"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>

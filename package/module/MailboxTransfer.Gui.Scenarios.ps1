@@ -17,12 +17,13 @@ Set-StrictMode -Version Latest
 function Get-MbtGuiScenarioName {
     @('Start', 'StartImport', 'ExportFromSignedOut', 'ExportFromCode', 'ExportFrom', 'ExportTo', 'ExportPlan', 'RunExport', 'RunImport', 'RunImportSleep', 'RunImportDecision', 'RunImportStopped', 'RunRepair',
         'DoneExportComplete', 'DoneExportPartial', 'DoneExportError', 'ImportFrom', 'ImportTo', 'ImportPlan', 'DoneImportComplete', 'DoneImportPartial', 'DoneImportDecision', 'DoneImportError',
-        'RepairFromDamaged', 'RepairFromClean', 'RepairTo', 'RepairPlan', 'DoneRepair', 'Open',
+        'RepairFromDamaged', 'RepairFromClean', 'RepairTo', 'RepairPlan', 'DoneRepair', 'RepairFolderFrom', 'RepairFolderTo', 'RepairFolderToCheck', 'RepairFolderPlan', 'RunRepairFolder', 'DoneCheckFolder', 'DoneRepairFolder', 'DoneRepairFolderClean', 'DoneRepairErrors', 'Open',
         'ImportFromChoice', 'ImportPlanChoice', 'DoneImportRefused', 'OpenPreview', 'CopyTo', 'CopyPlan', 'DoneCopy', 'ExportPlanShared', 'Setup', 'SetupApplication', 'TaskWhat', 'ExportToMore', 'ExportPlanExpert', 'ImportPlanTicked', 'ImportPlanChanged', 'ExportPlanChecking', 'RunExportPreparing', 'ExportFromPeriod', 'ExportFromPeriodOpen', 'ExportPlanPeriod', 'RunExportPeriod', 'DoneExportPeriod',
         'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial',
         'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportFromDeletedItems', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
         'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer',
-        'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer')
+        'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer',
+        'ManyFromEmpty', 'ManyFromProblems', 'ManyFrom', 'ManyTo', 'ManyPlan', 'RunMany', 'DoneMany', 'DoneManyStopped', 'ManyFromExport', 'ManyToExport', 'ManyPlanExport', 'RunManyExport', 'DoneManyExport', 'ResumeMany')
 }
 
 function Get-MbtGuiEdgeScenarioName {
@@ -32,7 +33,8 @@ function Get-MbtGuiEdgeScenarioName {
         'CopyMailboxFromSeveralPlaces', 'CopyMailboxToApplication', 'CopyMailboxToSame', 'CopyMailboxToArchive', 'CopyMailboxPlanChecking', 'DoneCopyMailboxError', 'DoneCopyMailboxDecision',
         'ExportFromOtherMailboxApp', 'ExportFromOtherMailboxArchiveUnknown', 'ExportFromOtherMailboxDelegated', 'ExportFromEverythingTicksIgnored', 'ExportFromEverythingNoPlace', 'ExportFromEverythingArchive', 'ImportFromTicks', 'SetupExpertInvalid', 'StartMeNoName', 'CopyMailboxToBothArchiveId', 'CopyMailboxToBothPrimary', 'CopyMailboxToBothArchive', 'CopyMailboxToBothSame', 'CopyMailboxToBothReading', 'CopyMailboxToOneNoArchive', 'CopyMailboxToOneArchiveUnknown', 'CopyMailboxPlanBothTicks', 'DoneCopyMailboxBothPartial',
         'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerEverything', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer',
-        'CopyMailboxFromMicrosoft365Me', 'CopyMailboxToExchangeServerMe', 'CopyMailboxPlanExchangeServerMe')
+        'CopyMailboxFromMicrosoft365Me', 'CopyMailboxToExchangeServerMe', 'CopyMailboxPlanExchangeServerMe',
+        'ImportToMore', 'ImportFromDamaged', 'ImportPlanAgain', 'ImportPlanDamaged', 'DoneImportAgain', 'DoneImportRepaired', 'DoneImportDamaged', 'DoneImportLeftOut', 'DoneImportOneLeftOut', 'DoneImportInUse', 'DoneImportFull', 'DoneImportLimit', 'DoneCopyMailboxLimit', 'ResumeImportLimit')
 }
 
 function New-MbtGuiEvt {
@@ -46,7 +48,7 @@ function New-MbtGuiScenarioRun {
     <# A run model for a task in a state, built from events. -Period: an export of a period (the listing says how many items it left out). #>
     param([string]$Task, [string]$State = 'running', [switch]$Period, [switch]$Both)
     $run = New-MbtGuiRun -Task $Task -Title $(if ($Both -and $Task -eq 'mailcopy') { 'Copy ' + [char]0x00B7 + ' projects@contoso.com (Primary + Archive) ' + [char]0x2192 + ' adele.vance@contoso.com (Primary + Archive)' } else { switch ($Task) { 'export' { 'Export ' + [char]0x00B7 + ' adele.vance@contoso.com' } 'import' { 'Import ' + [char]0x00B7 + ' archive-2019.pst ' + [char]0x2192 + ' adele.vance@contoso.com (Archive)' } 'mailcopy' { 'Copy ' + [char]0x00B7 + ' projects@contoso.com (Primary) ' + [char]0x2192 + ' adele.vance@contoso.com (Primary)' } 'copy' { 'Copy ' + [char]0x00B7 + ' archive-2019.pst ' + [char]0x2192 + ' archive-2019-copy.pst' } default { 'Repair ' + [char]0x00B7 + ' contoso-archive-2019.pst ' + [char]0x2192 + ' contoso-archive-2019.repaired.pst' } } })
-    $hours = switch ($Task) { 'import' { 6.33 } 'repair' { 0.05 } 'mailcopy' { $(if ($State -eq 'reading') { 0.18 } else { 6.33 }) } default { 0.18 } }
+    $hours = switch ($Task) { 'import' { 12.53 } 'repair' { 0.05 } 'mailcopy' { $(if ($State -eq 'reading') { 0.18 } elseif ($Both) { 6.33 } else { 1.6 }) } default { 0.18 } }
     $t0 = [datetime]::UtcNow.AddHours(-$hours)
     $at = { param($min) $t0.AddMinutes($min) }
     $ev = { param($k, $min, $f) $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt $k (& $at $min) $f) }
@@ -76,7 +78,7 @@ function New-MbtGuiScenarioRun {
                 & $ev 'object' 19 @{ step = 'send-2'; key = 'Archive/Projects/Fabrikam Pilot'; state = 'check'; msg = '1 to check' }
                 foreach ($m in 330..380) {
                     & $ev 'step' $m @{ id = 'send-2'; state = 'running'; done = 2200 + ($m - 330) * 2; total = 10070; bytes = [long](7.9GB + ($m - 330) * 4MB); bytesTotal = [long](35.3GB) }
-                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 3.4 + (($m / 5) % 6) * 0.2 } }
+                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 1.7 + (($m / 5) % 6) * 0.1 } }
                 }
                 $run.ImportHalf = $true
                 return $run
@@ -102,11 +104,11 @@ function New-MbtGuiScenarioRun {
                 & $ev 'object' 16 @{ step = 'send'; key = 'Projects/Contoso Rollout'; state = 'running'; done = 113; total = 410 }
                 & $ev 'object' 16 @{ step = 'send'; key = 'Finance/Budgets'; state = 'planned'; done = 0; total = 212 }
                 & $ev 'object' 16 @{ step = 'send'; key = 'Projects/Fabrikam Pilot'; state = 'check'; msg = '2 to check' }
-                foreach ($m in 330..380) {
-                    & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 500 + ($m - 330) / 2; total = 1208; bytes = [long](2.6GB + ($m - 330) * 2MB); bytesTotal = [long](6.2GB) }
-                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 3.4 + (($m / 5) % 6) * 0.2 } }
+                foreach ($m in 45..95) {
+                    & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 500 + ($m - 45) / 2; total = 1208; bytes = [long](2.6GB + ($m - 45) * 2MB); bytesTotal = [long](6.2GB) }
+                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 1.7 + (($m / 5) % 6) * 0.1 } }
                 }
-                & $ev 'step' 380 @{ id = 'send'; state = 'running'; done = 523; total = 1208; bytes = [long](2.7GB); bytesTotal = [long](6.2GB) }
+                & $ev 'step' 95 @{ id = 'send'; state = 'running'; done = 523; total = 1208; bytes = [long](2.7GB); bytesTotal = [long](6.2GB) }
             }
         }
         'copy' {
@@ -139,12 +141,12 @@ function New-MbtGuiScenarioRun {
             & $ev 'object' 6 @{ step = 'send'; key = 'Projects/Fabrikam Pilot'; state = 'check'; msg = '3 to check' }
             & $ev 'item' 6 @{ step = 'send'; key = 'Specification-v3 (31 MiB)'; state = 'check'; detail = 'Projects/Fabrikam Pilot' }
             & $ev 'item' 6 @{ step = 'send'; key = 'Site visit photos (12 MiB)'; state = 'check'; detail = 'Projects/Fabrikam Pilot' }
-            & $ev 'wait' 300 @{ reason = 'throttle'; seconds = 38; count = 7; waited = 252 }
-            foreach ($m in 312..372) {
-                & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 5000 + $m - 312; total = 9860; bytes = [long](24.5GB + ($m - 312) * 1MB); bytesTotal = [long](47.3GB) }
-                if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 3.2 + (($m / 5) % 6) * 0.3 } }
+            & $ev 'wait' 672 @{ reason = 'throttle'; seconds = 38; count = 7; waited = 252 }
+            foreach ($m in 684..744) {
+                & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 5000 + $m - 684; total = 9860; bytes = [long](24.5GB + ($m - 684) * 1MB); bytesTotal = [long](47.3GB) }
+                if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 1.7 + (($m / 5) % 6) * 0.1 } }
             }
-            & $ev 'step' 372 @{ id = 'send'; state = 'running'; done = 5120; total = 9860; bytes = [long](24.6GB); bytesTotal = [long](47.3GB) }
+            & $ev 'step' 744 @{ id = 'send'; state = 'running'; done = 5120; total = 9860; bytes = [long](24.6GB); bytesTotal = [long](47.3GB) }
             $run.Waits.Active = $null
         }
         default {
@@ -159,9 +161,9 @@ function New-MbtGuiScenarioRun {
         }
     }
     switch ($State) {
-        'sleep' { & $ev 'slept' 372 @{ from = (& $at 330).ToString('o'); to = (& $at 366).ToString('o'); seconds = 2160 }; $run.Sleep.From = [datetime]::UtcNow.Date.AddHours(2).AddMinutes(14); $run.Sleep.To = [datetime]::UtcNow.Date.AddHours(6).AddMinutes(48); $run.EpochStart = [datetime]::UtcNow.AddMinutes(-3) }
-        'decision' { & $ev 'decision' 372 @{ key = '7114'; title = 'Signed contract (final)'; msg = '"Signed contract (final)" was sent, but Microsoft did not answer, and **two items in the folder could be it** (both 4 MiB, both created after the attempt). We do not guess.'; candidates = @('A', 'B') } }
-        'stopped' { $run.StopRequested = $true; & $ev 'result' 372 @{ exit = 2; complete = $false; next = 'continue'; reason = 'stopped'; counts = @{ done = 5120; pending = 4738 } } }
+        'sleep' { & $ev 'slept' 744 @{ from = (& $at 702).ToString('o'); to = (& $at 738).ToString('o'); seconds = 2160 }; $run.Sleep.From = [datetime]::UtcNow.Date.AddHours(2).AddMinutes(14); $run.Sleep.To = [datetime]::UtcNow.Date.AddHours(6).AddMinutes(48); $run.EpochStart = [datetime]::UtcNow.AddMinutes(-3) }
+        'decision' { & $ev 'decision' 744 @{ key = '7114'; title = 'Signed contract (final)'; msg = '"Signed contract (final)" was sent, but Microsoft did not answer, and **two items in the folder could be it** (both 4 MiB, both created after the attempt). We do not guess.'; candidates = @('A', 'B') } }
+        'stopped' { $run.StopRequested = $true; & $ev 'result' 744 @{ exit = 2; complete = $false; next = 'continue'; reason = 'stopped'; counts = @{ done = 5120; pending = 4738 } } }
     }
     return $run
 }
@@ -204,8 +206,11 @@ function New-MbtGuiScenarioOneRun {
 }
 
 function New-MbtGuiScenarioDone {
-    <# A run model at its end: Task, Outcome complete / partial / decision / error. -Period: an export of a period (the result counts the items kept, outside the period and without a date). #>
-    param([string]$Task, [string]$Outcome, [switch]$Period, [switch]$Both, [ValidateSet('received', 'arrival', 'mixed')][string]$PeriodDate = 'received')
+    <#
+        A run model at its end: Task, Outcome complete / partial / decision / error. -Period: an export of a period (the result counts the items kept, outside the period and without a date).
+        -Reason: why the job ended (instead of the one of the outcome). -Count: counts added to those of the outcome. -LeftOut: the PST files that were not imported, with the state of each one.
+    #>
+    param([string]$Task, [string]$Outcome, [switch]$Period, [switch]$Both, [ValidateSet('received', 'arrival', 'mixed')][string]$PeriodDate = 'received', [string]$Reason, [hashtable]$Count = @{}, [Collections.IDictionary]$LeftOut = @{})
     $run = New-MbtGuiScenarioRun -Task $Task -Period:($Period) -Both:($Both)
     $exit = switch ($Outcome) { 'complete' { 0 } 'partial' { 2 } 'decision' { 3 } default { 1 } }   # refused: finished, some items refused for good (exit 1, reason refused-items)
     $counts = switch ("$Task/$Outcome") {
@@ -220,6 +225,7 @@ function New-MbtGuiScenarioDone {
         'import/partial' { @{ done = 5120; failed = 2; unknown = 0; pending = 4738; total = 9860; foldersCreated = 214 } }
         'import/decision' { @{ done = 9859; failed = 0; unknown = 1; pending = 0; total = 9860; foldersCreated = 214 } }
         'import/error' { @{ done = 5120; failed = 2; unknown = 0; pending = 0; total = 9860 } }
+        'import/leftout' { @{ done = 9860; failed = 0; refused = 0; unknown = 0; pending = 0; total = 9860; foldersCreated = 214; report = 'D:\MailboxTransfer\jobs\20261109-1402-import-7c1e\work\pstimport-not-imported.csv' } }
         'import/refused' { @{ done = 9857; failed = 0; refused = 3; unknown = 0; pending = 0; total = 9860; foldersCreated = 214; report = 'D:\MailboxTransfer\jobs\20261109-1402-import-7c1e\work\pstimport-not-imported.csv' } }
         'copy/complete' { @{ itemsWritten = 1198; failed = 0; parts = 1; bytes = [long](1.1GB) } }
         'repair/complete' { @{ recovered = 1198; partial = 4; lost = 1; levelUsed = 'Rebuild'; destination = 'D:\PST\contoso-archive-2019.repaired.pst'; before = @{ errors = 6; warnings = 5 }; after = @{ errors = 0; warnings = 0 }; sizeBytes = [long](3.9GB) } }
@@ -233,15 +239,26 @@ function New-MbtGuiScenarioDone {
         }
         $counts = $counts + @{ kept = [long]1208; outsidePeriod = [long]4612; withoutDate = [long]3; periodDate = $PeriodDate; periodNote = $dateNote }
     }
+    $counts = $counts.Clone()
+    foreach ($k in $Count.Keys) { $counts[$k] = $Count[$k] }
+    if ($LeftOut.Count) { $counts['filesLeftOut'] = $LeftOut.Count }
     $at = [datetime]::UtcNow
+    foreach ($path in $LeftOut.Keys) {
+        $why = switch ($LeftOut[$path]) {
+            'InUse' { 'is open in another program (Outlook, for instance). Close it there, then run the same command again.' }
+            'OldFormat' { 'has the old ANSI format (Outlook 97 to 2002), which this tool does not read. In Outlook, move its content into a new Outlook data file (.pst).' }
+            default { 'is damaged (3 error(s)). It could not be repaired: Not enough disk space in D:\MailboxTransfer\jobs\20261109-1402-import-7c1e\work\pstimport-work for the repaired copy: 101.0 GB are needed, 38.2 GB are free.' }
+        }
+        $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'item' $at @{ step = 'check'; key = $path; state = 'left-out'; msg = $why; detail = $LeftOut[$path] })
+    }
     if ($Outcome -eq 'error') {
         $err = switch ($Task) { 'mailcopy' { @{ code = 'throttled-out'; msg = 'Microsoft refused the requests of the second part again and again. What was read is kept in the store and what was added stays in the mailbox. Press Try again in a while.'; tech = 'HTTP 503 ErrorServerBusy on importItem (7 times in a row)' } } 'export' { @{ code = 'disk-full'; msg = 'The disk D: is full. Free some space (about 5 GiB) and press Try again. The 744 items already downloaded are kept.'; tech = 'IOException: There is not enough space on the disk. (store pack-000003.bin)' } } 'import' { @{ code = 'signin-required'; msg = 'Your sign-in has expired. Sign in again to continue. Nothing is lost.'; tech = 'AADSTS50173: The provided grant has expired due to it being revoked.' } } default { @{ code = 'destination-exists'; msg = 'The destination file already exists. Choose another name. The repair never overwrites a file.'; tech = '' } } }
         $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'error' $at $err)
     }
-    if ($Task -eq 'repair' -and $Outcome -eq 'complete') {
+    if (($Task -eq 'repair' -and $Outcome -eq 'complete') -or $Reason -eq 'damaged-items') {
         foreach ($x in @(@('Signed contract (final)', 'partial', 'one attachment: 3 blocks unreadable (kept as Specification-v3 (damaged).pdf when "keep damaged attachments" is on)', 'Projects/Contoso Rollout'), @('Quarterly report draft', 'partial', 'the recipient list could not be read', 'Inbox'),
                 @('Site visit photos', 'partial', 'one attachment dropped', 'Inbox'), @('Budget forecast Q4', 'partial', 'one attachment dropped', 'Finance/Budgets'), @('(no subject)', 'lost', 'its own data blocks are damaged; nothing could be read', 'Recovered items'))) {
-            $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'item' $at @{ step = 'write'; key = $x[0]; state = $x[1]; msg = $x[2]; detail = $x[3] })
+            $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'item' $at @{ step = $(if ($Task -eq 'repair') { 'write' } else { 'check' }); key = $x[0]; state = $x[1]; msg = $x[2]; detail = $x[3] })
         }
     }
     if ($Task -eq 'import' -and $Outcome -eq 'refused') {
@@ -252,10 +269,59 @@ function New-MbtGuiScenarioDone {
     if ($Task -in 'import', 'mailcopy' -and $Outcome -eq 'decision') {
         $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'decision' $at @{ key = '7114'; title = 'Signed contract (final)'; msg = 'Two items in the folder could be this one. We do not guess.'; candidates = @('A', 'B') })
     }
-    $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'result' $at @{ exit = $exit; complete = ($exit -eq 0 -or $Outcome -eq 'refused'); counts = $counts; next = $(if ($Outcome -eq 'refused') { 'done' } else { switch ($exit) { 0 { 'done' } 3 { 'decide' } 1 { 'retry' } default { 'continue' } } }); reason = $(if ($Task -eq 'import' -and $Outcome -eq 'error') { 'signin-required' } elseif ($Outcome -eq 'refused') { 'refused-items' } else { '' }) })
+    $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'result' $at @{ exit = $exit; complete = ($exit -eq 0 -or $Outcome -in 'refused', 'leftout'); counts = $counts; next = $(if ($Outcome -in 'refused', 'leftout') { 'done' } else { switch ($exit) { 0 { 'done' } 3 { 'decide' } 1 { 'retry' } default { 'continue' } } }); reason = $(if ($Reason) { $Reason } elseif ($Task -eq 'import' -and $Outcome -eq 'error') { 'signin-required' } elseif ($Outcome -eq 'refused') { 'refused-items' } else { '' }) })
     if ($Outcome -eq 'complete') { foreach ($s in $run.Steps) { $s.State = 'done' } }
     if ($Task -eq 'export' -and $Outcome -eq 'partial') { $run.Objects[3].State = 'notready' }
     return $run
+}
+
+function New-MbtGuiScenarioFolderRun {
+    <# The run of a folder of PST files. -Outcome: '' while it runs, checked (some files to repair), repaired (some files left), clean (all repaired). #>
+    param([string]$Outcome)
+    $check = $script:Gui.S.RpDo -eq 'check'
+    $run = New-MbtGuiRun -Task repair -Title "$(if ($check) { 'Check' } else { 'Check and repair' }) $([char]0x00B7) PST files of D:\PST" -Unit 'file'
+    $t0 = [datetime]::UtcNow.AddHours(-9.4)
+    $ev = { param($k, $min, $f) $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt $k ($t0.AddMinutes($min)) $f) }
+    $id = if ($check) { 'check' } else { 'before' }
+    $steps = @(@{ id = $id; title = 'Check the files' }); if (-not $check) { $steps += @{ id = 'write'; title = 'Write the repaired copies' } }
+    & $ev 'plan' 0 @{ steps = $steps }
+    if (-not $Outcome) {
+        foreach ($r in @(@('D:\PST\Finance\henrietta.mueller\old-mail.pst', 'Damaged', '14 errors, 3 warnings'), @('D:\PST\Finance\megan.bowen\current.pst', 'InUse', 'the file is open in another program'), @('D:\PST\Legal\grady.archie\contracts-1999.pst', 'OldFormat', 'the ANSI format of Outlook 97 to 2002'))) {
+            & $ev 'item' 300 @{ step = $(if ($check) { 'check' } else { 'write' }); key = $r[0]; state = 'left-out'; msg = $r[2]; detail = $r[1] }
+        }
+        foreach ($m in 520..560) {
+            & $ev 'step' $m @{ id = $id; state = 'running'; done = 700 + $m - 520; total = 1240; bytes = [long](1.7TB + ($m - 520) * 5.8GB); bytesTotal = [long](3.1TB); msg = 'Sales\lynne.robbins\archive-2021.pst' }
+            if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 340 + (($m / 5) % 6) * 4 } }
+        }
+        return $run
+    }
+    & $ev 'step' 560 @{ id = $id; state = 'done'; done = 1240; total = 1240 }
+    $inUse = @('D:\PST\Finance\megan.bowen\current.pst', 'InUse', 'the file is open in another program')
+    $old = @('D:\PST\Legal\grady.archie\contracts-1999.pst', 'OldFormat', 'the ANSI format of Outlook 97 to 2002')
+    $rows = switch ($Outcome) {
+        'checked' { @('D:\PST\Finance\henrietta.mueller\old-mail.pst', 'Damaged', '14 errors, 3 warnings'), @('D:\PST\Sales\diego.siciliani\archive-2016.pst', 'Damaged', '2 errors'), @('D:\PST\Sales\lynne.robbins\archive-2021.pst', 'Damaged', 'the header of the file is damaged'), $inUse, $old }
+        'repaired' { @('D:\PST\Sales\lynne.robbins\archive-2021.pst', 'NotRepaired', 'not enough disk space in E:\PST-repaired for the repaired copy: 47.8 GB are needed, 12.4 GB are free'), $inUse, $old }
+        default { }
+    }
+    foreach ($r in $rows) { & $ev 'item' 564 @{ step = $(if ($check) { 'check' } else { 'write' }); key = $r[0]; state = 'left-out'; msg = $r[2]; detail = $r[1] } }
+    if (-not $check) { & $ev 'step' 565 @{ id = 'write'; state = 'done'; done = 3; total = 3 } }
+    $counts = switch ($Outcome) {
+        'checked' { @{ files = 1240; clean = 1235; damaged = 3; inUse = 1; oldFormat = 1; report = 'D:\MailboxTransfer\checks\PST-5a1c09be\pst-check.csv' } }
+        'repaired' { @{ files = 1240; clean = 1235; repaired = 2; notRepaired = 1; inUse = 1; oldFormat = 1; report = 'E:\PST-repaired\pst-repair.csv'; destination = 'E:\PST-repaired' } }
+        default { @{ files = 1240; clean = 1237; repaired = 3; report = 'E:\PST-repaired\pst-repair.csv'; destination = 'E:\PST-repaired' } }
+    }
+    $left = $Outcome -ne 'clean'
+    & $ev 'result' 566 @{ exit = $(if ($left) { 1 } else { 0 }); complete = $true; counts = $counts; next = 'done'; reason = $(if (-not $left) { '' } elseif ($check) { 'errors' } else { 'refused-files' }) }
+    return $run
+}
+
+function Initialize-MbtGuiScenarioFolder {
+    <# The repair of a folder of PST files, on one of its pages. -Check: only the check. #>
+    param([string]$Page, [switch]$Check)
+    $s = $script:Gui.S
+    $s.Task = 'repair'; $s.Sel = 'repair'; $s.RpKind = 'folder'; $s.RpDo = $(if ($Check) { 'check' } else { 'repair' }); $s.RpPath = 'D:\PST'; $s.RpDest = 'E:\PST-repaired'
+    $s.Step = Get-MbtGuiScenarioStep 'repair' $Page
+    Start-MbtGuiPstCount
 }
 
 function Show-MbtGuiRunScenario {
@@ -387,6 +453,31 @@ function Show-MbtGuiResumeScenario {
     Show-MbtGuiPage
 }
 
+function Initialize-MbtGuiScenarioMany {
+    <# The list of twelve mailboxes, connected as the application, on one page of the task: an import of PST files into the archives, or an export (-Export). #>
+    param([Parameter(Mandatory)][string]$Page, [switch]$Export)
+    $g = $script:Gui; $s = $g.S
+    Initialize-MbtGuiScenarioSignIn
+    $s.Task = 'many'; $s.Sel = 'many'; $s.AuthMode = 'app'; $s.MnCsv = 'D:\pst\list.csv'; $s.MnOut = 'D:\Exports'; $s.MnLoc = 'Archive'
+    $s.MnWhat = $(if ($Export) { 'export' } else { 'import' }); $s.MnName = $(if ($Export) { 'Paris office - export' } else { 'Paris office - import' })
+    $g.Engine.State.ListId = ''
+    $s.Step = Get-MbtGuiScenarioStep 'many' $Page
+    Read-MbtGuiManyList
+}
+
+function Show-MbtGuiManyRunScenario {
+    <# The run of the list after some readings of its progress, and held there. #>
+    param([int]$Tick, [switch]$Export, [switch]$Stop)
+    $g = $script:Gui
+    Initialize-MbtGuiScenarioMany -Page 'mnPlan' -Export:$Export
+    Start-MbtGuiManyRun
+    $g.Run.Started = [datetime]::UtcNow.AddMinutes(-212)
+    $g.S.MnRan = $true; $g.S.MnFrom = 0.0
+    $g.Engine.State.ListId = $g.Job.Id; $g.Engine.State.ListTick = $Tick - 1; $g.Engine.State.ListStop = [bool]$Stop
+    Read-MbtGuiManyProgress
+    $g.MnNext = [datetime]::MaxValue
+}
+
 function Set-MbtGuiScenario {
     <# Puts the window in a state. Names: Get-MbtGuiScenarioName. #>
     param([Parameter(Mandatory)][string]$Name)
@@ -408,6 +499,20 @@ function Set-MbtGuiScenario {
     Close-MbtGuiDialog
     switch ($Name) {
         'Start' { $s.Step = 1; Show-MbtGuiPage }
+        'ManyFromEmpty' { $s.Task = 'many'; $s.Sel = 'many'; $s.AuthMode = 'app'; $s.Step = (Get-MbtGuiScenarioStep 'many' 'mnFrom'); Show-MbtGuiPage }
+        'ManyFromProblems' { $g.Engine.State.ListWrong = $true; Initialize-MbtGuiScenarioMany -Page 'mnFrom'; $g.Engine.State.ListWrong = $false }
+        'ManyFrom' { Initialize-MbtGuiScenarioMany -Page 'mnFrom' }
+        'ManyFromExport' { Initialize-MbtGuiScenarioMany -Page 'mnFrom' -Export }
+        'ManyTo' { Initialize-MbtGuiScenarioMany -Page 'mnTo'; Show-MbtGuiPage }
+        'ManyToExport' { Initialize-MbtGuiScenarioMany -Page 'mnTo' -Export; Show-MbtGuiPage }
+        'ManyPlan' { Initialize-MbtGuiScenarioMany -Page 'mnPlan'; $s.Confirmed = $true; Show-MbtGuiPage }
+        'ManyPlanExport' { Initialize-MbtGuiScenarioMany -Page 'mnPlan' -Export }
+        'RunMany' { Show-MbtGuiManyRunScenario -Tick 9 }
+        'RunManyExport' { Show-MbtGuiManyRunScenario -Tick 9 -Export }
+        'DoneManyStopped' { Show-MbtGuiManyRunScenario -Tick 9 -Stop; Complete-MbtGuiManyRun }
+        'DoneMany' { Show-MbtGuiManyRunScenario -Tick 60; Complete-MbtGuiManyRun }
+        'DoneManyExport' { Show-MbtGuiManyRunScenario -Tick 60 -Export; Complete-MbtGuiManyRun }
+        'ResumeMany' { $g.Engine.State.ListId = ''; $s.AuthMode = 'app'; Open-MbtGuiManyResume ([pscustomobject]@{ Batch = 'Paris office - import' }) }
         'StartImport' { $s.Step = 1; $s.Sel = 'import'; Show-MbtGuiPage }
         'StartJobs' { $s.Step = 1; Show-MbtGuiPage }
         'JobDelete' { $s.Step = 1; Show-MbtGuiPage; Show-MbtGuiJobDelete (@(@(& $g.Engine.Jobs $s.WorkFolder) | Where-Object { $_.Name -eq '20261110-0915-mailcopy-9b1c' })[0]) }
@@ -454,10 +559,51 @@ function Set-MbtGuiScenario {
         'RepairFromClean' { $script:FakePstState = 'clean'; $s.Task = 'repair'; $s.Sel = 'repair'; $s.Step = (Get-MbtGuiScenarioStep 'repair' 'rpFrom'); $s.RpPath = 'D:\PST\contoso-archive-2019.pst'; Start-MbtGuiPstCheck; $script:FakePstState = 'damaged' }
         'RepairTo' { Set-MbtGuiScenario 'RepairFromDamaged'; $s.Step = (Get-MbtGuiScenarioStep 'repair' 'rpTo'); $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiPage }
         'RepairPlan' { Set-MbtGuiScenario 'RepairFromDamaged'; $s.Step = (Get-MbtGuiScenarioStep 'repair' 'rpPlan'); $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiPage }
+        'DoneRepairErrors' { $s.RpPath = 'D:\PST\contoso-archive-2019.pst'; $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioDone repair partial -Reason errors-remain -Count @{ recovered = 1102; partial = 88; lost = 13; levelUsed = 'Rebuild'; before = @{ errors = 61; warnings = 5 }; after = @{ errors = 2; warnings = 0 } }) }
+        'RepairFolderFrom' { Initialize-MbtGuiScenarioFolder -Page 'rpFrom' }
+        'RepairFolderTo' { Initialize-MbtGuiScenarioFolder -Page 'rpTo' }
+        'RepairFolderToCheck' { Initialize-MbtGuiScenarioFolder -Page 'rpTo' -Check }
+        'RepairFolderPlan' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan' }
+        'RunRepairFolder' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun) }
+        'DoneCheckFolder' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan' -Check; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun -Outcome checked) }
+        'DoneRepairFolder' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun -Outcome repaired) }
+        'DoneRepairFolderClean' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun -Outcome clean) }
         'DoneRepair' { $s.RpPath = 'D:\PST\contoso-archive-2019.pst'; $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioDone repair complete) }
         'Open' { $s.Task = 'open'; $s.Sel = 'open'; $s.Step = (Get-MbtGuiScenarioStep 'open' 'opFrom'); $s.OpSrc = 'pst'; $s.OpPath = 'D:\PST\archive-2019.pst'; Open-MbtGuiSource -Use open; Open-MbtGuiFirstFolder 'open' }
         'ImportFromChoice' { Set-MbtGuiScenario 'ImportFrom'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; Show-MbtGuiPage }
         'ImportPlanChoice' { Set-MbtGuiScenario 'ImportTo'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; $s.Step = (Get-MbtGuiScenarioStep 'import' 'imPlan'); Show-MbtGuiPage }
+        'ImportToMore' { Set-MbtGuiScenario 'ImportTo'; $s.ImSrc = 'pst'; $s.TgtLoc = 'Archive'; $s.ImAgain = $true; $s.ImSkipTwins = $true; $s.ImRepair = $false; $s.ImNoLimit = $true; Show-MbtGuiPage }
+        'ImportFromDamaged' {
+            Set-MbtGuiScenario 'ImportFrom'; $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\damaged-2019.pst'; $s.ImInfo = $null
+            Open-MbtGuiSource -Use import
+        }
+        'ImportPlanDamaged' {
+            Set-MbtGuiScenario 'ImportFromDamaged'; Initialize-MbtGuiScenarioSignIn; $s.TgtLoc = 'Archive'; $s.TgtMode = 'new'; $s.TgtName = 'Imported damaged-2019 2026-11-12'
+            $s.Step = (Get-MbtGuiScenarioStep 'import' 'imPlan'); Show-MbtGuiPage
+            $script:Gui.PlanRun = New-MbtGuiScenarioDone import complete -Count @{ filesToRepair = 1 }
+            Show-MbtGuiPage
+        }
+        'ImportPlanAgain' {
+            Set-MbtGuiScenario 'ImportPlan'
+            $script:Gui.PlanRun = New-MbtGuiScenarioDone import complete -Count @{ present = 9740; duplicates = 312; filesImportedBefore = 1 }
+            Show-MbtGuiPage
+        }
+        { $_ -in 'DoneImportAgain', 'DoneImportRepaired', 'DoneImportDamaged', 'DoneImportLeftOut', 'DoneImportOneLeftOut', 'DoneImportInUse', 'DoneImportFull', 'DoneImportLimit' } {
+            $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\archive-2019.pst'; $s.TgtLoc = 'Archive'; $s.TgtMode = 'new'; $s.TgtName = 'Imported archive-2019 2026-11-12'
+            $three = [ordered]@{ 'D:\PST\projects.pst' = 'Damaged'; 'D:\PST\2001.pst' = 'OldFormat'; 'D:\PST\2004.pst' = 'OldFormat' }
+            Show-MbtGuiRunScenario 'import' $(switch ($Name) {
+                    'DoneImportAgain' { New-MbtGuiScenarioDone import complete -Count @{ done = 120; present = 9740; duplicates = 1; filesImportedBefore = 2 } }
+                    'DoneImportRepaired' { New-MbtGuiScenarioDone import complete -Count @{ filesRepaired = 1 } }
+                    'DoneImportDamaged' { New-MbtGuiScenarioDone import leftout -Reason 'damaged-items' -Count @{ filesRepaired = 2; lost = 1; partial = 4 } }
+                    'DoneImportLeftOut' { New-MbtGuiScenarioDone import leftout -Reason 'refused-files' -LeftOut $three -Count @{ duplicates = 312 } }
+                    'DoneImportOneLeftOut' { New-MbtGuiScenarioDone import leftout -Reason 'refused-files' -LeftOut ([ordered]@{ 'D:\PST\projects.pst' = 'Damaged' }) }
+                    'DoneImportInUse' { New-MbtGuiScenarioDone import partial -Reason 'files-in-use' -LeftOut ([ordered]@{ 'D:\PST\projects.pst' = 'Damaged'; 'D:\PST\mailbox.pst' = 'InUse' }) -Count @{ done = 9860; failed = 0; pending = 0 } }
+                    'DoneImportFull' { New-MbtGuiScenarioDone import partial -Reason 'mailbox-full' }
+                    default { New-MbtGuiScenarioDone import partial -Reason 'archive-limit' }
+                })
+        }
+        'DoneCopyMailboxLimit' { Show-MbtGuiRunScenario 'mailcopy' (New-MbtGuiScenarioDone mailcopy partial -Reason 'archive-limit') }
+        'ResumeImportLimit' { Set-MbtGuiScenario 'ResumeImport'; $s.Resume.Info | Add-Member -NotePropertyName Reason -NotePropertyValue 'archive-limit' -Force; Show-MbtGuiPage }
         'DoneImportRefused' { $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\archive-2019.pst'; $s.TgtLoc = 'Archive'; $s.TgtMode = 'new'; $s.TgtName = 'Imported archive-2019 2026-11-12'; Show-MbtGuiRunScenario 'import' (New-MbtGuiScenarioDone import refused) }
         'OpenPreview' {
             Set-MbtGuiScenario 'Open'
@@ -642,10 +788,10 @@ function Initialize-MbtGuiScenarioSignIn {
 }
 
 # SIG # Begin signature block
-# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImGAYJKoZIhvcNAQcCoIImCTCCJgUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAol+D+B3FF1ED1
-# mCA6VHV4kH+zXx0gk2M/Ni5i7bj8r6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBQG8qmM0svxdxu
+# FmdVm+IxqvYsLZt1yeDwCXrCNw/oJ6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -717,28 +863,28 @@ function Initialize-MbtGuiScenarioSignIn {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/zCCF/sCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAKY0AUZ4wo
-# RXK9YZAAoc23Y2Q2pSl4z3sImF7ZiSEFOjANBgkqhkiG9w0BAQEFAASCAgCMPMU+
-# DsvahuDk+GfcFxwIrR4iddcasIvsIsujv1xjme9ZrFOOFz3JRPJ0Ae61YOowZsFR
-# BJkphceh02DVEkYxnEiEUnAdFzw0rzUCVJ6M7kpGzyP2QbeFotKn7jjTcxOCrRT4
-# wTAMAQ/78oz7C1bUgRgNtwiB8+ZV4JVqw3z0lcuT/Y8azh1w2z6VOHgrRMCBTGIX
-# rsMeQCmUTJbvCm2b51eNH5BSw8COVPJ1R3u3EmzoK2zYz2YdvMR02cMqJ1l7asJv
-# zDXnE9qmEPsVubPSj0CY60p8ZqBZZn+VLG0PIYUQuveE1gw3LwPi8xTF6c0jrltk
-# lXkZ2oG143pMQpbICjhiloDsiSZtRFsJmScZFpTZsdwNhUjr7ckwhYAURodk4mRD
-# uHXFDNYfB14Tme2/caNJ/acUiNM70SetqXGXCnoaSzalKOkVY4Ln49AHPSXxo4SU
-# Kq7n+/Ofs2G8QgDouk1E/V5vBkvM5mWknk4+oAxUncQ0Bf4nZl1M0LcaGH1GQxUC
-# +4w8FxhmO5lgAsAg/7cceo2FwsxmlTWxorwJbXejNotoxGXKj4w3cegajyQUQlVq
-# zVtEGX/hWfhECZ0YqfX7AC32IY20Ydu0xNyoBuTnpwCcXJcVlUSr5mcDjMFynfEP
-# QEAY5z9+0OKEn32/Jdbw22Mf0VKliosWtT9IM6GCFLswghS3BgorBgEEAYI3AwMB
-# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBAi3cPQHy5
+# 1Y087e9zrDOQQbatnb8fGIh4ZwiZpgQX/jANBgkqhkiG9w0BAQEFAASCAgCmpM0V
+# SFYlO9GDxhWZ7nmxMmR5vjEWDqNvDngOmFoHuEKOdi6NSLLZq8xQXYv9MLESiStY
+# 4lbWR7PpbREV+sXXeg4x/rc1/sx4eBJDXiybEGlmTpE3Vs3G0v1Xi3hcKk/F7PbU
+# 32WUZegVGUUta/sbMsC2siljkYY/cwq1z1NlQ8M7aucagjVA2nfF1jg2NLKCAuuN
+# t2/bIhmkwLiVgY4G0hTxO4SOpoXSRNHZHOu2sbME57TCJ9M0FyN5DSAo1OVDul88
+# bpV9XoOrCG+e+7phx5FANXR1ENbdWqMLkqBc8fABhT7WLa6e2i08jFRJg6qbvBpd
+# JD97r7SR+V1l3NhQoFm/5F4TQZM9PxMRUS4zbNEo/rhA/ZZheAbo5msMv6+9xz3b
+# 1luRFsTzHYdJsuU5SSWToFC8UZ3U9SLGCSZdVTdXnJJuofvSyA6eBKIHhnD0Eddl
+# XgVYvsQwVZUhFSjATxLB5zZUk0Cseq53pJY4PekLEUEzAowtHAtnNTCaI9qqNN6F
+# xI43x3RYyK5jDPb1fpRI43R8jtJJ6zkjOtFB+HsaZMDTdEs1mll8/ZekyedHpA62
+# hbqUYF2PCntXE+Qf81Jz6Ox1VoxX+1e0dxzFcC8jYuNMTnBE5a6MNXAwTpya3Wnr
+# KDiUJ5R9AIQU6NGxfQeP4d3BXC56hMchiEcUNaGCFLwwghS4BgorBgEEAYI3AwMB
+# MYIUqDCCFKQGCSqGSIb3DQEHAqCCFJUwghSRAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgPHsr629/5QHvbZ5s7LT5lNb52QSckwVwdL8+brRutWwCCB7hxn7yAtWb
-# GA8yMDI2MTIyOTA4MjkwNVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgPNgbCYgVpM56Hd6Ltf3/TZDpSY4LVJPOYoQhHKmVYHwCCD9LPLH0QaK+
+# GA8yMDI2MTIzMDE5NDc0MVowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -832,18 +978,18 @@ function Initialize-MbtGuiScenarioSignIn {
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVzCCAlMCAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyOTA1WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgxzHJ0iPIv5uiQ5adK8Yaxgz3/9FJ
-# bOtXfcpykDdfpk0wgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzQxWjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgmFGxftHPD77txaR/Gfwp6sm66l3A
+# hTGuFqfeUPUVmFgwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIH3Q8p9z0vG3
-# r4FVjoRRzrqAss2f6A0DnwxntimhtfZiAiEAzc0B++hm3mC86jMgmxZoBz3/BYsL
-# gBqUjWQ14DmGQMc=
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRIMEYCIQD6LXGkwP8b
+# p74yISKMaqYtYFsIGbbGTuhvx71PJsKpFAIhAOrL4GLxBQU6Hz/l/zglUhfMf6Gl
+# yVbzxk875QMbaM2I
 # SIG # End signature block

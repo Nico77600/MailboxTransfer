@@ -74,7 +74,7 @@ Describe 'Configuration: Tenant, and Lab as the name it had' {
 
 Describe 'Configuration: what the console shows on the Setup page' {
     BeforeAll {
-        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
+        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
         $script:GuiRoot = $script:Package
         $script:Engine = $null
     }
@@ -171,6 +171,13 @@ Describe 'Configuration: what the console shows on the Setup page' {
         $late.Text | Should -Match 'use a code instead'
         $late.Tech | Should -Match '5 minutes'
     }
+    It 'a damaged PST whose repair is turned off, or failed, is said in the words of the console' {
+        $off = ConvertTo-MbtGuiMessage 'Nothing was imported. The PST file D:\PST\a.pst is damaged (Header CRC mismatch). Run again without -NoRepair to import from a repaired copy (the file itself is never modified).'
+        $off.Text | Should -Match 'its repair is turned off.*tick Repair a damaged PST file'
+        $off.Text | Should -Not -Match '-NoRepair'
+        $failed = ConvertTo-MbtGuiMessage 'Nothing was imported. The PST file D:\PST\a.pst is damaged (Header CRC mismatch). It could not be repaired: no message could be read from it.'
+        $failed.Text | Should -Be 'This PST file is damaged, and it could not be repaired. No message could be read from it.'
+    }
     It 'a configuration file that cannot be read is a red light, not a crash' {
         $file = Join-Path $TestDrive 'setup-bad.psd1'
         Set-Content -LiteralPath $file -Encoding UTF8 -Value "@{ Tenant = @{ Nonsense = 1 } }"
@@ -204,7 +211,7 @@ Describe 'PowerShell minimum: 7.6 for the console and the command line' {
         $cmd | Should -Match 'winget upgrade Microsoft\.PowerShell'
     }
     It 'the first light of the Setup page asks for PowerShell 7.6 or later, and the running PowerShell satisfies it' {
-        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
+        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
         $script:GuiRoot = $script:Package
         $engine = New-MbtGuiRealEngine -PackageRoot $script:Package -EntryScript (Join-Path $script:Package 'Invoke-MailboxTransfer.ps1') -WorkFolder $TestDrive
         $light = @((& $engine.Readiness).Lights | Select-Object -First 1)

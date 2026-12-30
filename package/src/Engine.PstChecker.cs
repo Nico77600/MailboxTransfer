@@ -67,6 +67,9 @@ namespace MailboxTransfer
         public System.Threading.CancellationToken Cancellation;
     }
 
+    /// <summary>What a PST file is for the tool: ready, to repair, in the ANSI format of Outlook 97 to 2002, open in another program, or not readable at all.</summary>
+    public enum PstFileState { Clean, Damaged, OldFormat, InUse, Unreadable }
+
     public sealed class PstCheckReport
     {
         public string Path;
@@ -81,6 +84,24 @@ namespace MailboxTransfer
         public bool Ok { get { return Errors == 0; } }
         /// <summary>0 no finding above Info, 2 warnings only, 1 errors (same convention as the other modes of the tool).</summary>
         public int ExitCode { get { return Errors > 0 ? 1 : Warnings > 0 ? 2 : 0; } }
+
+        public PstFileState State
+        {
+            get
+            {
+                if (CountByCode.ContainsKey("FILE-IN-USE")) return PstFileState.InUse;
+                if (CountByCode.ContainsKey("HDR-ANSI")) return PstFileState.OldFormat;
+                if (CountByCode.ContainsKey("FILE-OPEN") || CountByCode.ContainsKey("HDR-SHORT")) return PstFileState.Unreadable;
+                return Errors > 0 ? PstFileState.Damaged : PstFileState.Clean;
+            }
+        }
+
+        /// <summary>The result in one line: clean, the number of warnings, or the number of errors with the first ones.</summary>
+        public string InShort()
+        {
+            if (Errors == 0) return Warnings == 0 ? "clean" : Warnings + " warning(s)";
+            return Errors + " error(s): " + string.Join("; ", Findings.Where(f => f.Severity == PstSeverity.Error).DistinctBy(f => f.Code).Take(3).Select(f => f.Code + " " + f.Message));
+        }
 
         public string Summary()
         {
@@ -200,6 +221,7 @@ namespace MailboxTransfer
                 _len = _fs.Length;
                 Report.FileLength = _len;
             }
+            catch (IOException e) when (PstFileAccess.IsInUse(e)) { Err("NDB", "FILE-IN-USE", "The file is open in another program (Outlook, for instance). Close it there, then try again."); Finish(); return; }
             catch (Exception e) { Err("NDB", "FILE-OPEN", "The file cannot be opened: " + e.Message); Finish(); return; }
             string reserved = FileNaming.ReservedDeviceName(System.IO.Path.GetFileName(_path));
             if (reserved != null)
@@ -824,7 +846,7 @@ namespace MailboxTransfer
                 {
                     _o.Cancellation.ThrowIfCancellationRequested();
                     CheckMessageNode(kv.Key, kv.Value);
-                    if ((++n % 5000) == 0) Progress("messages " + n + " / " + checkedMsgs.Count);
+                    if ((++n % 5000) == 0 && _o.Progress != null) _o.Progress("messages " + n + " / " + checkedMsgs.Count);
                     if (_o.ProgressReport != null && (n % 500) == 0) _o.ProgressReport.Report(new PstProgress { Phase = "messages", Items = n, ItemsTotal = checkedMsgs.Count, BytesTotal = _len });
                 }
                 CheckSubnodeHighWater();

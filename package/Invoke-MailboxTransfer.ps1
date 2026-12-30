@@ -36,7 +36,7 @@
                   printed together; nothing starts while one remains. -OutputPst is then a folder (one <address>.pst for each mailbox) or a .pst name that gets the address added; -StorePath is the folder
                   that holds one export store for each mailbox (default <work folder>\stores\<batch>). The batch is a folder, <work folder>\batches\<batch>\ (batch.json, batch.log, report.html);
                   the same command again, or -ResumeBatch <batch>, skips the complete mailboxes, continues the ones that are not complete (their own job folder: only what is left) and tries the failed ones
-                  again. Sign-in is done once, here; a mailbox never asks for it (-NoPrompt): one that needs it fails with that reason and the batch goes on. A stop request (stop.request in the batch folder,
+                  again, except a finished one whose messages were refused for good or could not be read. Sign-in is done once, here; a mailbox never asks for it (-NoPrompt): one that needs it fails with that reason and the batch goes on. A stop request (stop.request in the batch folder,
                   or -StopFile) or Ctrl+C stops the running mailboxes the way the console does; run the batch again to continue. Exit code: 0 every mailbox complete, 1 the file has problems or a mailbox failed,
                   2 not complete (stopped, or mailboxes left): nothing was lost.
     Import batch  -Mode Import (export stores), ImportPst (PST files) or ImportEml (folders of .eml files) with -MailboxCsv imports a list: one ordinary import job for each line, up to -ParallelMailboxes at a
@@ -50,7 +50,7 @@
                   command (it is not a direct copy: nothing is streamed from one mailbox to the other). The store stays on disk: it is the resume point, the proof of what was read, and it can be
                   imported again (-Mode Import) or opened in the console. The source is given as for an export (-UserPrincipalName, -Mailbox Primary or Archive, -MailboxId, -SelectionFile or -Folder, the
                   period -ReceivedFrom / -ReceivedTo, -IncludeRecoverableItems), the target as for an import (-TargetMailbox Primary or Archive, -TargetMailboxId, -TargetRoot, or the same folder names, -MappingFile).
-                  -WhatIf prints ONE plan for both halves (what is read, the store, where it goes, the time at about 4 GiB per hour per target mailbox, dominated by the import) and creates nothing.
+                  -WhatIf prints ONE plan for both halves (what is read, the store, where it goes, the time at about 1.3 GiB per hour per target mailbox, dominated by the import) and creates nothing.
                   The same command again continues where it stopped: an export half that is complete is not read again (-Force reads the source again to take what arrived since), the import resumes
                   its job (named after the target, the store and the folder, whatever the case) and never creates an item twice. A source and a target that are the same location are refused. Sign-in:
                   delegated, it reads what the signed-in account can read and writes into the mailbox of that account only (the service refuses a delegated write into another person's or a shared mailbox:
@@ -88,11 +88,13 @@
                   of a split PST, name.pst, name-0002.pst, ..., are taken in order as one tree). The folder tree of the PST is recreated below -TargetRoot (container classes
                   kept; the Inbox, Sent Items ... of the PST become subfolders of it and are never merged into the real Inbox unless -MergeWellKnown), -MappingFile maps
                   PST path prefixes to target path prefixes, -PerFileSubfolder gives each file its own subfolder. Each file is checked first with the integrity checker:
-                  a damaged file is refused, unless -Repair (then it is repaired into a temporary copy, the file itself is never modified). Each message is read
+                  a damaged file is repaired into a temporary copy (the file itself is never modified) and left out when that fails, or with -NoRepair. Each message is read
                   from the PST, converted to a FastTransfer stream and sent with importItem; the journal (<TempPath>\pstimport.db, one row per message keyed by file, node
                   id and content fingerprint) lets the same command resume and never create an item twice; an item whose answer is missing is reconciled like in Mode Import.
                   An item that cannot be read, cannot be expressed or is refused by the service is reported with the reason and the run goes on. -WhatIf prints the plan
-                  (files, folders, items, size, estimated duration at about 4 GiB per hour) and creates nothing. Exit codes as Mode Import.
+                  (files, folders, items, size, estimated duration at about 1.3 GiB per hour) and creates nothing. Exit codes as Mode Import.
+                  A register (-RegisterPath) remembers what each PST has given to each mailbox: a PST imported by an earlier job, under any name, is not imported again, and of a
+                  PST that changed since only the new messages are sent. -ImportAgain sends everything once more, -SkipDuplicates leaves out what another PST has given already.
     Mode Browse   Live view of a mailbox BEFORE any export (read only: nothing is written to the store or to the mailbox). Without -Folder: the folder
                   tree with the item count and size of each folder. With -Folder: the rows of that folder, newest first, -Top at a time (subject,
                   sender, To/Cc counts, dates, size, attachments, importance, sensitivity, item class, categories, flag). With -Folder -ItemId: the
@@ -118,9 +120,11 @@
     against the job, and the job is complete only when every row is Done. It also counts what the automatic reconciliation did
     (found created, imported again after a lookup, left ambiguous).
 
-    Mode CheckPst  Checks a PST file (-Path), read only (Test-MbtPst): exit 0 clean, 2 warnings (or stopped), 1 errors.
+    Mode CheckPst  Checks a PST file (-Path), read only (Test-MbtPst): exit 0 clean, 2 warnings (or stopped), 1 errors. With a folder: every PST file of the folder and of its subfolders, and one
+                   report, <TempPath>\pst-check.csv (clean, damaged, open in another program, old ANSI format, unreadable); exit 1 when a file is not clean.
     Mode RepairPst Repairs a PST file (-Path) into a NEW file (-Destination; never overwritten, the original is never changed), at -Level
                   (default Automatic = the level the check recommends, with escalation), see Repair-MbtPst. Exit 0 repaired and clean, 2 stopped or errors remain, 1 error.
+                  With a folder: -Destination is another folder, which gets a repaired copy of each damaged file and the report pst-repair.csv; exit 1 when a file is left that is not clean.
 
     Console contract: -EventsFile writes the events of the job as JSON lines (docs\MailboxTransfer-Events.md) and status.json beside it; -StopFile is
     a file whose appearance stops the job like Ctrl+C (exit 2, run again to continue); -KeepAwake stops Windows from sleeping by idle while it runs.
@@ -131,13 +135,15 @@
     summary with the message of the service, never exported as empty), a folder could not be listed, an item failed, or the run was stopped. Run the same
     command again (later, for a deferred folder): it does only what is left.
     Exit code (Mode Import and ImportPst): 0 the job is complete (every row Done); 1 an error stopped the run; 2 the job is not complete but only
-    Pending / Failed rows remain (run the same command again); 3 the job holds Unknown rows (with the automatic reconciliation: several
+    Pending / Failed rows remain (run the same command again; reason 'mailbox-full' or 'archive-limit': once the mailbox has room; reason 'files-in-use', ImportPst: once the PST files are closed in the other program); 3 the job holds Unknown rows (with the automatic reconciliation: several
     items could be the one, or -ReconcileRounds lookups were not enough; they are never replayed by themselves: settle them with
     -Mode Status -Unknown -Check, then run again). Other modes: 0, or 1 on error.
     Mode ImportPst has one more case of exit code 1: the job is FINISHED (every row is Done or Refused) but some items were refused for good, and the result says
     reason 'refused-items' (not an error: there is nothing to run again). A Refused item is final: the service refuses its content (HTTP 400, 413, 415, 422), it
     cannot be read from the PST or expressed as a FastTransfer stream, or it failed with nothing created on every attempt allowed (-MaxAttempts). They are listed one
-    per line, with the reason, in <TempPath>\<JobName>-not-imported.csv. Order of the codes: 3, then 2, then 1, then 0.
+    per line, with the reason, in <TempPath>\<JobName>-not-imported.csv. Reason 'refused-files': the job is finished for the files that can be read, and others were left out (a repair
+    that failed, the old ANSI format, unreadable); they are in the same list. Reason 'damaged-items': everything that can be read is imported, but a damaged file held messages that the
+    repair could not read, or only in part; same list (states Lost and Partial). Order of the codes: 3, then 2, then 1, then 0.
     Exit code (Mode Copy): the codes of the import, for the whole job: 0 the export half is complete and every row of the import is Done; 1 an error stopped it, or the CSV file / the request was refused (nothing was read);
     2 not complete but nothing was lost: a stop, an export half that left items (a failed item, a deferred folder, which does not stop the import of what was read) or Pending / Failed rows: run the same command again;
     3 the import holds Unknown rows (settle them with -Mode Status -Unknown -Check, then run again).
@@ -192,7 +198,7 @@
     A store holds one copy of one source: another choice never lands in it (it is refused), and the same source copied into two targets shares the one store.
 
 .PARAMETER PstPath
-    ImportPst: the PST file(s) to import, or a folder holding them (split parts in order). ExportEml: the one PST to read the messages from. ExportPst: the PST file(s) to copy from
+    ImportPst: the PST file(s) to import, or a folder holding them (split parts in order). The first file of a split PST brings its other parts (name.pst, then name-002.pst, name-003.pst...). ExportEml: the one PST to read the messages from. ExportPst: the PST file(s) to copy from
     (instead of a store): the chosen folders and messages (-IncludeFolder, -ExcludeFolder, -IncludeItemFile; none: everything) are written into new PST files at -OutputPst, split at
     -PstMaxSizeGB, each file checked unless -SkipCheck; the source is only read, a stopped copy leaves no file. Exit 0 finished, 1 error or a file with check errors or messages that
     could not be copied (the copy is finished, reason 'refused-items'), 2 stopped.
@@ -204,7 +210,11 @@
     ImportPst: each PST file gets its own subfolder (named after its store) below -TargetRoot.
 
 .PARAMETER Repair
-    ImportPst: a PST file that has errors is repaired (-RepairLevel Recompute, Rebuild or Salvage; -KeepDamagedAttachments) into a temporary copy in <TempPath>\pstimport-work and the copy is imported; without it the file is refused. -NoCheck skips the integrity check.
+    ImportPst: a damaged PST file is repaired into a temporary copy and the copy is imported. This is the default: the parameter is there for the commands that already have it.
+
+.PARAMETER NoRepair
+    ImportPst: a damaged PST file is left out, with its reason, instead of being repaired (-RepairLevel, -KeepDamagedAttachments) into a temporary copy in <TempPath>\pstimport-work. The copy
+    needs the size of the file and 1 GB more on that disk; it is deleted once every item of the file is settled. A file that cannot be repaired is left out too.
 
 .PARAMETER SourceMailbox
     Import: which mailbox of the store to import from (Primary or Archive); needed when the store holds both.
@@ -241,6 +251,24 @@
 .PARAMETER JobName
     Import, Copy: the name of the import job in the store (default import). Running again with the same name resumes it. A copy derives copy-<12 digits> from the target, its Location, the store, the folder and the source, whatever the case,
     so that the same copy never creates an item twice.
+
+.PARAMETER ArchiveStopGB
+    Import, ImportPst, Copy, into an archive of Exchange Online: the import stops once the archive holds this many GB, Recoverable Items included (default 95; exit code 2, reason 'archive-limit'). Exchange starts to
+    expand an archive at 90 GB and needs up to 30 days, and an archive that reaches its quota (100 or 110 GB) refuses everything: the same command run again later sends the rest. 0 removes the limit; the import then
+    stops when Exchange says that the archive is full (reason 'mailbox-full'), and nothing is refused or lost either way. An import of less than 1 GB is not measured. In an import list, the ArchiveStopGB column
+    gives a line its own value.
+
+.PARAMETER RegisterPath
+    ImportPst: the folder of the register (default <work folder>\register), which remembers what each PST has given to each mailbox. When several computers import into the same mailboxes, give
+    all of them the same shared folder, which each one can write to: a PST that one of them imported is then not imported again by another one, and two computers never import the same PST into the
+    same mailbox at the same time. It holds the paths of the files, the names of the computers, dates and counts, never a subject nor a content.
+
+.PARAMETER ImportAgain
+    ImportPst: sends again what an earlier job has put in the mailbox, for instance because it was deleted there. A job that is continued does not send its own items twice.
+
+.PARAMETER SkipDuplicates
+    ImportPst: a message that is also in another PST imported into this mailbox is not sent. Without it, it is sent, and the number of these messages is shown. Two messages are the same one when
+    their class, subject, dates, attachments and message id are the same (without a message id: the search key and the last change), in any folder.
 
 .PARAMETER ReconcileRounds
     Import: how many times an item may be looked up and imported again before it is left Unknown (default 3, 1 to 20).
@@ -439,10 +467,11 @@
     With -RemoveJob, for a copy that is complete: the copy store (the folder of items read from the source mailbox) goes with the job, when it is in the stores folder of the work folder and no other job that is not finished uses it. Refused when the copy is not complete.
 
 .PARAMETER Path
-    CheckPst, RepairPst: the PST file.
+    CheckPst, RepairPst: the PST file, or a folder: all its PST files are checked (repaired), subfolders included, with one report.
 
 .PARAMETER Destination
-    RepairPst: the new file (never overwritten; a Windows device name such as aux.pst is refused).
+    RepairPst: the new file (never overwritten; a Windows device name such as aux.pst is refused). With a folder in -Path: the folder of the repaired copies, outside the first one; only the damaged files have one, with
+    the same name and the same subfolder.
 
 .PARAMETER Level
     RepairPst: Automatic (default), Recompute, Rebuild or Salvage.
@@ -526,8 +555,8 @@
     Export, Copy: size of the items asked in one export request, in MiB (default 200). A large item is asked alone.
 
 .PARAMETER RepairLevel
-    ImportPst with -Repair, RepairPst: how deep the repair goes. Recompute: counters and checks only. Rebuild (default): the indexes are rebuilt from the data.
-    Salvage: also takes what can be read of damaged messages.
+    ImportPst: the level the repair of a damaged file begins with; it goes on with the next one when that level cannot read the file. Recompute: counters and checks only.
+    Rebuild (default): the indexes are rebuilt from the data. Salvage: also takes what can be read of damaged messages.
 
 .PARAMETER NoCheck
     ImportPst: does not check the PST before importing it (quicker for a file that was just checked with -Mode CheckPst).
@@ -548,7 +577,8 @@
     ImportEml: the imported messages are unread (default: read, as an archive usually is).
 
 .PARAMETER NoResume
-    ExportEml, ImportEml: starts again from the beginning instead of skipping what the state file of the folder says is already done.
+    ExportEml, ImportEml: starts again from the beginning instead of skipping what the state file of the folder says is already done. CheckPst, RepairPst of a folder: reads again the files an earlier run
+    already checked, and writes again the copies it repaired.
 
 .PARAMETER NoTransportHeaders
     ExportEml: does not write the transport headers kept by the mailbox (Received:, the authentication results ...) into the .eml files.
@@ -650,7 +680,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.2
+    Version : 1.7.0
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -715,6 +745,7 @@ param(
     [ValidateSet('Imported', 'NotImported')][string]$ResolveEml,
     [string[]]$EmlFile,
     [switch]$Repair,
+    [switch]$NoRepair,
     [ValidateSet('Recompute', 'Rebuild', 'Salvage')][string]$RepairLevel = 'Rebuild',
     [switch]$KeepDamagedAttachments,
     [switch]$NoCheck,
@@ -723,6 +754,10 @@ param(
     [switch]$NoAutoReconcile,
     [ValidateRange(0, 86400)][double]$ReconcileDelaySeconds = 300,
     [ValidateRange(1, 20)][int]$ReconcileRounds = 3,
+    [ValidateRange(0, 100000)][double]$ArchiveStopGB = 95,
+    [string]$RegisterPath,
+    [switch]$ImportAgain,
+    [switch]$SkipDuplicates,
 
     [ValidateRange(0, 100000)][int]$Top = 20,
     [string[]]$ItemId,
@@ -1314,6 +1349,9 @@ if (-not $LogFolder) { $LogFolder = if ($env:MAILBOXTRANSFER_LOG_FOLDER) { $env:
 $logPath = $null
 try { $logPath = Start-MbtLog -Directory $LogFolder } catch { Write-Warning "No log file ($LogFolder): $($_.Exception.Message)" }
 $runClock = [Diagnostics.Stopwatch]::StartNew()
+# CheckPst and RepairPst take a file, or a folder with its subfolders
+$pstFolder = $Mode -in 'CheckPst', 'RepairPst' -and $Path -and (Test-Path -LiteralPath $Path -PathType Container)
+$pstCheckList = [IO.Path]::GetFullPath((Join-Path $TempPath 'pst-check.csv'))
 $bannerSubtitle = switch ($Mode) {
     'Export' { if ($batchMode) { 'Exports the mailboxes of a list, one job each' } else { 'Exports a mailbox to a verified local store, then to PST files if asked' } }
     'ExportPst' { 'Writes PST files from an export store, or from chosen folders of a PST' }
@@ -1324,8 +1362,8 @@ $bannerSubtitle = switch ($Mode) {
     'ImportEml' { if ($batchMode) { 'Imports .eml folders into the mailboxes of a list (only adds items)' } else { 'Puts .eml files into a mailbox (only adds items)' } }
     'Browse' { 'Looks inside a mailbox, read only' }
     'Status' { 'Shows the state of an export store and of its import jobs' }
-    'CheckPst' { 'Checks a PST file, read only' }
-    'RepairPst' { 'Writes a repaired copy of a PST file; the original is never changed' }
+    'CheckPst' { if ($pstFolder) { 'Checks every PST file of a folder, read only' } else { 'Checks a PST file, read only' } }
+    'RepairPst' { if ($pstFolder) { 'Repairs the damaged PST files of a folder into copies' } else { 'Writes a repaired copy of a PST file; the original is never changed' } }
 }
 # A single job started from the command line is a job like the ones of the console: its folder (events, status.json, request.json with this command and the folder it runs in) is in the work folder,
 # so that the console lists it and -ResumeJob continues it. The same command again continues the job of that command while it is not complete.
@@ -1391,20 +1429,45 @@ function Get-CliJobName {
     return ''
 }
 # The card that ends every run: what happened (exit code rule: 3 uncertain items, 2 resumable, 1 error or items refused for good, 0 complete), the counts, the log, what to do next.
+function Get-ArchiveStop {
+    # The size limit of the target of an import: only an archive of Exchange Online has one.
+    param([string]$Kind)
+    if ($Kind -ne 'Archive' -or $onPremTarget) { return 0 }
+    if ($ArchiveStopGB -eq 0) { Write-MbtItem WARN 'no size limit for this archive (-ArchiveStopGB 0): the import stops when Exchange says that it is full' }
+    return $ArchiveStopGB
+}
+
+function Get-RegisterFolder {
+    # What each PST has given to each mailbox (-Mode ImportPst): one folder for every job of the work folder, unless -RegisterPath names another one.
+    if ($RegisterPath) { return [IO.Path]::GetFullPath($RegisterPath, (Get-Location).ProviderPath) }
+    return [IO.Path]::Combine($(if ($WorkFolder) { [IO.Path]::GetFullPath($WorkFolder, (Get-Location).ProviderPath) } else { Get-MbtDefaultWorkFolder }), 'register')
+}
+
 function Write-MbtRunSummary {
     param([int]$ExitCode, [string]$Failure)
+    # a job that went to its end without being clean: what the title and the result say
+    $ended = switch ("$ExitCode $script:reason") {
+        { $_ -in '1 refused-files', '1 refused-items', '1 damaged-items' } { @{ Title = 'some items or files were left out'; Result = 'done, except what could not be read or was refused: the report lists it' } }
+        '1 errors' { if ($pstFolder) { @{ Title = 'some files are not ready to import'; Result = 'every file was checked: the report says what each one needs' } } else { @{ Title = 'the file has errors'; Result = 'checked to the end: the list above says what was found' } } }
+        '2 warnings' { @{ Title = 'warnings only'; Result = 'checked to the end, no error: ready to import' } }
+        '2 errors-remain' { @{ Title = 'errors remain'; Result = 'repaired, except what the check of the copy still reports' } }
+    }
     $meaning = switch ($ExitCode) {
         0 { 'complete' }
-        1 { 'failed or some items were refused for good' }
+        1 { if ($Failure) { 'failed' } else { 'failed, or some items or files were left out' } }
         2 { 'not complete: nothing was lost, run the same command again to continue' }
         3 { 'uncertain items: settle them with -Mode Status -Unknown -Check' }
         default { 'see the messages above' }
     }
-    $status = switch ($ExitCode) { 0 { 'Ok' } 1 { 'Fail' } default { 'Warn' } }
+    if ($ended) { $meaning = $ended.Result }
+    $status = if ($ExitCode -eq 0) { 'Ok' } elseif ($ExitCode -eq 1 -and -not $ended) { 'Fail' } else { 'Warn' }
     $title = switch ($ExitCode) { 0 { "$Mode finished" } 1 { "$Mode failed" } default { "$Mode stopped before the end" } }
+    if ($ended) { $title = "$Mode finished, $($ended.Title)" }
     if ($dryRun -and $ExitCode -eq 0) { $title = "$Mode planned (WhatIf, nothing was written)" }
-    $values = [ordered]@{ Result = @($(if ($ExitCode -eq 0) { 'Ok' } elseif ($ExitCode -eq 1) { 'Fail' } else { 'Warn' }), "exit code $ExitCode - $meaning") }
+    $values = [ordered]@{ Result = @($status, "exit code $ExitCode - $meaning") }
     if ($Failure) { $values.Error = @('Fail', $Failure) }
+    $wait = Get-MbtWaitText -Reason ([string]$script:reason)
+    if ($wait) { $values.Waiting = @('Warn', @($wait.Sentence, $wait.Next)) }
     $parts = @(foreach ($k in ($script:counts.Keys | Sort-Object)) { if ($arrivalPeriod -and $k -in 'kept', 'outsidePeriod', 'withoutDate', 'periodDate', 'periodNote') { continue }; $v = $script:counts[$k]; if ($v -is [ValueType] -or $v -is [string]) { '{0} {1}' -f $k, $(if ($v -is [long] -or $v -is [int]) { Format-MbtNumber $v } else { $v }) } })
     if ($parts) { $values.Counts = @('Store', ($parts -join ', ')) }
     if ($arrivalPeriod -and $script:counts.ContainsKey('outsidePeriod')) {
@@ -1414,12 +1477,13 @@ function Write-MbtRunSummary {
         $values.Period = @('Clock', $periodNote)
     }
     $values.Duration = @('Clock', (Format-MbtDuration $runClock.Elapsed.TotalSeconds))
-    if ($script:next -and $script:next -notin 'done') { $values.Next = @('Plan', [string]$script:next) }
+    if ($script:next -and $script:next -notin 'done' -and -not $pstFolder) { $values.Next = @('Plan', [string]$script:next) }
     $cliName = Get-CliJobName
     $nextSteps = @($script:copyNext | Where-Object { $_ })
-    if ($cliName -and -not $dryRun -and $ExitCode -ne 0 -and -not $script:resultComplete) {
+    if ($cliName -and -not $dryRun -and $ExitCode -ne 0 -and -not $script:resultComplete -and -not $ended) {
         $nextSteps += @("Continue this job: .\Invoke-MailboxTransfer.ps1 -ResumeJob $cliName", 'Running the same command again continues it as well. The console lists it under Continue a job.')
     }
+    if ($pstFolder -and $script:next -eq 'repair') { $nextSteps += 'Repair the damaged files: -Mode RepairPst with the same -Path, and -Destination <another folder> for the copies. The files are not read a second time.' }
     if ($nextSteps.Count) { $values['Next steps'] = @('Plan', $nextSteps) }
     if ($cliName) { $values.Job = @('Folder', $cliName) }
     if ($logPath) { $values.Log = @('Log', $logPath) }
@@ -1494,7 +1558,8 @@ if ($EventsFile) {
         'ImportPst' { @(@{ Id = 'check'; Title = 'Check the PST files' }, @{ Id = 'folders'; Title = 'Create the folders' }, @{ Id = 'send'; Title = 'Send the items' }, @{ Id = 'reconcile'; Title = 'Check the uncertain items' }, @{ Id = 'final'; Title = 'Final check' }) }
         'ExportEml' { @(@{ Id = 'export'; Title = 'Write the .eml files' }) }
         'ImportEml' { @(@{ Id = 'send'; Title = 'Import the messages' }) }
-        'CheckPst' { @(@{ Id = 'check'; Title = 'Check the file' }) }
+        'CheckPst' { @(@{ Id = 'check'; Title = $(if ($pstFolder) { 'Check the files' } else { 'Check the file' }) }) }
+        { $_ -eq 'RepairPst' -and $pstFolder } { @(@{ Id = 'before'; Title = 'Check the files' }, @{ Id = 'write'; Title = 'Write the repaired copies' }); break }
         'RepairPst' { @(@{ Id = 'before'; Title = 'Check the file (before)' }, @{ Id = 'scan'; Title = 'Scan and read what can be read' }, @{ Id = 'write'; Title = 'Write the new file' }, @{ Id = 'after'; Title = 'Check the new file (after)' }) }
         default { @(@{ Id = 'run'; Title = $title }) }
     }
@@ -1683,7 +1748,7 @@ function Get-AskedKind {
     if ($mailboxGiven -or -not $MailboxId) { return $Mailbox }
     $id = ConvertTo-MbtMailboxId -Value $MailboxId -TenantId $TenantId
     $locs = @(Get-MbtMailboxLocation -UserPrincipalName $UserPrincipalName -TenantId $TenantId -Store $store -LocationsFile $LocationsFile -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -SkipGraph -NoSave)
-    $kind = @($locs | Where-Object { $_.MailboxId -ieq $id } | ForEach-Object Kind) | Select-Object -First 1
+    $kind = @($locs | Where-Object { $_.MailboxId -ieq $id } | ForEach-Object { $_.Kind }) | Select-Object -First 1
     if (-not $kind) { throw "-MailboxId $id is not a known location (not in the store, -LocationsFile, -PrimaryMailboxId or -ArchiveMailboxId): say what it is with -Mailbox Primary|Archive|AuxArchive." }
     return $kind
 }
@@ -1928,9 +1993,9 @@ function Invoke-BatchRun {
     }
     $valueOptions = switch ($Mode) {
         'Export' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'NotReadyTrip', 'BatchItems', 'BatchMiB', 'IntervalSeconds', 'Folder', 'PstMaxSizeGB', 'PstMaxSizeMiB', 'ConfigPath' }
-        'Import' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'IntervalSeconds', 'Folder', 'ConfigPath', 'ReconcileDelaySeconds', 'ReconcileRounds' }
-        'Copy' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'NotReadyTrip', 'BatchItems', 'BatchMiB', 'IntervalSeconds', 'Folder', 'ConfigPath', 'ReconcileDelaySeconds', 'ReconcileRounds' }
-        'ImportPst' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'IntervalSeconds', 'ConfigPath', 'ReconcileDelaySeconds', 'ReconcileRounds', 'RepairLevel' }
+        'Import' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'IntervalSeconds', 'Folder', 'ConfigPath', 'ReconcileDelaySeconds', 'ReconcileRounds', 'ArchiveStopGB' }
+        'Copy' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'NotReadyTrip', 'BatchItems', 'BatchMiB', 'IntervalSeconds', 'Folder', 'ConfigPath', 'ReconcileDelaySeconds', 'ReconcileRounds', 'ArchiveStopGB' }
+        'ImportPst' { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'IntervalSeconds', 'ConfigPath', 'ReconcileDelaySeconds', 'ReconcileRounds', 'RepairLevel', 'ArchiveStopGB', 'RegisterPath' }
         default { 'Concurrency', 'MaxAttempts', 'RetryWaitSeconds', 'IntervalSeconds', 'ConfigPath', 'MimeConversion' }
     }
     foreach ($n in $valueOptions) {
@@ -1940,12 +2005,14 @@ function Invoke-BatchRun {
         'Export' { 'SkipInventory', 'IncludeRecoverableItems', 'SeparateAuxArchives', 'SkipCheck', 'Force' }
         'Import' { 'NoAutoReconcile' }
         'Copy' { 'SkipInventory', 'IncludeRecoverableItems', 'NoAutoReconcile', 'Force' }
-        'ImportPst' { 'NoAutoReconcile', 'MergeWellKnown', 'PerFileSubfolder', 'NoCheck', 'Repair', 'KeepDamagedAttachments' }
+        'ImportPst' { 'NoAutoReconcile', 'MergeWellKnown', 'PerFileSubfolder', 'NoCheck', 'Repair', 'NoRepair', 'KeepDamagedAttachments', 'ImportAgain', 'SkipDuplicates' }
         default { 'Unread', 'NoResume' }
     }
     foreach ($n in $switchOptions) {
         if ($boundParameters.ContainsKey($n)) { $pass[$n] = [bool](Get-Variable -Name $n -ValueOnly) }
     }
+    # the imports of the list share the register of the work folder of the batch
+    if ($Mode -eq 'ImportPst' -and ($boundParameters.ContainsKey('RegisterPath') -or -not $pass['RegisterPath'])) { $pass['RegisterPath'] = Get-RegisterFolder }
     if ($Mode -ne 'Export' -and $boundParameters.ContainsKey('MappingFile') -and $Mode -ne 'ImportEml') { $pass['MappingFile'] = [IO.Path]::GetFullPath($MappingFile) }
     # the period applies to every mailbox of the batch: the children get the bounds as written (ISO text), the same ones again when the batch is continued
     foreach ($n in 'ReceivedFrom', 'ReceivedTo') {
@@ -2024,6 +2091,10 @@ function Invoke-BatchRun {
                 return
             }
             $batch.csv = [IO.Path]::GetFullPath($MailboxCsv)
+            if ($Mode -in 'Import', 'ImportPst') {
+                # the size limit of a line can be changed from one run to the next
+                foreach ($r in @($batch.rows)) { $r['archiveStopGB'] = [string](@($csv.Rows | Where-Object { $_.Key -eq [string]$r['key'] })[0].ArchiveStopGB) }
+            }
         } else {
             $batch = New-MbtBatch -Id $id -Csv ([IO.Path]::GetFullPath($MailboxCsv)) -Row $csv.Rows -Option $option -Parallel $parallel -Mode $Mode
         }
@@ -2039,7 +2110,7 @@ function Invoke-BatchRun {
     $batch.parallel = $parallel
     $counts = Get-MbtBatchCount $batch
     Write-MbtStep ("Batch $id")
-    Write-MbtItem INFO ("{0} {1}: {2} complete, {3} to do; {4} at a time; batch folder {5}" -f (Format-MbtNumber $counts.Total), $(if ($Mode -eq 'Export') { 'mailbox' + $(if ($counts.Total -eq 1) { '' } else { 'es' }) } elseif ($Mode -eq 'Copy') { 'cop' + $(if ($counts.Total -eq 1) { 'y' } else { 'ies' }) } else { 'import' + $(if ($counts.Total -eq 1) { '' } else { 's' }) }), (Format-MbtNumber $counts.Complete), (Format-MbtNumber ($counts.Total - $counts.Complete)), $parallel, (Join-Path (Join-Path $work 'batches') $id))
+    Write-MbtItem INFO ("{0} {1}: {2} complete, {3} to do; {4} at a time; batch folder {5}" -f (Format-MbtNumber $counts.Total), $(if ($Mode -eq 'Export') { 'mailbox' + $(if ($counts.Total -eq 1) { '' } else { 'es' }) } elseif ($Mode -eq 'Copy') { 'cop' + $(if ($counts.Total -eq 1) { 'y' } else { 'ies' }) } else { 'import' + $(if ($counts.Total -eq 1) { '' } else { 's' }) }), (Format-MbtNumber $counts.Complete), (Format-MbtNumber $counts.Left), $parallel, (Join-Path (Join-Path $work 'batches') $id))
     Show-MbtBatchPlan -Batch $batch -Limit $(if ($Mode -eq 'Export') { 25 } else { 200 })
     if ($Mode -ne 'Export') {
         $shared = @(@($batch.rows) | Group-Object { ([string]$_.upn).ToLowerInvariant() + '|' + ([string]$_.location).ToLowerInvariant() } | Where-Object { $_.Count -gt 1 })
@@ -2058,13 +2129,13 @@ function Invoke-BatchRun {
         Write-MbtBatchSummary -ExitCode 0 -Batch $batch -WhatIf -Log $logPath -Mode $Mode
         return
     }
-    if ($counts.Complete -eq $counts.Total) { Write-MbtItem OK 'every mailbox of this batch is already complete: nothing to do' }
+    if ($counts.Left -eq 0) { Write-MbtItem OK $(if ($counts.Failed) { 'every mailbox of this batch is finished: nothing to do; the report lists the messages that were refused or could not be read' } else { 'every mailbox of this batch is already complete: nothing to do' }) }
 
     # one sign-in for the whole batch: the account or the application is checked here, and what is cached serves every mailbox silently
-    if ($counts.Complete -lt $counts.Total) {
+    if ($counts.Left -gt 0) {
         if ($batchOnPremSource) {
             # the account of the Exchange Server of the source, checked on the first line that is not complete (each line opens its own mailbox)
-            $firstSource = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
+            $firstSource = @(@($batch.rows) | Where-Object { -not (Test-MbtBatchRowOver $_) })[0]
             if (-not $firstSource) { $firstSource = @($batch.rows)[0] }
             $sourceAddress = if ($Mode -eq 'Copy') { [string]$firstSource.sourceUpn } else { [string]$firstSource.upn }
             $sourceLocation = if ($Mode -eq 'Copy') { [string]$firstSource.sourceLocation } else { [string]$firstSource.location }
@@ -2073,7 +2144,7 @@ function Invoke-BatchRun {
         }
         if ($batchOnPrem) {
             # the account of the Exchange Server, checked on the first line that is not complete (each line opens its own mailbox)
-            $firstRow = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
+            $firstRow = @(@($batch.rows) | Where-Object { -not (Test-MbtBatchRowOver $_) })[0]
             if (-not $firstRow) { $firstRow = @($batch.rows)[0] }
             $firstKind = if ([string]$firstRow.location -eq 'Archive') { 'Archive' } else { 'Primary' }
             Connect-OnPremTarget (ConvertTo-MbtExchangeMailboxId -Address ([string]$firstRow.upn) -Mailbox $firstKind)
@@ -2277,6 +2348,9 @@ try {
                 if ($auxKnown) { Write-MbtItem INFO ("{0} auxiliary archive(s) known: {1}" -f $auxKnown.Count, (($auxKnown | ForEach-Object { "$($_.MailboxId) [$($_.Source)]" }) -join ', ')) }
                 $failures = 0
                 $exported = @{}
+                # the mailboxes whose items the store holds: the counts of the job are what is exported in all, the runs before this one included
+                $sources = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                $countedBefore = @{ done = [long]$script:counts['done']; bytes = [long]$script:counts['bytes'] }
                 $script:resumable = $false
                 $script:periodResults = @()
                 function Invoke-OneExport([string]$Kind, [string]$Id) {
@@ -2299,10 +2373,15 @@ try {
                         $script:counts['periodDate'] = [string]$periodDateNote.Date
                         $script:counts['periodNote'] = [string]$periodDateNote.Text
                     }
-                    $script:counts['done'] = [long]$script:counts['done'] + [long]$r.Result.Exported
+                    foreach ($m in @($Id) + @($r.Result.AuxMailboxes)) { [void]$sources.Add($m) }
+                    $script:counts['done'] = $countedBefore.done; $script:counts['bytes'] = $countedBefore.bytes
+                    foreach ($box in $store.GetMailboxes()) {
+                        if (-not $sources.Contains($box.Id)) { continue }
+                        $held = $store.GetItemStats($box.Id) | Where-Object State -EQ 'Exported'
+                        $script:counts['done'] += [long]$held.Count; $script:counts['bytes'] += [long]$held.StoredBytes
+                    }
                     $script:counts['failed'] = [long]$script:counts['failed'] + [long]$r.Result.Failed
                     $script:counts['deferred'] = [long]$script:counts['deferred'] + [long]$r.Result.FoldersDeferred.Count
-                    $script:counts['bytes'] = [long]$script:counts['bytes'] + [long]$r.Result.Bytes
                     foreach ($d in $r.Result.FoldersDeferred) { Write-MbtJobObject -Step download -Key ([string]$d.Path) -State notready -Msg ([string]$d.ToString()) }
                     if ($r.Result.NeedsAnotherRun -or $r.Job.Cancelled) { $script:resumable = $true }
                     if ($Mode -eq 'Copy' -and ($r.Job.Cancelled -or -not $r.Result.Completed)) { $script:copyExportStopped = $true }
@@ -2340,7 +2419,7 @@ try {
                     # the other mailboxes of the plan (folders and items that moved to an auxiliary archive)
                     foreach ($m in @($plan.Mailboxes)) {
                         if ($exported.ContainsKey($m.ToLowerInvariant())) { continue }
-                        $otherKind = @(Get-OtherArchiveLocation '' | Where-Object { $_.MailboxId -ieq $m } | ForEach-Object Kind) | Select-Object -First 1
+                        $otherKind = @(Get-OtherArchiveLocation '' | Where-Object { $_.MailboxId -ieq $m } | ForEach-Object { $_.Kind }) | Select-Object -First 1
                         Invoke-OneExport $(if ($otherKind) { $otherKind } else { 'AuxArchive' }) $m
                     }
                 }
@@ -2487,23 +2566,38 @@ try {
                 else { $null = Connect-ForTransfer; $targetKind = Get-AskedKind }
                 $pstJob = if ($PSBoundParameters.ContainsKey('JobName')) { $JobName } else { 'pstimport' }
                 $r = Import-MbtPst -Path $PstPath -Mailbox $targetKind -MailboxId $(if ($onPremTarget) { $onPremTargetId } else { $MailboxId }) -PrimaryMailboxId $PrimaryMailboxId -ArchiveMailboxId $ArchiveMailboxId -LocationsFile $LocationsFile `
-                    -TargetFolder $TargetRoot -FolderMap $MappingFile -MergeWellKnown:$MergeWellKnown -PerFileSubfolder:$PerFileSubfolder -NoCheck:$NoCheck -Repair:$Repair -RepairLevel $RepairLevel `
+                    -TargetFolder $TargetRoot -FolderMap $MappingFile -MergeWellKnown:$MergeWellKnown -PerFileSubfolder:$PerFileSubfolder -NoCheck:$NoCheck -Repair:$Repair -NoRepair:$NoRepair -RepairLevel $RepairLevel `
                     -IncludeFolder $IncludeFolder -ExcludeFolder $ExcludeFolder -KeepDamagedAttachments:$KeepDamagedAttachments -JournalPath (Join-Path $TempPath 'pstimport.db') -WorkPath (Join-Path $TempPath 'pstimport-work') -JobName $pstJob `
                     -Concurrency $Concurrency -MaxAttempts $MaxAttempts -NoAutoReconcile:$NoAutoReconcile -ReconcileDelaySeconds $ReconcileDelaySeconds -ReconcileRounds $ReconcileRounds `
-                    -IntervalSeconds $IntervalSeconds -WhatIf:$dryRun -Confirm:$false
-                if ($dryRun) { Write-MbtItem WARN 'WhatIf: nothing was created and nothing was sent.' }
+                    -ArchiveStopGB (Get-ArchiveStop $targetKind) -IntervalSeconds $IntervalSeconds -RegisterPath (Get-RegisterFolder) -ImportAgain:$ImportAgain -SkipDuplicates:$SkipDuplicates -WhatIf:$dryRun -Confirm:$false
+                if ($dryRun) {
+                    $script:counts = @{ present = [long]$r.Plan.Present; duplicates = [long]$r.Plan.Duplicates; filesImportedBefore = [long]@($r.Plan.Sources | Where-Object { $_.ImportedBefore }).Count
+                        filesToRepair = [long]@($r.Plan.Sources | Where-Object { $_.WillRepair }).Count; filesLeftOut = [long]@($r.Plan.Sources | Where-Object { $_.LeftOut }).Count
+                    }
+                    Write-MbtItem WARN 'WhatIf: nothing was created and nothing was sent.'
+                }
                 elseif ($r.Error) { throw $r.Error.Message }
+                elseif ($r.Stopped) { $exitCode = 2; $script:reason = 'stopped' }
                 else {
                     $jr = $r.Result
                     $script:counts = @{ done = [long]$jr.JobDone; failed = [long]$jr.JobFailed; unknown = [long]$jr.JobUnknown; pending = [long]$jr.JobPending; refused = [long]$jr.JobRefused; total = [long]$jr.JobTotal; foldersCreated = [long]$jr.FoldersCreated }
+                    foreach ($pair in @(@('present', $jr.JobPresent), @('duplicates', $jr.Duplicates), @('filesImportedBefore', $jr.FilesImportedBefore), @('filesLeftOut', $jr.FilesLeftOut), @('filesRepaired', $jr.FilesRepaired), @('lost', $jr.JobLost), @('partial', $jr.JobPartial))) { if ($pair[1]) { $script:counts[$pair[0]] = [long]$pair[1] } }
                     if ($r.ReportPath) { $script:counts.report = $r.ReportPath }
-                    # 0 every row Done, 3 Unknown rows, 2 Pending / Failed rows (run again), 1 finished but some items are refused for good (nothing to run again: the report lists them)
+                    # 0 every row Done, 3 Unknown rows, 2 Pending / Failed rows or a file in use (run again), 1 finished but some items or files are left out or lost (the report lists them)
                     $exitCode = $jr.ExitCode
+                    if ($exitCode -eq 2 -and $r.Job.Paused) { $script:reason = [string]$r.Job.Paused }
+                    elseif ($exitCode -eq 2 -and $jr.FilesInUse -and $jr.JobDone + $jr.JobPresent + $jr.JobRefused -eq $jr.JobTotal) { $script:reason = 'files-in-use' }
                     if ($exitCode -ne 0) { Write-MbtItem WARN ("exit code ${exitCode}: " + $jr.JobSummary()) }
-                    if ($exitCode -eq 1) { $script:reason = 'refused-items'; $script:next = 'done'; $script:resultComplete = $true }
+                    if ($exitCode -eq 1) { $script:reason = if ($jr.FilesLeftOut) { 'refused-files' } elseif ($jr.JobRefused) { 'refused-items' } else { 'damaged-items' }; $script:next = 'done'; $script:resultComplete = $true }
+                    foreach ($f in @($jr.Sources | Where-Object { $_.LeftOut } | Select-Object -First 200)) {
+                        Write-MbtEvent item ([ordered]@{ step = 'check'; key = [string]$f.SourcePath; state = 'left-out'; msg = $f.Why($false); detail = [string]$f.State })
+                    }
                     # one item event per refused item (the first 200; the CSV has them all): what the Done page lists
                     foreach ($i in @($jr.NotImported | Where-Object { $_.State -eq 'Refused' } | Select-Object -First 200)) {
                         Write-MbtEvent item ([ordered]@{ step = 'send'; key = $(if ($i.Subject) { [string]$i.Subject } else { '(no subject)' }); state = 'refused'; msg = [string]$i.Reason; detail = [string]$i.Folder })
+                    }
+                    foreach ($i in @($jr.NotImported | Where-Object { $_.State -in 'Lost', 'Partial' } | Select-Object -First 200)) {
+                        Write-MbtEvent item ([ordered]@{ step = 'check'; key = $(if ($i.Subject) { [string]$i.Subject } else { '(no subject)' }); state = $i.State.ToLowerInvariant(); msg = [string]$i.Reason; detail = [string]$i.Folder })
                     }
                     Write-MbtJobStep -Id final -State $(if ($jr.JobComplete) { 'done' } else { 'running' }) -Done $jr.JobDone -Total $jr.JobTotal -Msg $jr.JobSummary()
                 }
@@ -2576,7 +2670,28 @@ try {
                 Write-MbtJobStep -Id send -State $(if ($exitCode -eq 0) { 'done' } else { 'running' }) -Done ($r.Done + $r.Resumed + $r.Failed + $r.Unknown) -Msg $(if ($r.Cancelled) { 'stopped' })
             }
             'CheckPst' {
-                if (-not $Path) { throw '-Mode CheckPst needs -Path <file.pst>.' }
+                if (-not $Path) { throw '-Mode CheckPst needs -Path <file.pst>, or a folder of PST files.' }
+                if ($pstFolder) {
+                    Write-MbtItem INFO "checking the PST files of $Path and of its subfolders (read only; the files are never changed)"
+                    if ($dryRun) { Write-MbtItem WARN 'WhatIf: the files would be read and checked; only the report is written.'; break }
+                    $chk = Test-MbtPstFolder -Path $Path -ReportPath $pstCheckList -NoResume:$NoResume -CancellationToken (Get-MbtStopToken)
+                    $text = Show-MbtPstFolderCount $chk.Count
+                    $script:counts = @{ files = [long]$chk.Total; report = $chk.ReportPath }
+                    foreach ($k in $chk.Count.Keys) { if ($chk.Count[$k]) { $script:counts[$k.Substring(0, 1).ToLowerInvariant() + $k.Substring(1)] = [long]$chk.Count[$k] } }
+                    Write-MbtItem INFO "one line per file in $($chk.ReportPath)"
+                    if ($chk.Cancelled) {
+                        $exitCode = 2; $script:reason = 'stopped'
+                        Write-MbtItem WARN "check stopped on request after $text. Run the same command again: only the other files are read"
+                    } else {
+                        Write-MbtItem $(if ($chk.ExitCode -eq 1) { 'WARN' } else { 'OK' }) $text
+                        $exitCode = $chk.ExitCode
+                        $script:next = if ($chk.Count.Damaged) { 'repair' } else { 'done' }
+                        $script:reason = switch ($exitCode) { 0 { 'clean' } 2 { 'warnings' } default { 'errors' } }
+                        $script:stateOverride = 'complete'
+                        Write-MbtJobStep -Id check -State done -Done $chk.Total -Total $chk.Total -Msg $text
+                    }
+                    break
+                }
                 if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "PST file not found: $Path" }
                 Write-MbtItem INFO "checking $Path (read only; the file is never changed)"
                 if ($dryRun) { Write-MbtItem WARN 'WhatIf: the file would be read and checked; nothing is written.'; break }
@@ -2605,7 +2720,25 @@ try {
                 }
             }
             'RepairPst' {
-                if (-not $Path -or -not $Destination) { throw '-Mode RepairPst needs -Path <file.pst> and -Destination <new file.pst>.' }
+                if (-not $Path -or -not $Destination) { throw '-Mode RepairPst needs -Path <file.pst> and -Destination <new file.pst>, or two folders.' }
+                if ($pstFolder) {
+                    Write-MbtItem INFO "repairing the damaged PST files of $Path and of its subfolders into $Destination (level $Level; the files themselves are never changed)"
+                    $rp = Repair-MbtPstFolder -Path $Path -Destination $Destination -Level $Level -KeepDamagedAttachments:$KeepDamagedAttachments -CheckReportPath $pstCheckList `
+                        -NoResume:$NoResume -CancellationToken (Get-MbtStopToken) -WhatIf:$dryRun -Confirm:$false
+                    if ($dryRun) { Write-MbtItem WARN 'WhatIf: nothing was written.'; break }
+                    $script:counts = [ordered]@{ files = [long]$rp.Check.Total; report = $rp.ReportPath; destination = $rp.Destination }
+                    foreach ($k in $rp.Count.Keys) { if ($rp.Count[$k]) { $script:counts[$k.Substring(0, 1).ToLowerInvariant() + $k.Substring(1)] = [long]$rp.Count[$k] } }
+                    Write-MbtItem INFO "one line per file in $($rp.ReportPath)"
+                    $exitCode = $rp.ExitCode
+                    if ($rp.Cancelled) {
+                        $script:reason = 'stopped'
+                        Write-MbtItem WARN 'repair stopped on request. Run the same command again: the copies already written are kept'
+                    } else {
+                        Write-MbtJobStep -Id write -State done
+                        if ($exitCode -ne 0) { $script:reason = if ($exitCode -eq 1) { 'refused-files' } else { 'errors-remain' }; $script:next = 'done'; $script:resultComplete = $true }
+                    }
+                    break
+                }
                 if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "PST file not found: $Path" }
                 Write-MbtItem INFO "repairing $Path into a new file $Destination (level $Level; the original is never changed)"
                 $rp = Repair-MbtPst -Path $Path -Destination $Destination -Level $Level -KeepDamagedAttachments:$KeepDamagedAttachments -CancellationToken (Get-MbtStopToken) -WhatIf:$dryRun -Confirm:$false
@@ -2666,7 +2799,7 @@ try {
                 }
                 Write-MbtItem INFO "importing the $(if ($chosenFile) { 'selected ' })$sourceKind items of the store into the $targetKind mailbox $targetId$(if ($TargetRoot) { " below '$TargetRoot'" })"
                 $r = Import-MbtMailbox -Store $store -SourceMailboxId $sourceId -TargetMailboxId $targetId -TargetRoot $TargetRoot -MappingFile $MappingFile -SourceFolder $Folder -SelectionFile $chosenFile `
-                    -JobName $JobName -Concurrency $Concurrency -MaxAttempts $MaxAttempts -NoAutoReconcile:$NoAutoReconcile -ReconcileDelaySeconds $ReconcileDelaySeconds -ReconcileRounds $ReconcileRounds -IntervalSeconds $IntervalSeconds -WhatIf:$dryRun -Confirm:$false
+                    -JobName $JobName -Concurrency $Concurrency -MaxAttempts $MaxAttempts -NoAutoReconcile:$NoAutoReconcile -ReconcileDelaySeconds $ReconcileDelaySeconds -ReconcileRounds $ReconcileRounds -ArchiveStopGB (Get-ArchiveStop $targetKind) -IntervalSeconds $IntervalSeconds -WhatIf:$dryRun -Confirm:$false
                 if ($dryRun) { Write-MbtItem WARN 'WhatIf: nothing was created and nothing was sent.' }
                 elseif ($r.Error) { throw $r.Error.Message }
                 else {
@@ -2683,6 +2816,7 @@ try {
                     $script:copyPartComplete = [bool]$jr.JobComplete
                     if (-not $jr.JobComplete) {
                         $exitCode = if ($jr.JobUnknown -gt 0) { 3 } else { 2 }
+                        if ($exitCode -eq 2 -and $r.Job.Paused) { $script:reason = [string]$r.Job.Paused }
                         Write-MbtItem WARN ("exit code ${exitCode}: " + $jr.JobSummary())
                     }
                     if ($jr.JobUnknown -gt 0) {
@@ -2733,6 +2867,12 @@ try {
     # a sign-in that is missing is a normal stop (exit 2, resumable); any other error is thrown as before (exit 1)
     if ($needsSignIn) { Write-MbtItem FAIL $failure.Message } elseif ($hint) { throw ($_.Exception.Message + $hint) } else { throw }
 } finally {
+    if (-not $script:sawResult) {
+        # Ctrl+C ends the script here: the job says that it stopped and how to go on
+        $exitCode = 2; $script:reason = 'stopped'; $script:next = 'continue'
+        Write-MbtJobResult -ExitCode $exitCode -Counts $script:counts -Next $script:next -Reason $script:reason
+        if ($Mode -notin 'Browse', 'Status' -and -not $batchMode) { Write-MbtRunSummary -ExitCode $exitCode }
+    }
     if ($store) { $store.Dispose() }
     Stop-MbtPhaseProgress
     Disconnect-MbtGraph
@@ -2744,10 +2884,10 @@ try {
 exit $exitCode
 
 # SIG # Begin signature block
-# MIImFgYJKoZIhvcNAQcCoIImBzCCJgMCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImFwYJKoZIhvcNAQcCoIImCDCCJgQCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBxKabuGU3Y/bGg
-# 9XuygySEm/rZagOBVB2D2Ec4kPrUoqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA8TEJKqRoQkDZR
+# CzhQwaNz7Q69CElQiS58whFQuKyRKaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -2819,28 +2959,28 @@ exit $exitCode
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIX/TCCF/kCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIX/jCCF/oCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAInH+h2gYC
-# IKc3fcIObn9QL3oxct2rnL3g9MNs+SKW5zANBgkqhkiG9w0BAQEFAASCAgAnYe6o
-# pjWTKtA0q/4nJZtUlR0nenwWZGDfoxdorhERQMriwlMW5wX22wiavp7SFknZplb4
-# hseVOeRiUhYB0R2XEAKC+AyT5v/r71D8mAGkFf1f5vXAfy+05uT7p0oC5UpyJTk5
-# KtBDMAVxr033xeewquJX++oXyj9ZLpdoZmFWUdiQumpSwhci6hC7kRPr7DZ+Ea8G
-# dSJAS/0u7pbqLOLDOJN4ksFI5TQdd4k+KBKfPAmFAQQxgmVWkgZKob/Au+iRMsc2
-# OsdpNZ/aVwaABPBNsh6Vk0hKBeLmdIUfdn0olDxVJ+1wzrn35xgY/0HiIkZOJEMX
-# sgNR1oZy8ewZoz90a+a4u533PzR6m5OhoBdNwy4dLvpI6zvhNSxpp8y083mvq1tR
-# MbGcuVWDR7l/IL2iKF7lyVt2UY0Sd05abbb/O8t1/hNog92Q/X08cSRMEmUFVFNl
-# GW1+cSn5oCAg8z1nNw0C1y0jTKHAAulZUVxnQLDU15aTBTJKHy1j7DRBr/3a6Szh
-# +sXLfr/2XbJFIeYDMOOXHiU3lkxILu51AOj7wODU5OolwgiJikAIe+P43+8R1fRz
-# +AOEr6pJLoeOZM4svXvc3pWKRVWmgr9BR5m6hinLfNwOCINUUqY/QDy8krOegeJL
-# CbcBhmvrFrDFc65+ITGo0HhK36aiLW1XQ3ACHaGCFLowghS2BgorBgEEAYI3AwMB
-# MYIUpjCCFKIGCSqGSIb3DQEHAqCCFJMwghSPAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAuEOQpUFDV
+# Zyw4bTtLwHeUTbRkG4rG9tEVTmfFd4+r1TANBgkqhkiG9w0BAQEFAASCAgAtJMMh
+# UuVSiiLiqMddrBS1DIdSjYMUJk3G30X68oWdewmGG8zasjMacVabmdcA8g7T2jUZ
+# eXRDfMH9uqX2kCweZ+PZKK8Ckb4a1YBwfh6VGyqpdZLWIUzC73DE3kDpSOAlm3gV
+# tcq00WINbcyj68l1U96UY4QZoos1rnc7L5wARQajK9AmEgt8yMATn2xyIbmriW11
+# rUsbEl0kgUOTqbrdLSLrlfbsRIMcnMg0IJZAeupGYkKGnccabMzy6TD41kj7nd+Q
+# XXai+EfcSZxGQCqM6d98xsoJeolkhXNVPAk/CthotS9LAd+F+FjVe4u5/XxM+g/P
+# aVKTwxY9JzId8z0GWuwoLTmbEO1+vJgD7bX7blFbhgne+NqQS/bAVtmNi2lEdF3P
+# pVywDQQxm7zhHf1EiMTjmGnjt32naiAy8QIboApqhxI73l7KuFGTPtBYk+77b4QW
+# jDRNedyLDtCNS5YHZVIJPR50IJ4+4CECgtCqzN2yxoP5ePTAMk/sLyQRc4ELIVWV
+# VPQ8AkjVA8d+NCE7KBhufnafQGVILGzdEfLX++Go8dvFQZZivg1XqP7mNBBiWlZO
+# mQkp3r+IczGjLElb2CwWtzeASOKn8IxPAGwAEwyUsAYyaQmxFfTm9lzksExF0Thx
+# P0PKWH3453U1A3Ux1ptNalkyMTOH/3dfvO2fDaGCFLswghS3BgorBgEEAYI3AwMB
+# MYIUpzCCFKMGCSqGSIb3DQEHAqCCFJQwghSQAgEDMQ0wCwYJYIZIAWUDBAIBMHcG
 # CyqGSIb3DQEJEAEEoGgEZjBkAgEBBgwrBgEEAYKpMAEDBgEwMTANBglghkgBZQME
-# AgEFAAQgxu3+ElfS80YMRWhCB5ypBQJ4WRc1s7ySmHNvzaIvsRUCCAbWXwYYPnpq
-# GA8yMDI2MTIyOTA4Mjg1NFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
+# AgEFAAQgl/sFH99rGMSR8hmZuLPFEtDmNpjIq0Yyq71IfQmC1ToCCGxJzRp2Z+Vb
+# GA8yMDI2MTIzMDE5NDczNFowAwIBAaCCEacwggTzMIIC26ADAgECAhBUQ/g3vVru
 # GAGEcrhc2o7jMA0GCSqGSIb3DQEBCwUAMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQI
 # DAVUZXhhczEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAs
 # BgNVBAMMJVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDIwHhcN
@@ -2934,18 +3074,18 @@ exit $exitCode
 # i49ionQrWGazqAlese3/finwz0+tXyg1Z7RmXUSsMy1ed1SDeqEkvikDdlSWjvDm
 # UzmaX4DuKOv/caTa/hBGgN4TZKGZNd0eC2qjwv99PXX2ZhwRPJwTY1gZFewGXc3S
 # vMOwdGvw/dOumuqFGtfTiJLQ/t5D6UPGBLfKEafc7NYaEO30Z/bHWp7T+p2EUBU6
-# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVTCCAlECAQEwgYYw
+# RfHMxnPhRq3rGwB/NfT7+bwYQpbk6PD8dj6Qu9XDNI87MYICVjCCAlICAQEwgYYw
 # cjELMAkGA1UEBhMCVVMxDjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9u
 # MREwDwYDVQQKDAhTU0wgQ29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBp
 # bmcgSXNzdWluZyBSU0EgQ0EgMgIQVEP4N71a7hgBhHK4XNqO4zALBglghkgBZQME
 # AgGgggFgMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUx
-# DxcNMjYxMjI5MDgyODU0WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
-# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgNhvs1Q43WLQl9J3ybDhCcJtmefZF
-# mDVNMo0RBuE0a8MwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
+# DxcNMjYxMjMwMTk0NzM0WjAoBgkqhkiG9w0BCTQxGzAZMAsGCWCGSAFlAwQCAaEK
+# BggqhkjOPQQDAjAvBgkqhkiG9w0BCQQxIgQgcfqX/sgJ0JkAF+eXg+AX7mjHActQ
+# BWLiuXsScaM+pwYwgcgGCyqGSIb3DQEJEAIvMYG4MIG1MIGyMIGvBCBXT+oXqvpe
 # fGormwjJmLFzXkULOHPKROaiTKCTDmPzsDCBijB2pHQwcjELMAkGA1UEBhMCVVMx
 # DjAMBgNVBAgMBVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wg
 # Q29ycDEuMCwGA1UEAwwlU1NMLmNvbSBUaW1lc3RhbXBpbmcgSXNzdWluZyBSU0Eg
-# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRGMEQCICHZ8d+w7ZXz
-# BRTBTYfvUmKQ5XAf6CpBl35NMqaNKsBvAiAxEhbF8hY+RtFGOkXrWDQrVZ97blUb
-# RBZDb00ftp0rVg==
+# Q0EgMgIQVEP4N71a7hgBhHK4XNqO4zAKBggqhkjOPQQDAgRHMEUCIFCs3mshn9mo
+# wqGlUPduVF5FBcSQ1LiyrG6emFieVbfZAiEAxNSIfjQQVjqu8EBdPqk0s0C09+gL
+# z8y2bZ5RmKDzvCU=
 # SIG # End signature block
