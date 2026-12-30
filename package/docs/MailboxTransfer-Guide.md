@@ -3,7 +3,7 @@ title: Mailbox Transfer
 subtitle: Reference guide
 version: 1.7.0
 author: Nicolas Fabert
-updated: 2026-12-29
+updated: 2026-12-30
 requires: PowerShell 7.6+
 scope: Export only reads · Import only adds
 ---

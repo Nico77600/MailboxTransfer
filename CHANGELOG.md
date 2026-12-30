@@ -2,7 +2,7 @@
 
 All notable changes of Mailbox Transfer. Author: Nicolas Fabert. Versions follow `MAJOR.MINOR.PATCH`: a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature, a PATCH version fixes a defect.
 
-## 1.7.0 — in preparation
+## 1.7.0 — 2026-12-30
 
 Importing PST files: many files, big files, files already imported.
 
