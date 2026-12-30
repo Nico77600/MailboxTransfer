@@ -28,7 +28,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.6.2
+    Version : 1.7.0
 #>
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Root, [switch]$Distribution, [switch]$DevelopmentMode)
@@ -52,6 +52,7 @@ $signed = @(
     'module\MailboxTransfer.Report.ps1'
     'module\MailboxTransfer.Overview.ps1'
     'module\MailboxTransfer.Batch.ps1'
+    'module\MailboxTransfer.Pst.ps1'
     'module\MailboxTransfer.Gui.Browse.ps1'
     'module\MailboxTransfer.Gui.Core.ps1'
     'module\MailboxTransfer.Gui.DemoJob.ps1'

@@ -94,13 +94,13 @@ Describe 'Reading the events file' {
 }
 
 Describe 'Time left' {
-    It 'shows ranges before the run, never one number (import: about 4 GiB per hour)' {
-        (Get-MbtGuiPlanEta -Task import -Bytes 47.3GB).Text | Should -Be 'about 12 hours (between 9 and 16 hours)'
+    It 'shows ranges before the run, never one number (import: 1.2 to 3 GiB per hour)' {
+        (Get-MbtGuiPlanEta -Task import -Bytes 47.3GB).Text | Should -Be 'about 25 hours (between 16 and 39 hours)'
         (Get-MbtGuiPlanEta -Task export -Bytes 6.2GB).Text | Should -Match '^between '
         (Get-MbtGuiPlanEta -Task export -Bytes 100MB).Text | Should -Be 'a few minutes'
     }
     It 'keeps the throughput figures in one place' {
-        $script:Throughput.ImportGiBPerHour | Should -Be @(3, 5)
+        $script:Throughput.ImportGiBPerHour | Should -Be @(1.2, 3)
         $script:Throughput.ExportGiBPerHour | Should -Be @(30, 150)
     }
     It 'says Measuring for the first minutes and after a sleep, then a rounded range with its basis' {
@@ -206,6 +206,19 @@ Describe 'Commands of a job' {
         # the same folder names: the standard folders of the PST are merged into the real ones
         $s.TgtMode = 'same'
         (Get-MbtGuiCommand -Task import -S $s -Job $j)[0].Arguments | Should -Contain '-MergeWellKnown'
+    }
+    It 'an import from PST: what is in the mailbox already, the messages of another PST, the size limit of the archive and the register are parameters only when they are chosen' {
+        $s = $script:S.Clone(); $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\a.pst'; $s.TgtLoc = 'Archive'; $s.WorkFolder = Get-MbtGuiDefaultWorkFolder
+        $a = (Get-MbtGuiCommand -Task import -S $s -Job $script:Job)[0].Arguments
+        foreach ($name in '-ImportAgain', '-SkipDuplicates', '-ArchiveStopGB', '-RegisterPath') { $a | Should -Not -Contain $name }
+        (Get-MbtGuiCommand -Task import -S $s -Job $script:Job)[0].Arguments | Should -Not -Contain '-NoRepair' -Because 'a damaged PST is repaired unless the box is cleared'
+        $s.ImAgain = $true; $s.ImSkipTwins = $true; $s.ImRepair = $false; $s.ImNoLimit = $true; $s.WorkFolder = 'E:\Work'
+        $a = (Get-MbtGuiCommand -Task import -S $s -Job $script:Job)[0].Arguments
+        $a | Should -Contain '-ImportAgain'; $a | Should -Contain '-SkipDuplicates'; $a | Should -Contain '-NoRepair'
+        $a[($a.IndexOf('-ArchiveStopGB') + 1)] | Should -Be '0'
+        $a[($a.IndexOf('-RegisterPath') + 1)] | Should -Be 'E:\Work\register' -Because 'every job of a work folder shares it'
+        $s.TgtLoc = 'Primary'
+        (Get-MbtGuiCommand -Task import -S $s -Job $script:Job)[0].Arguments | Should -Not -Contain '-ArchiveStopGB' -Because 'only an archive has the limit'
     }
     It 'imports a folder of EML files: -Mode ImportEml -EmlPath -TargetRoot' {
         $s = $script:S.Clone(); $s.ImSrc = 'eml'; $s.ImPath = 'D:\eml'; $s.Mapping = 'D:\map.psd1'
@@ -515,12 +528,15 @@ Describe 'Folders of a PST or of .eml files, numbers of the plan, items refused 
         Add-Evt $r result -Fields @{ exit = 1; complete = $true; reason = 'refused-items'; next = 'done'; counts = [pscustomobject]@{ done = 9; refused = 3 } }
         $r.State | Should -Be 'refused'
         $r.Result.Complete | Should -BeTrue
+        $f = New-MbtGuiRun -Task import
+        Add-Evt $f result -Fields @{ exit = 1; complete = $true; reason = 'refused-files'; next = 'done'; counts = [pscustomobject]@{ done = 9; filesLeftOut = 1 } }
+        $f.State | Should -Be 'refused'
         $e = New-MbtGuiRun -Task import
         Add-Evt $e result -Fields @{ exit = 1; complete = $false; next = 'retry' }
         $e.State | Should -Be 'error'
     }
     It 'says in plain words why an item was refused' {
-        ConvertTo-MbtGuiRefusalReason 'refused by the service: ErrorItemTooLarge x' | Should -BeLike '*too large*mailbox is full*'
+        ConvertTo-MbtGuiRefusalReason 'refused by the service: ErrorItemTooLarge x' | Should -BeLike '*too large*'
         ConvertTo-MbtGuiRefusalReason 'cannot be read from the PST: block 4 damaged' | Should -BeLike '*cannot be read from the PST file*'
         ConvertTo-MbtGuiRefusalReason 'gave up after 3 attempt(s), nothing was created. Last error: HTTP 404' | Should -BeLike '*nothing was created*'
         ConvertTo-MbtGuiRefusalReason 'something else' | Should -Be 'something else'
@@ -689,7 +705,7 @@ Describe 'What a job that has not counted an item yet shows' {
         $r = New-MbtGuiRun -Task export
         Add-Evt $r plan -Fields @{ steps = @([pscustomobject]@{ id = 'tree'; title = 'Read the folder tree' }, [pscustomobject]@{ id = 'list'; title = 'List the items' }) }
         $t0 = [datetime]::UtcNow.AddSeconds(-34)
-        Get-MbtGuiPlanProgressText -Run $r -Started $t0 | Should -Be 'nothing is changed, 34 s' -Because 'before the first word of the engine'
+        Get-MbtGuiPlanProgressText -Run $r -Started $t0 -Now $t0.AddSeconds(34) | Should -Be 'nothing is changed, 34 s' -Because 'before the first word of the engine'
         Add-Evt $r step -Fields @{ id = 'tree'; state = 'running'; msg = 'Signing in to Microsoft' }
         Get-MbtGuiPlanProgressText -Run $r -Started $t0 -Now $t0.AddSeconds(3) | Should -Be 'Signing in to Microsoft, 3 s'
         Add-Evt $r step -Fields @{ id = 'tree'; state = 'running'; msg = '1,240 folders read' }

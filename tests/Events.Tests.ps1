@@ -425,6 +425,12 @@ Describe 'PhaseProgress: what a long silent phase says' {
         [MailboxTransfer.ProgressText]::FoldersRead(1) | Should -Be '1 folder read'
         [MailboxTransfer.ProgressText]::FoldersRead(0) | Should -Be '0 folders read'
         [MailboxTransfer.ProgressText]::FoldersRead(1240) | Should -Be '1,240 folders read'
+        $p = [MailboxTransfer.PstProgress]::new(); $p.Phase = 'block B-tree'; $p.BytesTotal = 100GB
+        [MailboxTransfer.ProgressText]::Pst($p) | Should -Be 'block B-tree'
+        $p.BytesDone = 45GB
+        [MailboxTransfer.ProgressText]::Pst($p) | Should -Be 'block B-tree: 45% of 100.0 GB'
+        $p.Phase = 'messages'; $p.BytesDone = 0; $p.Items = 1200; $p.ItemsTotal = 35000
+        [MailboxTransfer.ProgressText]::Pst($p) | Should -Be 'messages: 1,200 of 35,000 items'
     }
     It 'turns the progress of the reading of a selection into the words of the console' {
         $path = Join-Path $TestDrive 'phase-3.jsonl'
@@ -676,6 +682,16 @@ Describe 'Invoke-MailboxTransfer.ps1 -EventsFile (child pwsh)' {
         $x.Events[-1].reason | Should -Be 'signin-required'
         $x.Events[-1].next | Should -Be 'signin'
         (@($x.Events | Where-Object e -EQ 'error')[0]).code | Should -Be 'signin-required'
+    }
+}
+
+Describe 'the technical message of a failure' {
+    It 'is in the log file, the plain sentence is what the job shows' {
+        $log = Start-MbtLog -Directory (Join-Path $TestDrive 'failure-logs')
+        try { $failure = Write-MbtJobError -Message 'The lookup of https://contoso.example/x answered HTTP 403 ErrorAccessDenied' } finally { Stop-MbtLog }
+        $failure.Code | Should -Be 'access-denied'
+        $failure.Message | Should -Not -Match 'https'
+        Get-Content -LiteralPath $log -Raw | Should -Match 'DETAIL\] Technical message: The lookup of https://contoso\.example/x answered HTTP 403'
     }
 }
 

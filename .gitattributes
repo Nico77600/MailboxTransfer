@@ -24,6 +24,7 @@ package/module/MailboxTransfer.JobFolders.ps1 -text whitespace=blank-at-eol,spac
 package/module/MailboxTransfer.Report.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol
 package/module/MailboxTransfer.Overview.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol
 package/module/MailboxTransfer.Batch.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol
+package/module/MailboxTransfer.Pst.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol
 package/module/MailboxTransfer.Gui.Browse.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol
 package/module/MailboxTransfer.Gui.Core.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol
 package/module/MailboxTransfer.Gui.DemoJob.ps1 -text whitespace=blank-at-eol,space-before-tab,blank-at-eof,cr-at-eol

@@ -6,11 +6,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [void][IO.Directory]::CreateDirectory($Destination)
-Save-Module -Name Pester -RequiredVersion 6.1.0 -Repository PSGallery -Path $Destination -Force -ErrorAction Stop
+Save-Module -Name Pester -RequiredVersion 6.3.0 -Repository PSGallery -Path $Destination -Force -ErrorAction Stop
 Save-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Path $Destination -Force -ErrorAction Stop
 
 foreach ($module in @(
-    @{ Name = 'Pester'; Version = '6.1.0' },
+    @{ Name = 'Pester'; Version = '6.3.0' },
     @{ Name = 'PSScriptAnalyzer'; Version = '1.25.0' }
 )) {
     $manifest = Join-Path $Destination ('{0}\{1}\{0}.psd1' -f $module.Name, $module.Version)

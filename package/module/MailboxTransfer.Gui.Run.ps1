@@ -153,7 +153,7 @@ function Add-MbtGuiEvent {
             $key = [string](Get-MbtGuiProp $Event 'key')
             $stepId = [string](Get-MbtGuiProp $Event 'step')
             $state = [string](Get-MbtGuiProp $Event 'state' 'running')
-            $tone = switch ($state) { { $_ -in 'done', 'ok' } { 'ok' } { $_ -in 'running', 'run', 'sending' } { 'run' } { $_ -in 'check', 'checking', 'warn', 'warning', 'partial', 'notready', 'not-ready', 'refused', 'decision' } { 'warn' } { $_ -in 'failed', 'bad', 'error', 'lost' } { 'bad' } default { 'wait' } }
+            $tone = switch ($state) { { $_ -in 'done', 'ok' } { 'ok' } { $_ -in 'running', 'run', 'sending' } { 'run' } { $_ -in 'check', 'checking', 'warn', 'warning', 'partial', 'notready', 'not-ready', 'refused', 'left-out', 'decision' } { 'warn' } { $_ -in 'failed', 'bad', 'error', 'lost' } { 'bad' } default { 'wait' } }
             $list = $Run.Objects; if ($kind -eq 'item') { $list = $Run.Items }
             $o = $null
             foreach ($x in $list) { if ($x.Key -eq $key -and $x.Step -eq $stepId) { $o = $x } }
@@ -215,8 +215,8 @@ function Add-MbtGuiEvent {
                 0 { 'complete' }
                 2 { if ($Run.StopRequested) { 'stopped' } else { 'partial' } }
                 3 { 'decision-final' }
-                # finished, but some items were refused for good (nothing left to run again): not an error
-                1 { if ($Run.Result.Reason -eq 'refused-items') { 'refused' } else { 'error' } }
+                # finished, but some items were refused for good or some files were left out: not an error
+                1 { if ($Run.Result.Reason -in 'refused-items', 'refused-files', 'damaged-items') { 'refused' } else { 'error' } }
                 default { 'error' }
             }
             if ($Run.Result.Reason -eq 'signin-required') { $Run.State = 'partial' }
@@ -233,7 +233,7 @@ function ConvertTo-MbtGuiRefusalReason {
     switch -Regex ($Reason) {
         '^cannot be read from the PST' { return 'This message cannot be read from the PST file (it is damaged at this message). It is the only one lost.' }
         '^cannot be expressed|^not sent, the stream built' { return 'Its content cannot be turned into what Microsoft accepts. It was not sent.' }
-        '^refused by the service' { return 'Microsoft refused the content of this message (for instance it is too large, or the mailbox is full).' }
+        '^refused by the service' { return 'Microsoft refused the content of this message (for instance it is too large).' }
         '^gave up after' { return 'Every try failed and nothing was created in the mailbox. Microsoft''s last answer is in the list (CSV).' }
         '^no matching item' { return 'It was not found in the folder after the last try, and the tries allowed are used up.' }
         default { return $(if ($Reason) { $Reason } else { 'Refused.' }) }

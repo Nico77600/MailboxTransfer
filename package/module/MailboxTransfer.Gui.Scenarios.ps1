@@ -32,7 +32,8 @@ function Get-MbtGuiEdgeScenarioName {
         'CopyMailboxFromSeveralPlaces', 'CopyMailboxToApplication', 'CopyMailboxToSame', 'CopyMailboxToArchive', 'CopyMailboxPlanChecking', 'DoneCopyMailboxError', 'DoneCopyMailboxDecision',
         'ExportFromOtherMailboxApp', 'ExportFromOtherMailboxArchiveUnknown', 'ExportFromOtherMailboxDelegated', 'ExportFromEverythingTicksIgnored', 'ExportFromEverythingNoPlace', 'ExportFromEverythingArchive', 'ImportFromTicks', 'SetupExpertInvalid', 'StartMeNoName', 'CopyMailboxToBothArchiveId', 'CopyMailboxToBothPrimary', 'CopyMailboxToBothArchive', 'CopyMailboxToBothSame', 'CopyMailboxToBothReading', 'CopyMailboxToOneNoArchive', 'CopyMailboxToOneArchiveUnknown', 'CopyMailboxPlanBothTicks', 'DoneCopyMailboxBothPartial',
         'ExportFromExchangeServerOtherAccount', 'ExportFromExchangeServerFailed', 'ExportFromExchangeServerNoArchive', 'ExportFromExchangeServerConnecting', 'ExportFromExchangeServerEverything', 'CopyMailboxToFromExchangeServerSignedOut', 'CopyMailboxToExchangeServer', 'CopyMailboxPlanExchangeServer', 'ResumeExportExchangeServer',
-        'CopyMailboxFromMicrosoft365Me', 'CopyMailboxToExchangeServerMe', 'CopyMailboxPlanExchangeServerMe')
+        'CopyMailboxFromMicrosoft365Me', 'CopyMailboxToExchangeServerMe', 'CopyMailboxPlanExchangeServerMe',
+        'ImportToMore', 'ImportFromDamaged', 'ImportPlanAgain', 'ImportPlanDamaged', 'DoneImportAgain', 'DoneImportRepaired', 'DoneImportDamaged', 'DoneImportLeftOut', 'DoneImportOneLeftOut', 'DoneImportInUse', 'DoneImportFull', 'DoneImportLimit', 'DoneCopyMailboxLimit', 'ResumeImportLimit')
 }
 
 function New-MbtGuiEvt {
@@ -204,8 +205,11 @@ function New-MbtGuiScenarioOneRun {
 }
 
 function New-MbtGuiScenarioDone {
-    <# A run model at its end: Task, Outcome complete / partial / decision / error. -Period: an export of a period (the result counts the items kept, outside the period and without a date). #>
-    param([string]$Task, [string]$Outcome, [switch]$Period, [switch]$Both, [ValidateSet('received', 'arrival', 'mixed')][string]$PeriodDate = 'received')
+    <#
+        A run model at its end: Task, Outcome complete / partial / decision / error. -Period: an export of a period (the result counts the items kept, outside the period and without a date).
+        -Reason: why the job ended (instead of the one of the outcome). -Count: counts added to those of the outcome. -LeftOut: the PST files that were not imported, with the state of each one.
+    #>
+    param([string]$Task, [string]$Outcome, [switch]$Period, [switch]$Both, [ValidateSet('received', 'arrival', 'mixed')][string]$PeriodDate = 'received', [string]$Reason, [hashtable]$Count = @{}, [Collections.IDictionary]$LeftOut = @{})
     $run = New-MbtGuiScenarioRun -Task $Task -Period:($Period) -Both:($Both)
     $exit = switch ($Outcome) { 'complete' { 0 } 'partial' { 2 } 'decision' { 3 } default { 1 } }   # refused: finished, some items refused for good (exit 1, reason refused-items)
     $counts = switch ("$Task/$Outcome") {
@@ -220,6 +224,7 @@ function New-MbtGuiScenarioDone {
         'import/partial' { @{ done = 5120; failed = 2; unknown = 0; pending = 4738; total = 9860; foldersCreated = 214 } }
         'import/decision' { @{ done = 9859; failed = 0; unknown = 1; pending = 0; total = 9860; foldersCreated = 214 } }
         'import/error' { @{ done = 5120; failed = 2; unknown = 0; pending = 0; total = 9860 } }
+        'import/leftout' { @{ done = 9860; failed = 0; refused = 0; unknown = 0; pending = 0; total = 9860; foldersCreated = 214; report = 'D:\MailboxTransfer\jobs\20261109-1402-import-7c1e\work\pstimport-not-imported.csv' } }
         'import/refused' { @{ done = 9857; failed = 0; refused = 3; unknown = 0; pending = 0; total = 9860; foldersCreated = 214; report = 'D:\MailboxTransfer\jobs\20261109-1402-import-7c1e\work\pstimport-not-imported.csv' } }
         'copy/complete' { @{ itemsWritten = 1198; failed = 0; parts = 1; bytes = [long](1.1GB) } }
         'repair/complete' { @{ recovered = 1198; partial = 4; lost = 1; levelUsed = 'Rebuild'; destination = 'D:\PST\contoso-archive-2019.repaired.pst'; before = @{ errors = 6; warnings = 5 }; after = @{ errors = 0; warnings = 0 }; sizeBytes = [long](3.9GB) } }
@@ -233,15 +238,26 @@ function New-MbtGuiScenarioDone {
         }
         $counts = $counts + @{ kept = [long]1208; outsidePeriod = [long]4612; withoutDate = [long]3; periodDate = $PeriodDate; periodNote = $dateNote }
     }
+    $counts = $counts.Clone()
+    foreach ($k in $Count.Keys) { $counts[$k] = $Count[$k] }
+    if ($LeftOut.Count) { $counts['filesLeftOut'] = $LeftOut.Count }
     $at = [datetime]::UtcNow
+    foreach ($path in $LeftOut.Keys) {
+        $why = switch ($LeftOut[$path]) {
+            'InUse' { 'is open in another program (Outlook, for instance). Close it there, then run the same command again.' }
+            'OldFormat' { 'has the old ANSI format (Outlook 97 to 2002), which this tool does not read. In Outlook, move its content into a new Outlook data file (.pst).' }
+            default { 'is damaged (3 error(s)). It could not be repaired: Not enough disk space in D:\MailboxTransfer\jobs\20261109-1402-import-7c1e\work\pstimport-work for the repaired copy: 101.0 GB are needed, 38.2 GB are free.' }
+        }
+        $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'item' $at @{ step = 'check'; key = $path; state = 'left-out'; msg = $why; detail = $LeftOut[$path] })
+    }
     if ($Outcome -eq 'error') {
         $err = switch ($Task) { 'mailcopy' { @{ code = 'throttled-out'; msg = 'Microsoft refused the requests of the second part again and again. What was read is kept in the store and what was added stays in the mailbox. Press Try again in a while.'; tech = 'HTTP 503 ErrorServerBusy on importItem (7 times in a row)' } } 'export' { @{ code = 'disk-full'; msg = 'The disk D: is full. Free some space (about 5 GiB) and press Try again. The 744 items already downloaded are kept.'; tech = 'IOException: There is not enough space on the disk. (store pack-000003.bin)' } } 'import' { @{ code = 'signin-required'; msg = 'Your sign-in has expired. Sign in again to continue. Nothing is lost.'; tech = 'AADSTS50173: The provided grant has expired due to it being revoked.' } } default { @{ code = 'destination-exists'; msg = 'The destination file already exists. Choose another name. The repair never overwrites a file.'; tech = '' } } }
         $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'error' $at $err)
     }
-    if ($Task -eq 'repair' -and $Outcome -eq 'complete') {
+    if (($Task -eq 'repair' -and $Outcome -eq 'complete') -or $Reason -eq 'damaged-items') {
         foreach ($x in @(@('Signed contract (final)', 'partial', 'one attachment: 3 blocks unreadable (kept as Specification-v3 (damaged).pdf when "keep damaged attachments" is on)', 'Projects/Contoso Rollout'), @('Quarterly report draft', 'partial', 'the recipient list could not be read', 'Inbox'),
                 @('Site visit photos', 'partial', 'one attachment dropped', 'Inbox'), @('Budget forecast Q4', 'partial', 'one attachment dropped', 'Finance/Budgets'), @('(no subject)', 'lost', 'its own data blocks are damaged; nothing could be read', 'Recovered items'))) {
-            $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'item' $at @{ step = 'write'; key = $x[0]; state = $x[1]; msg = $x[2]; detail = $x[3] })
+            $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'item' $at @{ step = $(if ($Task -eq 'repair') { 'write' } else { 'check' }); key = $x[0]; state = $x[1]; msg = $x[2]; detail = $x[3] })
         }
     }
     if ($Task -eq 'import' -and $Outcome -eq 'refused') {
@@ -252,7 +268,7 @@ function New-MbtGuiScenarioDone {
     if ($Task -in 'import', 'mailcopy' -and $Outcome -eq 'decision') {
         $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'decision' $at @{ key = '7114'; title = 'Signed contract (final)'; msg = 'Two items in the folder could be this one. We do not guess.'; candidates = @('A', 'B') })
     }
-    $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'result' $at @{ exit = $exit; complete = ($exit -eq 0 -or $Outcome -eq 'refused'); counts = $counts; next = $(if ($Outcome -eq 'refused') { 'done' } else { switch ($exit) { 0 { 'done' } 3 { 'decide' } 1 { 'retry' } default { 'continue' } } }); reason = $(if ($Task -eq 'import' -and $Outcome -eq 'error') { 'signin-required' } elseif ($Outcome -eq 'refused') { 'refused-items' } else { '' }) })
+    $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt 'result' $at @{ exit = $exit; complete = ($exit -eq 0 -or $Outcome -in 'refused', 'leftout'); counts = $counts; next = $(if ($Outcome -in 'refused', 'leftout') { 'done' } else { switch ($exit) { 0 { 'done' } 3 { 'decide' } 1 { 'retry' } default { 'continue' } } }); reason = $(if ($Reason) { $Reason } elseif ($Task -eq 'import' -and $Outcome -eq 'error') { 'signin-required' } elseif ($Outcome -eq 'refused') { 'refused-items' } else { '' }) })
     if ($Outcome -eq 'complete') { foreach ($s in $run.Steps) { $s.State = 'done' } }
     if ($Task -eq 'export' -and $Outcome -eq 'partial') { $run.Objects[3].State = 'notready' }
     return $run
@@ -458,6 +474,38 @@ function Set-MbtGuiScenario {
         'Open' { $s.Task = 'open'; $s.Sel = 'open'; $s.Step = (Get-MbtGuiScenarioStep 'open' 'opFrom'); $s.OpSrc = 'pst'; $s.OpPath = 'D:\PST\archive-2019.pst'; Open-MbtGuiSource -Use open; Open-MbtGuiFirstFolder 'open' }
         'ImportFromChoice' { Set-MbtGuiScenario 'ImportFrom'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; Show-MbtGuiPage }
         'ImportPlanChoice' { Set-MbtGuiScenario 'ImportTo'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; $s.Step = (Get-MbtGuiScenarioStep 'import' 'imPlan'); Show-MbtGuiPage }
+        'ImportToMore' { Set-MbtGuiScenario 'ImportTo'; $s.ImSrc = 'pst'; $s.TgtLoc = 'Archive'; $s.ImAgain = $true; $s.ImSkipTwins = $true; $s.ImRepair = $false; $s.ImNoLimit = $true; Show-MbtGuiPage }
+        'ImportFromDamaged' {
+            Set-MbtGuiScenario 'ImportFrom'; $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\damaged-2019.pst'; $s.ImInfo = $null
+            Open-MbtGuiSource -Use import
+        }
+        'ImportPlanDamaged' {
+            Set-MbtGuiScenario 'ImportFromDamaged'; Initialize-MbtGuiScenarioSignIn; $s.TgtLoc = 'Archive'; $s.TgtMode = 'new'; $s.TgtName = 'Imported damaged-2019 2026-11-12'
+            $s.Step = (Get-MbtGuiScenarioStep 'import' 'imPlan'); Show-MbtGuiPage
+            $script:Gui.PlanRun = New-MbtGuiScenarioDone import complete -Count @{ filesToRepair = 1 }
+            Show-MbtGuiPage
+        }
+        'ImportPlanAgain' {
+            Set-MbtGuiScenario 'ImportPlan'
+            $script:Gui.PlanRun = New-MbtGuiScenarioDone import complete -Count @{ present = 9740; duplicates = 312; filesImportedBefore = 1 }
+            Show-MbtGuiPage
+        }
+        { $_ -in 'DoneImportAgain', 'DoneImportRepaired', 'DoneImportDamaged', 'DoneImportLeftOut', 'DoneImportOneLeftOut', 'DoneImportInUse', 'DoneImportFull', 'DoneImportLimit' } {
+            $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\archive-2019.pst'; $s.TgtLoc = 'Archive'; $s.TgtMode = 'new'; $s.TgtName = 'Imported archive-2019 2026-11-12'
+            $three = [ordered]@{ 'D:\PST\projects.pst' = 'Damaged'; 'D:\PST\2001.pst' = 'OldFormat'; 'D:\PST\2004.pst' = 'OldFormat' }
+            Show-MbtGuiRunScenario 'import' $(switch ($Name) {
+                    'DoneImportAgain' { New-MbtGuiScenarioDone import complete -Count @{ done = 120; present = 9740; duplicates = 1; filesImportedBefore = 2 } }
+                    'DoneImportRepaired' { New-MbtGuiScenarioDone import complete -Count @{ filesRepaired = 1 } }
+                    'DoneImportDamaged' { New-MbtGuiScenarioDone import leftout -Reason 'damaged-items' -Count @{ filesRepaired = 2; lost = 1; partial = 4 } }
+                    'DoneImportLeftOut' { New-MbtGuiScenarioDone import leftout -Reason 'refused-files' -LeftOut $three -Count @{ duplicates = 312 } }
+                    'DoneImportOneLeftOut' { New-MbtGuiScenarioDone import leftout -Reason 'refused-files' -LeftOut ([ordered]@{ 'D:\PST\projects.pst' = 'Damaged' }) }
+                    'DoneImportInUse' { New-MbtGuiScenarioDone import partial -Reason 'files-in-use' -LeftOut ([ordered]@{ 'D:\PST\projects.pst' = 'Damaged'; 'D:\PST\mailbox.pst' = 'InUse' }) -Count @{ done = 9860; failed = 0; pending = 0 } }
+                    'DoneImportFull' { New-MbtGuiScenarioDone import partial -Reason 'mailbox-full' }
+                    default { New-MbtGuiScenarioDone import partial -Reason 'archive-limit' }
+                })
+        }
+        'DoneCopyMailboxLimit' { Show-MbtGuiRunScenario 'mailcopy' (New-MbtGuiScenarioDone mailcopy partial -Reason 'archive-limit') }
+        'ResumeImportLimit' { Set-MbtGuiScenario 'ResumeImport'; $s.Resume.Info | Add-Member -NotePropertyName Reason -NotePropertyValue 'archive-limit' -Force; Show-MbtGuiPage }
         'DoneImportRefused' { $s.ImSrc = 'pst'; $s.ImPath = 'D:\PST\archive-2019.pst'; $s.TgtLoc = 'Archive'; $s.TgtMode = 'new'; $s.TgtName = 'Imported archive-2019 2026-11-12'; Show-MbtGuiRunScenario 'import' (New-MbtGuiScenarioDone import refused) }
         'OpenPreview' {
             Set-MbtGuiScenario 'Open'

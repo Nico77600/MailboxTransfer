@@ -60,9 +60,9 @@ The other modes keep their parameters and exit codes.
 
 | Mode | Exit codes |
 |---|---|
-| `CheckPst` | 0 clean; 2 warnings; 1 errors; **2 with reason `stopped`** when stopped |
-| `RepairPst` | 0 repaired and clean; 2 stopped (`stopped`) or errors remain (`errors-remain`); 1 error |
-| `ImportPst` | 0 complete; 3 Unknown rows; 2 resumable (or stopped); 1 error **or finished with items refused for good** (`refused-items`) |
+| `CheckPst` | 0 clean; 2 warnings; 1 errors; **2 with reason `stopped`** when stopped. A folder: 1 when one file or more is not clean |
+| `RepairPst` | 0 repaired and clean; 2 stopped (`stopped`) or errors remain (`errors-remain`); 1 error. A folder: 1 with `refused-files` when one file or more has no usable copy |
+| `ImportPst` | 0 complete; 3 Unknown rows; 2 resumable (or stopped); 1 error **or finished with items refused for good** (`refused-items`) **or PST files left out** (`refused-files`) **or messages lost to a repair** (`damaged-items`) |
 | `Copy` | As an import: 0 complete; 3 Unknown rows; 2 resumable (or stopped); 1 error |
 | `ExportEml`, `ImportEml` | 0; 2 failed items or stopped; 3 (ImportEml: Unknown); 1 error |
 | `ExportPst` from a PST | 0 finished; 2 stopped; 1 error, or finished with messages not copied (`refused-items`) |
@@ -73,16 +73,27 @@ The other modes keep their parameters and exit codes.
 | Code | Meaning | `result.next` |
 |---|---|---|
 | 0 | Complete: nothing is left to do and nothing was lost. | `done` |
-| 1 | An error stopped the run, **or** (ImportPst, ExportPst from a PST) the job finished with items refused for good. | `retry` (error), `done` (refused) |
+| 1 | An error stopped the run, **or** (ImportPst, ExportPst from a PST) the job finished with items refused for good, files left out or messages lost to a repair. | `retry` (error), `done` (refused) |
 | 2 | Not complete and resumable: run the same command again; it does only what is left. | `continue`, `signin` |
 | 3 | Rows are Unknown: the item may exist. | `decide` |
 
 - **When several apply**, the order is 3, 2, 1, 0.
 - **Code 1, refused items:** `reason` `refused-items`, `complete` true, `status.json` state `complete`. There is nothing to continue. The list `<TempPath>\<JobName>-not-imported.csv` (`counts.report`, one line per item with its reason) and one `item` event per refused item (the first 200) say which.
-- **Code 2 causes:** Pending or Failed rows, a deferred folder, a stopped run, store items not exported yet, a target folder that could not be created, a sign-in to renew.
+- **Code 1, files left out:** `reason` `refused-files`, `complete` true. Some PST files could not be repaired, are in the old format or not readable. One `item` event per file (`state` `left-out`, the first 200); the same list begins with them.
+- **Code 1, messages lost:** `reason` `damaged-items`, `complete` true. A damaged PST was repaired, and some of its messages could not be read. One `item` event per message (`state` `lost` or `partial`, the first 200); the same list has them all.
+- When several apply, the reason is `refused-files`, then `refused-items`, then `damaged-items`.
+- **Code 2 causes:** Pending or Failed rows, a deferred folder, a stopped run, store items not exported yet, a target folder that could not be created, a sign-in to renew, and what waits for something outside the job:
+
+| `reason` | The job waits for |
+|---|---|
+| `mailbox-full` | Room in the mailbox: Exchange says that it is full. |
+| `archive-limit` | Room in the archive: it holds `-ArchiveStopGB` (95 GB). |
+| `files-in-use` | PST files another program, or another job, has open. The other files are done. |
+
+
 - **Code 3:** Unknown rows are never replayed by themselves. Settle them (`-Mode Status -Unknown -Check`; `Resolve-MbtEmlUnknown` for `.eml` files), then run again.
 - **Refused** (final): trying again cannot change the answer. The service refuses the content (HTTP 400, 413, 415, 422), or it cannot be read from the PST or expressed as a FastTransfer stream, or it failed with nothing created on every attempt allowed (`-MaxAttempts`).
-- A job is complete when every row is Done or Refused.
+- A job is complete when every row is Done, Refused or, for ImportPst, Present (in the mailbox already).
 - A 2xx answer of `importItem` that cannot be read means the item exists: Unknown, never sent again.
 - A console chain of commands ends with the worst code of its commands.
 
@@ -246,14 +257,18 @@ Every job reports each folder's progress as `object` events of the step that wor
 |---|---|
 | Export | `done`, `failed`, `deferred`, `bytes`; with PST `parts`, `itemsWritten`; with a period `kept`, `outsidePeriod`, `withoutDate` |
 | ExportPst | `parts`, `itemsWritten`, `failed` |
-| Import, ImportPst | `done`, `failed`, `unknown`, `pending`, `total`, `foldersCreated`; ImportPst also `refused`, `report` |
+| Import, ImportPst | `done`, `failed`, `unknown`, `pending`, `total`, `foldersCreated`; ImportPst also `refused`, `report`, `present`, `duplicates`, `filesImportedBefore`, `filesLeftOut`, `filesRepaired`, `lost`, `partial` |
 | ExportEml | `done`, `resumed`, `skipped`, `failed`, `bytes`, `folders`; with a period on the live mailbox `kept`, `outsidePeriod`, `withoutDate` |
 | ImportEml | `done`, `resumed`, `failed`, `unknown`, `foldersCreated` |
-| CheckPst | `errors`, `warnings`, `infos`, `fileBytes` |
-| RepairPst | `recovered`, `partial`, `lost`, `orphan`, `levelUsed`, `recommended`, `destination`, `before` and `after` (`errors`, `warnings`) |
+| CheckPst | `errors`, `warnings`, `infos`, `fileBytes`; a folder: `files`, `report`, `clean`, `damaged`, `inUse`, `oldFormat`, `unreadable` |
+| RepairPst | `recovered`, `partial`, `lost`, `orphan`, `levelUsed`, `recommended`, `destination`, `before` and `after` (`errors`, `warnings`); a folder: `files`, `report`, `destination`, `clean`, `repaired`, `errorsRemain`, `notRepaired`, `damaged`, `inUse`, `oldFormat`, `unreadable` |
 
 - **Import and ImportPst** counts cover the whole job, earlier runs included.
 - **ImportPst `report`** is the path of the list of items not imported.
+- **ImportPst, in the mailbox already:** `present` = items an earlier job sent; `filesImportedBefore` = PST files imported before and not read; `duplicates` = items another PST also gave (sent, or left out with `-SkipDuplicates`). With `-WhatIf`, the three are those of the plan.
+- **ImportPst `filesLeftOut`** = PST files that were not imported. With `-WhatIf`, `filesToRepair` = damaged PST files the import will repair first.
+- **ImportPst `filesRepaired`** = damaged PST files imported from a repaired copy; `lost` = messages the repair could not read; `partial` = messages imported without a part that could not be read.
+- A count of ImportPst or of a folder that is zero can be missing.
 - **Period counts:** `kept` = items listed for export. `outsidePeriod` = items left out (by received date, or by arrival date where the received date could not be used): skipped, neither an error nor a reason for exit code 2. `withoutDate` = items with no date of arrival, which were kept.
 - **CheckPst:** `reason` `clean`, `warnings` or `errors`; `next` `done` or `repair`.
 

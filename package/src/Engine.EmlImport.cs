@@ -308,6 +308,10 @@ namespace MailboxTransfer
                     string rel0 = Rel(root, file);
                     if (!done.Contains(rel0)) r.Folders.Expect(label(folderOf(rel0)), 1);
                 }
+            // after a stop the request in flight goes on to its answer, for a limited time
+            var creation = new CancellationTokenSource();
+            CancellationTokenRegistration stopped = r.Cancellation.Register(() => creation.CancelAfter(TimeSpan.FromSeconds(TransferJob.StopGraceSeconds)));
+            if (r.Api != null) r.Api.Graph.Stop = r.Cancellation;
             try
             {
                 foreach (string file in files)
@@ -366,7 +370,7 @@ namespace MailboxTransfer
                             using (EmlExchangeConverter.Converted c = r.Exchange.Convert(eml, when, MimeText.ParseDate(entity.Header("Date")), read, r.Cancellation, notes))
                             {
                                 inFlight();
-                                ir = r.Api.ImportItem(session, folderId, c.Source, r.Cancellation);
+                                ir = r.Api.ImportItem(session, folderId, c.Source, creation.Token);
                             }
                         }
                         else
@@ -374,11 +378,18 @@ namespace MailboxTransfer
                             FxMessage msg = MimeToMapi.Build(entity, new EmlImportOptions { Read = read, Received = received }, notes);
                             IFxStreamSource stream = FxImportStream.Build(msg);
                             inFlight();
-                            ir = r.Api.ImportItem(session, folderId, stream, r.Cancellation);
+                            ir = r.Api.ImportItem(session, folderId, stream, creation.Token);
                         }
                         entry.State = "Done"; entry.ItemId = ir.ItemId; entry.Seconds = watch.Elapsed.TotalSeconds;
                         result.Done++;
                         if (r.Folders != null) r.Folders.Done(label(folderRel), entry.Bytes);
+                    }
+                    catch (NotSentException ex)
+                    {
+                        result.Cancelled = true;
+                        // the state says InFlight: this line takes it back, the next run sends the file
+                        if (sent) { entry.State = "Failed"; entry.Error = ex.Message; state.WriteLine(JsonSerializer.Serialize(entry, JsonOpts)); state.Flush(); }
+                        break;
                     }
                     catch (OperationCanceledException)
                     {
@@ -414,7 +425,12 @@ namespace MailboxTransfer
                     if (stop) break;
                 }
             }
-            finally { if (state != null) state.Dispose(); }
+            finally
+            {
+                if (state != null) state.Dispose();
+                if (r.Api != null) r.Api.Graph.Stop = CancellationToken.None;
+                stopped.Dispose(); creation.Dispose();
+            }
             started.Stop();
             result.Elapsed = started.Elapsed;
             return result;

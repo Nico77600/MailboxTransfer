@@ -22,14 +22,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"engine":"PowerShell 7","shell":"pwsh","package":true,"pwsh":"7.6","pwshVersion":"7.6.10","exact":true}]
+        include: [{"engine":"PowerShell 7","shell":"pwsh","package":true,"pwsh":"7.6","pwshVersion":"7.6.11","exact":true},{"engine":"PowerShell 7.7","shell":"pwsh","package":true,"pwsh":"7.7","pwshVersion":"7.7.1","exact":true}]
     steps:
       - name: Check out the tested revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - name: Ensure PowerShell 7.6.10 (the engine requires 7.6 or later)
+      - name: Ensure PowerShell ${{ matrix.pwshVersion }} (the engine requires 7.6 or later)
         shell: pwsh
         run: .\.github\scripts\Install-PowerShell.ps1 -Version '${{ matrix.pwshVersion }}' -Exact:$${{ matrix.exact }}
 

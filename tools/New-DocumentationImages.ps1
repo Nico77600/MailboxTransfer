@@ -392,8 +392,8 @@ $drawings['readme-speed'] = @{ W = 1280; H = 440; Draw = {
         [void](Add-Text 'How fast, honestly' 70 50 24 'text' 'SemiBold')
         [void](Add-Text 'Import into one mailbox' 70 120 19 'text' 'SemiBold' 310)
         [void](Add-Text 'Microsoft throttles imports per mailbox: more workers do not help.' 70 148 15 'text2' 'Normal' 310)
-        Add-Rect $x0 130 (4 * $scale) 28 'bar' '' 6
-        [void](Add-Text 'about 4' ($x0 + 4 * $scale + 12) 132 17 'accentText' 'SemiBold')
+        Add-Rect $x0 130 (3 * $scale) 28 'bar' '' 6
+        [void](Add-Text '1 to 3' ($x0 + 3 * $scale + 12) 132 17 'accentText' 'SemiBold')
         [void](Add-Text 'Export from a mailbox' 70 205 19 'text' 'SemiBold' 310)
         [void](Add-Text 'Varies with Microsoft''s load. Observed up to about 150.' 70 233 15 'text2' 'Normal' 310)
         Add-Rect ($x0 + 30 * $scale) 215 (120 * $scale) 28 'barSoft' '' 6

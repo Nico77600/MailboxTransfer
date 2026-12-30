@@ -183,6 +183,27 @@ namespace MailboxTransfer
             return Repair(sourcePath, targetPath, options, null, CancellationToken.None);
         }
 
+        /// <summary>The new file is at most about as big as the source; this much more stays free on the disk.</summary>
+        const long SpareBytes = 1L << 30;
+
+        /// <summary>What is missing in a folder to hold the repaired copy of a file of this length; null when there is enough.</summary>
+        public static string MissingRoom(string folder, long sourceLength)
+        {
+            string at = Path.GetFullPath(folder);
+            while (at != null && !Directory.Exists(at)) at = Path.GetDirectoryName(at);
+            long free = at == null ? -1 : PstFileAccess.FreeSpace(at), needed = sourceLength + SpareBytes;
+            if (free < 0 || free >= needed) return null;
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "Not enough disk space in {0} for the repaired copy: {1:0.0} GB are needed, {2:0.0} GB are free.", folder, needed / 1073741824.0, free / 1073741824.0);
+        }
+
+        /// <summary>The lowest level that deals with every error and warning of a check.</summary>
+        public static PstRepairLevel Recommend(PstCheckReport check)
+        {
+            var rep = new PstRepairReport();
+            PstRepairPlan.AddMapped(rep, check, PstRepairLevel.Recompute, true, int.MaxValue);
+            return rep.Recommended;
+        }
+
         public static PstRepairReport Repair(string sourcePath, string targetPath, PstRepairOptions options, IProgress<PstProgress> progress, CancellationToken ct)
         {
             options = options ?? new PstRepairOptions();
@@ -200,6 +221,8 @@ namespace MailboxTransfer
                 rep.SourceLength = new FileInfo(fs).Length;
                 string dir = Path.GetDirectoryName(ft);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) throw new DirectoryNotFoundException("The folder of the target does not exist: " + dir);
+                string missing = MissingRoom(dir, rep.SourceLength);
+                if (missing != null) throw new IOException(missing);
                 tmp = ft + ".repair-tmp";
                 if (File.Exists(tmp)) File.Delete(tmp);
 
@@ -340,7 +363,7 @@ namespace MailboxTransfer
                 "BLOCK-CRC", "BLOCK-SIG", "BLOCK-BID", "BLOCK-CB", "BLOCK-READ", "BLOCK-RANGE", "BLOCK-SIZE", "BID-DANGLING", "XBLOCK-CHILD", "XBLOCK-EMPTY", "XBLOCK-READ", "XBLOCK-SHAPE", "XBLOCK-TOTAL", "XBLOCK-TYPE",
                 "SUBNODE-CYCLE", "SUBNODE-EMPTY", "SUBNODE-INTERNAL", "SUBNODE-LEVEL", "SUBNODE-ORDER", "SUBNODE-SHAPE", "SUBNODE-TYPE"),
             G("SALVAGE-INDEX", PstRepairLevel.Salvage, "block and node B-trees rebuilt from the pages found by scanning the file; header taken from what is valid",
-                "HDR-MAGIC", "HDR-MAGIC-CLIENT", "HDR-CRC-FULL", "HDR-CRC-PARTIAL", "HDR-VERSION", "HDR-SHORT", "HDR-SENTINEL", "HDR-CRYPT", "HDR-ANSI", "FILE-OPEN", "CHECK-ABORT", "NBT-NID", "BBT-ORDER"),
+                "HDR-MAGIC", "HDR-MAGIC-CLIENT", "HDR-CRC-FULL", "HDR-CRC-PARTIAL", "HDR-VERSION", "HDR-SHORT", "HDR-SENTINEL", "HDR-CRYPT", "HDR-ANSI", "FILE-OPEN", "FILE-IN-USE", "CHECK-ABORT", "NBT-NID", "BBT-ORDER"),
             G("REWRITE-STORE-OBJECTS", PstRepairLevel.Recompute, "store objects (templates, receive-folder table, outgoing queue, message map, search objects) written again as the writer makes them",
                 "TEMPLATE-COLUMN", "TEMPLATE-ROWS", "MSG-OUTGOING-QUEUE", "MSG-TEMPLATE-MISSING", "MSG-NODE-EC1", "HMP-MISSING", "HMP-ENTRY", "RECEIVE-TABLE-ROW", "MSG-RECEIVE-TABLE"),
             G("RECOVER-PARTIAL", PstRepairLevel.Recompute, "damaged messages, attachments and tables: the parts that decode are kept, the others are dropped and listed per item",
@@ -825,7 +848,7 @@ namespace MailboxTransfer
         string PathOf(SrcFolder f, SrcFolder parent)
         {
             if (parent == null || f == _root) return "";
-            return parent.Path.Length == 0 ? "/" + f.Name : parent.Path + "/" + f.Name;
+            return parent.Path + "/" + PstImportPlanner.Clean(f.Name);
         }
 
         void WriteTree(SrcFolder f, PstFolder destParent, int depth, bool underRecovered)

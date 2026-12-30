@@ -20,13 +20,16 @@ function Open-MbtGuiSource {
     if ([string]::IsNullOrWhiteSpace($path)) { return }
     # a PST or .eml files to import: the folders are what is chosen, not single messages (the engine takes folders: -IncludeFolder)
     $browser.NoPicks = ($Use -eq 'import' -and $kind -in 'pst', 'eml')
-    if ($Use -eq 'import') { $s.ImChecking = $true; $s.ImInfo = $null } else { $s.OpInfo = $null }
+    if ($Use -eq 'import') { $s.ImChecking = $true; $s.ImInfo = $null; $s.ImAgain = $false; $s.ImNoLimit = $false } else { $s.OpInfo = $null }
     Set-MbtGuiBrowserRoots -Browser $browser -Roots @()
     Show-MbtGuiPage
     & $g.Engine.OpenSource $kind $path {
         param($info)
-        if ($Use -eq 'import') { $s.ImInfo = $info; $s.ImChecking = $false } else { $s.OpInfo = $info }
-        if ($info.Ok) {
+        if ($Use -eq 'import') {
+            if (Get-MbtGuiProp $info 'Damaged' $false) { $info.Ok = $true; $info.Level = 'warn'; $info.Message += ' The import repairs it into a copy first, and imports everything that can be read.' }
+            $s.ImInfo = $info; $s.ImChecking = $false
+        } else { $s.OpInfo = $info }
+        if ($info.Ok -and @($info.Roots).Count) {
             Set-MbtGuiBrowserRoots -Browser $browser -Roots @($info.Roots)
             if ($Use -eq 'import') { $browser.TrayEmpty = "Nothing ticked: **everything will be imported** ($(Format-MbtGuiQuantity $info.Items 'item'), $(Format-MbtGuiBytes $info.Bytes))."; $browser.EverythingText = "**Everything** will be imported ($(Format-MbtGuiQuantity $info.Items 'item'), $(Format-MbtGuiBytes $info.Bytes))."; Update-MbtGuiTray $browser }
         }
@@ -75,9 +78,9 @@ function New-MbtGuiSourceCard {
     if ($m) { $content.Add($m) }
     if ($isPst -and $Use -eq 'import') {
         $line = [Windows.Controls.WrapPanel]::new(); $line.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
-        $t = New-GuiText 'A damaged PST? ' 'Small'; $t.Margin = [Windows.Thickness]::new(0, 0, 4, 0)
+        $t = New-GuiText 'The import repairs a damaged PST into a copy. ' 'Small'; $t.Margin = [Windows.Thickness]::new(0, 0, 4, 0)
         $line.Children.Add($t) | Out-Null
-        $lk = New-GuiLink 'Check and repair it first' { $s.Task = 'repair'; $s.Sel = 'repair'; $s.Step = $script:Flows.repair.IndexOf('rpFrom'); if ($s.ImPath) { $s.RpPath = $s.ImPath }; Show-MbtGuiPage }; $lk.FontSize = 12
+        $lk = New-GuiLink 'Check and repair it yourself' { $s.Task = 'repair'; $s.Sel = 'repair'; $s.Step = $script:Flows.repair.IndexOf('rpFrom'); if ($s.ImPath) { $s.RpPath = $s.ImPath }; Show-MbtGuiPage }; $lk.FontSize = 12
         $line.Children.Add($lk) | Out-Null
         $content.Add($line)
     }
@@ -103,10 +106,10 @@ function Build-MbtGuiImportFromPage {
     $right = [Windows.Controls.Grid]::new()
     Update-MbtGuiModeRow $browser
     Update-MbtGuiTray $browser
-    if ($s.ImInfo -and $s.ImInfo.Ok) { Place-MbtGuiBrowser $browser $right }
+    if ($s.ImInfo -and $s.ImInfo.Ok -and @($s.ImInfo.Roots).Count) { Place-MbtGuiBrowser $browser $right }
     else {
         $ico = New-GuiIcon pst 22 'MbtBrandText'; $ico.HorizontalAlignment = 'Center'
-        $t1 = New-GuiText 'Pick the PST file or the export. It is checked at once, and you can look inside.' 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
+        $t1 = New-GuiText $(if ($s.ImInfo -and $s.ImInfo.Ok) { 'What this file holds is known once it is repaired. Everything that can be read is imported.' } else { 'Pick the PST file or the export. It is checked at once, and you can look inside.' }) 'Muted'; $t1.TextAlignment = 'Center'; $t1.Margin = [Windows.Thickness]::new(0, 8, 0, 0)
         $body = New-GuiStack @($ico, $t1); $body.Margin = [Windows.Thickness]::new(10, 60, 10, 60)
         $right = New-GuiCard -Title 'What is inside' -Content @($body)
     }
@@ -230,7 +233,7 @@ function Build-MbtGuiImportToPage {
             }
             $items.Add((New-GuiOption -Type Radio -Group loc -Title $l.Label -Hint $hint -Checked ($s.TgtLoc -eq $kind) -OnChange { $s.TgtLoc = $kind; Show-MbtGuiPage }.GetNewClosure()))
         }
-        if ($over) { $items.Add((New-GuiMessage -Kind warn -Icon warn -Text '**This will probably not fit.** Microsoft refuses items once a mailbox is full; the import then ends with refused items. Choose another place, or free some room first.')) }
+        if ($over) { $items.Add((New-GuiMessage -Kind warn -Icon warn -Text '**This will probably not fit.** Microsoft refuses items once a mailbox is full; the import then waits for room. Choose another place, or free some room first.')) }
         $items.Add((New-GuiText 'Folder' 'Label'))
         if (-not $s.TgtName) { $stem = if ($s.ImPath) { [IO.Path]::GetFileNameWithoutExtension($s.ImPath) } else { 'export' }; $s.TgtName = "Imported $stem $((Get-Date).ToString('yyyy-MM-dd'))" }
         $newOpt = New-GuiOption -Type Radio -Group tm -Title 'A new folder (recommended)' -Hint 'Everything goes under one new folder. Easy to find, easy to move or delete later.' -Checked ($s.TgtMode -eq 'new') -Margin '0' -OnChange { $s.TgtMode = 'new'; Show-MbtGuiPage }
@@ -249,7 +252,14 @@ function Build-MbtGuiImportToPage {
         }
         $mapBtn = New-GuiButton -Text 'Use a mapping file...' -Small -Icon open -OnClick { $f = Select-MbtGuiFile -Title 'Mapping file' -Filter 'Mapping (*.psd1;*.json)|*.psd1;*.json'; if ($f) { $s.Mapping = $f; Show-MbtGuiPage } }
         $mapLine = if ($s.Mapping) { New-GuiText "Mapping file: $($s.Mapping)" 'Small' } else { New-GuiText 'For renaming folders while importing (source path to target path). Optional.' 'Hint' }
-        $items.Add((New-GuiMore -Summary 'More options' -Content @($mapBtn, $mapLine)))
+        $more = @($mapBtn, $mapLine)
+        if ($s.ImSrc -eq 'pst') {
+            $more += New-GuiOption -Type Check -Title 'Repair a damaged PST file' -Hint 'The repair writes a copy on this computer, and the copy is imported, then deleted. It needs as much disk space as the file. Your file is never changed. Without this box, a damaged file is left out.' -Checked $s.ImRepair -OnChange { param($x, $e) $s.ImRepair = [bool]$x.IsChecked }.GetNewClosure()
+            $more += New-GuiOption -Type Check -Title 'Import again what is already in the mailbox' -Hint 'The tool remembers what it imported from each PST and does not send it twice. Tick this when it was deleted from the mailbox.' -Checked $s.ImAgain -OnChange { param($x, $e) $s.ImAgain = [bool]$x.IsChecked }.GetNewClosure()
+            $more += New-GuiOption -Type Check -Title 'Leave out the messages another PST has already given' -Hint 'Two PST files of the same person often hold the same messages. Without this box they are imported twice, and counted.' -Checked $s.ImSkipTwins -OnChange { param($x, $e) $s.ImSkipTwins = [bool]$x.IsChecked }.GetNewClosure()
+        }
+        if ($s.ImSrc -ne 'eml' -and $s.TgtLoc -eq 'Archive' -and $s.ImDest -ne 'onprem') { $more += New-MbtGuiNoLimitOption }
+        $items.Add((New-GuiMore -Summary 'More options' -Content $more -Open:($s.ImAgain -or $s.ImSkipTwins -or $s.ImNoLimit -or -not $s.ImRepair)))
         New-GuiCard -Title 'Where to import' -Info (Get-MbtGuiImportTarget) -Content $items.ToArray()
     } else {
         $t = New-GuiText 'Sign in to choose the mailbox.' 'Muted'; $t.TextAlignment = 'Center'; $t.Margin = [Windows.Thickness]::new(10, 40, 10, 40)
@@ -312,11 +322,13 @@ function Build-MbtGuiImportPlanPage {
     $items = if ($sel.Items -gt 0) { $sel.Items } else { [long]$info.Items }
     $bytes = if ($sel.Items -gt 0) { $sel.Bytes } else { [long]$info.Bytes }
     $sizeUnknown = ($sel.Items -gt 0 -and $sel.UnknownSize -gt 0 -and $bytes -le 0)
-    $itemsQuantity = if ($sel.Items -gt 0) { Format-MbtGuiSelectionItems $sel -WithNoun } else { Format-MbtGuiQuantity $items 'item' }
+    $damaged = $s.ImSrc -eq 'pst' -and (Get-MbtGuiProp $info 'Damaged' $false)
+    $itemsQuantity = if ($damaged) { 'everything that can be read' } elseif ($sel.Items -gt 0) { Format-MbtGuiSelectionItems $sel -WithNoun } else { Format-MbtGuiQuantity $items 'item' }
     $g.ImportTotals = @{ Items = $items; Bytes = $bytes }
     $target = if ($s.TgtMode -eq 'new') { $s.TgtName } else { 'the same folder names' }
     $steps = @('Check the PST files again.', "Create the folders under **$target**.", "Send $itemsQuantity, one by one, into the mailbox.", 'For any item Microsoft does not answer for, look in the folder and decide by itself.', 'Final check of the whole job.')
-    if ($s.ImSrc -eq 'store') { $steps[0] = 'Check the export store again.' }
+    if ($damaged) { $steps[0] = 'Repair the PST file into a copy.' }
+    elseif ($s.ImSrc -eq 'store') { $steps[0] = 'Check the export store again.' }
     elseif ($s.ImSrc -eq 'eml') { $steps[0] = 'Read the .eml files.' }
     $ol = [Windows.Controls.StackPanel]::new(); $i = 1
     foreach ($t in $steps) { $r = New-GuiText ("$i.  $t") 'Body'; $r.Margin = [Windows.Thickness]::new(0, 0, 0, 4); $ol.Children.Add($r) | Out-Null; $i++ }
@@ -325,9 +337,9 @@ function Build-MbtGuiImportPlanPage {
     $srcText = "$([IO.Path]::GetFileName($s.ImPath)) ($(if ($sel.Items -gt 0) { "$itemsQuantity chosen, " })$sizeText$(if ($info -and $info.PSObject.Properties['Parts'] -and $info.Parts) { ", $(Format-MbtGuiQuantity $info.Parts 'part')" }))"
     $etaText = if ($sizeUnknown) { 'depends on the size of the folders chosen; the check below counts it' } else { "**$($eta.Text)**" }
     $facts = New-GuiFacts @(@('From', $srcText), @('Into', "$(Get-MbtGuiImportTarget) $([char]0x00B7) $($s.TgtLoc) mailbox$(if ($s.ImDest -eq 'onprem') { " $([char]0x00B7) Exchange Server $($s.ExServer)" })"), @('Time', (New-GuiText $etaText 'Body')))
-    $warn = New-GuiMessage -Kind warn -Icon clock -Text $(if ($s.ImDest -eq 'onprem') { '**This can be a long job.** The speed depends on the Exchange Server and its load. You can stop and continue as often as you like; items already done are skipped.' } else { '**This is a long job.** Microsoft accepts only about 4 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like; items already done are skipped.' })
+    $warn = New-GuiMessage -Kind warn -Icon clock -Text $(if ($s.ImDest -eq 'onprem') { '**This can be a long job.** The speed depends on the Exchange Server and its load. You can stop and continue as often as you like; items already done are skipped.' } else { '**This is a long job.** Microsoft accepts only 1 to 3 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like; items already done are skipped.' })
     $g.PlanHolder = [Windows.Controls.ContentControl]::new(); $g.PlanHolder.Content = New-MbtGuiPlanStateMessage
-    $sourceRow = if ($info -and $info.Ok) { New-MbtGuiCheckRow -State ok -Text $(if ($s.ImSrc -eq 'pst') { 'The PST file is clean' } else { 'The source is clean' }) -Detail $(if ($info.PSObject.Properties['Parts'] -and $info.Parts) { "$(Format-MbtGuiQuantity $info.Parts 'part'), $(Format-MbtGuiBytes $info.Bytes)" } else { Format-MbtGuiBytes $info.Bytes }) } else { New-MbtGuiCheckRow -State bad -Text 'The source is not checked' -Detail 'go back to From' }
+    $sourceRow = if ($damaged) { New-MbtGuiCheckRow -State wait -Text 'The PST file is damaged' -Detail "$(Format-MbtGuiBytes $info.Bytes); what it holds is known after the repair" } elseif ($info -and $info.Ok) { New-MbtGuiCheckRow -State ok -Text $(if ($s.ImSrc -eq 'pst') { 'The PST file opens' } else { 'The source is clean' }) -Detail $(if ($info.PSObject.Properties['Parts'] -and $info.Parts) { "$(Format-MbtGuiQuantity $info.Parts 'part'), $(Format-MbtGuiBytes $info.Bytes)" } else { Format-MbtGuiBytes $info.Bytes }) } else { New-MbtGuiCheckRow -State bad -Text 'The source is not checked' -Detail 'go back to From' }
     $roomRow = $null
     $loc = @($s.Locations | Where-Object { $_.Kind -eq $s.TgtLoc -and $_.PSObject.Properties['Quota'] -and $_.Quota })
     if ($loc.Count -and -not $s.ImShared -and $s.ImDest -ne 'onprem') {
@@ -1079,13 +1091,13 @@ function Build-MbtGuiMailCopyPlanPage {
     $ol = [Windows.Controls.StackPanel]::new(); $i = 1
     foreach ($t in $steps) { $r = New-GuiText ("$i.  $t") 'Body'; $r.Margin = [Windows.Thickness]::new(0, 0, 0, 4); $ol.Children.Add($r) | Out-Null; $i++ }
     $eta = Get-MbtGuiPlanEta -Task import -Bytes $bytes
-    $etaText = if ($sizeUnknown) { 'cannot be estimated yet: Microsoft does not give the size of every folder in advance. It shows once the copy runs.' } else { "**$($eta.Text)**, mostly the second part: Microsoft accepts only about 4 GiB per hour into one mailbox" }
+    $etaText = if ($sizeUnknown) { 'cannot be estimated yet: Microsoft does not give the size of every folder in advance. It shows once the copy runs.' } else { "**$($eta.Text)**, mostly the second part: Microsoft accepts only 1 to 3 GiB per hour into one mailbox" }
     $sizeText = if ($sizeUnknown) { 'size unknown before the check' } else { "$(if ($period.Active) { 'at most ' })$(Format-MbtGuiSelectionSize $sel)" }
     $intoText = if ($ends.Both) { "$($ends.ToLabel) $mid Primary part into the $($ends.Pairs[0][1]), Archive part into the $($ends.Pairs[1][1])" } else { "$($ends.ToLabel) $mid $($ends.ToKind) mailbox" }
     $factRows = @(@('From', "$($ends.FromLabel) $mid $($ends.FromKind) $mid **only read**"), @('Into', $intoText), @('Store', "$store (stays on this PC)"),
         @('Size', "$(if ($everything) { 'Everything: ' })$itemsQuantity $mid $sizeText"), @('Time', (New-GuiText $etaText 'Body')))
     $facts = New-GuiFacts $factRows
-    $warn = New-GuiMessage -Kind warn -Icon clock -Text '**This is a long job.** The first part is quick, the second is not: Microsoft accepts only about 4 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like: the part that is finished is not done again, and no item is added twice.'
+    $warn = New-GuiMessage -Kind warn -Icon clock -Text '**This is a long job.** The first part is quick, the second is not: Microsoft accepts only 1 to 3 GiB per hour into one mailbox, whatever the speed of your PC or network. You can stop and continue as often as you like: the part that is finished is not done again, and no item is added twice.'
     $g.PlanHolder = [Windows.Controls.ContentControl]::new(); $g.PlanHolder.Content = New-MbtGuiPlanStateMessage
     $free = $null; try { $free = [double](& $g.Engine.FreeSpace $s.WorkFolder) } catch { $free = $null }
     $need = [double]$bytes * 1.1

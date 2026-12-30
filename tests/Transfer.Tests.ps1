@@ -1156,6 +1156,46 @@ Describe 'Import engine: item states, sessions, throttling' {
             $svc.ItemsOf($script:Dst).Count | Should -Be 10
         } finally { $store.Dispose() }
     }
+    It 'waits when the mailbox is full, refuses nothing and sends the rest once there is room' {
+        $svc = New-SourceService -Padding 20000
+        Add-Targets $svc
+        $store = New-ExportedStore $svc 'full1'
+        try {
+            $svc.Quota = 5 * (New-Message 'Inbox 1' 20000).Length
+            $first = Invoke-ImportJob -Service $svc -Store $store -Concurrency 1
+            $first.Job.Paused | Should -Be 'mailbox-full'
+            $first.Result.Completed | Should -BeFalse
+            $first.Result.Done | Should -BeGreaterThan 0
+            $first.Result.Failed | Should -Be 0
+            @($store.GetImportItems($first.Result.JobId, [MailboxTransfer.StoreImportState]::Pending, 100)).Count | Should -Be (10 - $first.Result.Done)
+            $svc.Quota = $null
+            $last = Invoke-ImportJob -Service $svc -Store $store
+            $last.Job.Paused | Should -BeNullOrEmpty
+            $last.Result.JobComplete | Should -BeTrue
+            $svc.ItemsOf($script:Dst).Count | Should -Be 10
+        } finally { $store.Dispose() }
+    }
+    It 'stops at the size limit of an archive and goes on without the limit' {
+        $svc = New-SourceService -Padding 20000
+        Add-Targets $svc
+        $store = New-ExportedStore $svc 'limit1'
+        $null = $svc.Archives.Add($script:Dst)
+        $null = $svc.AddItem($script:Dst, 'D-INBOX', 'OLD1', [byte[]]::new(700000))
+        $limit = { param($o) $o.StopAtBytes = 600000 }
+        $smallest = [MailboxTransfer.MailboxRoom]::SmallestImport
+        [MailboxTransfer.MailboxRoom]::SmallestImport = 1
+        try {
+            $first = Invoke-ImportJob -Service $svc -Store $store -Options $limit
+            $first.Job.Paused | Should -Be 'archive-limit'
+            $first.Result.Done | Should -Be 0
+            $first.Result.Failed | Should -Be 0
+            $svc.RequestsOf('/importItem?') | Should -Be 0
+            $free = Invoke-ImportJob -Service $svc -Store $store
+            $free.Job.Paused | Should -BeNullOrEmpty
+            $free.Result.JobComplete | Should -BeTrue
+            $svc.ItemsOf($script:Dst).Count | Should -Be 11
+        } finally { [MailboxTransfer.MailboxRoom]::SmallestImport = $smallest; $store.Dispose() }
+    }
     It 'a 2xx answer of importItem that cannot be read is Unknown (the item exists), never Failed and never sent again; an empty answer is Done' {
         $svc = New-SourceService
         Add-Targets $svc
@@ -1459,11 +1499,12 @@ Describe 'Import engine: item states, sessions, throttling' {
             @($again.GetImportItems($job, [MailboxTransfer.StoreImportState]::Unknown, 10)).Count | Should -Be 3
         } finally { $again.Dispose() }
     }
-    It 'creates a session for the auxiliary archive named by a 409, imports there, and reuses the sessions' {
+    It 'creates a session for the auxiliary archive named by a <Status>, imports there, and reuses the sessions' -ForEach @(@{ Status = 409 }, @{ Status = 308 }) {
         $svc = New-SourceService -ProjectItems 0
         Add-Targets $svc
+        $svc.ImportMoved308 = $Status -eq 308
         $svc.MovedFolderToMailbox['D-INBOX'] = $script:Aux
-        $store = New-ExportedStore $svc 'aux1'
+        $store = New-ExportedStore $svc "aux1-$Status"
         try {
             $r = Invoke-ImportJob -Service $svc -Store $store -Concurrency 1
             $r.Result.Done | Should -Be 6
@@ -2270,6 +2311,16 @@ Aggregated          33333333-aaaa-bbbb-cccc-333333333333
                 "Primary $(Get-LocId $script:LocP)", "Archive $(Get-LocId $script:LocM)", "AuxArchive $(Get-LocId $script:LocA1)", "AuxArchive $(Get-LocId $script:LocA2)") -Because $file
         }
         { Read-MbtMailboxLocationFile -Path (Join-Path $script:Tmp 'nope.csv') -TenantId $script:LocTenant } | Should -Throw '*not found*'
+    }
+    It 'an auxiliary archive that several workers discover at the same moment is recorded once, and is in the store before any of them goes on' {
+        $store = New-TestStoreAt 'locrace'
+        try {
+            $learner = [MailboxTransfer.AuxLocationLearner]::new($store, 'adele@contoso.test', [string[]]@(), $null)
+            $ids = [string[]]@(1..60 | ForEach-Object { Get-LocId ('{0:d8}-aaaa-bbbb-cccc-000000000000' -f $_) })
+            [MailboxTransfer.TestSupport.LearnerRace]::Run($store, $learner, $ids, 8) | Should -Be 0
+            @($store.GetMailboxes()).Count | Should -Be 60
+            @($store.GetLocations()).Count | Should -Be 60
+        } finally { $store.Dispose() }
     }
     It 'merges the operator file, the parameters and the store, and records them with their source' {
         $store = New-TestStoreAt 'loc1'

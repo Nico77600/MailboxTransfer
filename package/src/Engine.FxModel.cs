@@ -450,6 +450,8 @@ namespace MailboxTransfer
         public bool Truncated;
         public string Error;
         public long ErrorOffset;
+        /// <summary>The exception behind <see cref="Error"/>, null when the stream itself is wrong.</summary>
+        public Exception Cause;
         /// <summary>Bytes of the FastTransfer stream itself (the envelope excluded).</summary>
         public long PayloadBytes;
         public bool Ok { get { return Error == null && !Truncated && Warnings.Count == 0; } }
@@ -545,6 +547,7 @@ namespace MailboxTransfer
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
+                doc.Cause = ex;
                 if (doc.Error == null) doc.Error = ex.GetType().Name + ": " + ex.Message;
             }
             if (lexer != null)

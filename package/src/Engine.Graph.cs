@@ -26,6 +26,12 @@ using System.Threading.Tasks;
 
 namespace MailboxTransfer
 {
+    /// <summary>The caller stopped before the request was sent (it waited its turn, or for a new attempt after a refusal): it created nothing.</summary>
+    public sealed class NotSentException : OperationCanceledException
+    {
+        public NotSentException() : base("stopped before the request was sent") { }
+    }
+
     /// <summary>Error answered by Microsoft Graph (or by the Outlook import endpoint).</summary>
     public sealed class GraphException : Exception
     {
@@ -134,6 +140,8 @@ namespace MailboxTransfer
         /// not mounted). True: that header is the error code when the body has none. Off for Microsoft Graph, whose answers are read as they were measured.
         /// </summary>
         public bool UseCasErrorCode;
+        /// <summary>Once cancelled, no request begins and none is sent again (<see cref="NotSentException"/>); the requests in flight go on to their answer.</summary>
+        public CancellationToken Stop;
 
         public ThrottleEvent[] GetThrottleEvents() { lock (_lock) { return ThrottleEvents.ToArray(); } }
 
@@ -157,8 +165,7 @@ namespace MailboxTransfer
                 ThrottleEvents.Add(ev);
             }
             if (ThrottleHandler != null) { try { ThrottleHandler(ev); } catch (Exception) { } }
-            if (scaled > TimeSpan.Zero) ct.WaitHandle.WaitOne(scaled);
-            ct.ThrowIfCancellationRequested();
+            Hold(scaled, ct);
         }
 
         public GraphClient(Func<string> tokenProvider, GraphOptions options = null, HttpMessageHandler handler = null)
@@ -223,7 +230,7 @@ namespace MailboxTransfer
         /// <summary>
         /// Sends a request with retry. <paramref name="content"/> builds a new body for every attempt.
         /// <paramref name="idempotent"/> false (an import creates an item): a 504 or a network error is not
-        /// retried, because the item may already exist. 429 and 503 are always retried: the request was refused. The one exception is a
+        /// retried, because the item may already exist. 429 and 503 are retried: the request was refused (except <see cref="MayBeDone"/>). The one exception is a
         /// body (<see cref="IUploadProgress"/>) whose write failed before its last byte: the service never received the whole request, so
         /// it is retried like a refusal, and when the attempts are used up the error is "UploadInterrupted" (nothing was created). The same holds for a body of
         /// which no byte was handed to the transport at all (the request never left: error code "NotSent"). A failure after the whole body was
@@ -294,9 +301,16 @@ namespace MailboxTransfer
                 if ((status == 301 || status == 302 || status == 307 || status == 308) && redirects < 3)
                 {
                     string location = resp.Headers.Location == null ? null : resp.Headers.Location.ToString();
-                    resp.Dispose();
                     if (!IsGraphUrl(location))
+                    {
+                        // importItem names the mailbox to use in the body, without an address to go to
+                        string movedCode, movedMessage;
+                        ParseError(ReadErrorBody(resp), out movedCode, out movedMessage);
+                        resp.Dispose();
+                        if (movedMessage != null) throw new GraphException(status, movedCode, method + " " + Redact(url) + " -> " + status + " " + (movedCode ?? "") + ": " + movedMessage, Redact(url));
                         throw new GraphException(status, "UnexpectedRedirect", "Redirect to a URL that is not on graph.microsoft.com: " + Redact(location), Redact(url));
+                    }
+                    resp.Dispose();
                     redirects++;
                     NoteRedirect(url, location);
                     url = location;
@@ -311,8 +325,10 @@ namespace MailboxTransfer
                     else if (status == 503) Unavailable503++;
                     else if (status == 504) Timeout504++;
                 }
+                bool mayBeDone = status == 503 && !idempotent && MayBeDone(resp, sentBody);
                 bool retryable = status == 429 || status == 503 || ((status == 502 || status == 504) && idempotent);
-                if (retryable && attempt < Options.MaxAttempts)
+                if (mayBeDone) NoteWait(resp, attempt, true, method, url);
+                else if (retryable && attempt < Options.MaxAttempts)
                 {
                     Wait(resp, attempt, status == 429 || status == 503, method, url, ct);
                     resp.Dispose();
@@ -327,9 +343,23 @@ namespace MailboxTransfer
                 var schemes = new List<string>();
                 if (status == 401) foreach (AuthenticationHeaderValue offered in resp.Headers.WwwAuthenticate) schemes.Add(offered.Scheme);
                 resp.Dispose();
+                if (mayBeDone)
+                    throw new GraphException(502, string.IsNullOrEmpty(code) ? "AnswerLost" : code, method + " " + Redact(url) + " -> 503" + (string.IsNullOrEmpty(code) ? "" : " " + code) + ": Exchange lost the answer of the mailbox server, the item may have been created", Redact(url));
                 throw new GraphException(status, code,
                     method + " " + Redact(url) + " -> " + status + " " + (code ?? "") + (message == null ? "" : ": " + message), Redact(url)) { AuthenticateSchemes = schemes.ToArray() };
             }
+        }
+
+        /// <summary>
+        /// A 503 that is not a refusal: the front end of an Exchange Server also answers 503 when it handed the upload to the mailbox server and lost the connection to it before
+        /// the answer. Only its own words that no mailbox server was reached prove that nothing was done.
+        /// </summary>
+        bool MayBeDone(HttpResponseMessage resp, HttpContent body)
+        {
+            if (!UseCasErrorCode || !(body is IUploadProgress)) return false;
+            IEnumerable<string> cas;
+            if (resp.Headers.TryGetValues("X-CasErrorCode", out cas)) foreach (string v in cas) if (EwsClient.ServerNotReached(v)) return false;
+            return true;
         }
 
         /// <summary>Waits before a request is sent again for a reason that is not a throttling answer (a sign-in refused now and then): counted as a retry, over as soon as the caller cancels.</summary>
@@ -338,8 +368,14 @@ namespace MailboxTransfer
             TimeSpan delay = TimeSpan.FromSeconds(Math.Max(0, seconds));
             TimeSpan scaled = TimeSpan.FromTicks((long)(delay.Ticks * Options.DelayScale));
             lock (_lock) { RetryCount++; Delays.Add(delay); }
-            if (scaled > TimeSpan.Zero) ct.WaitHandle.WaitOne(scaled);
-            ct.ThrowIfCancellationRequested();
+            Hold(scaled, ct);
+        }
+
+        /// <summary>Waits between two requests. The wait ends as soon as the caller cancels or stops (a Retry-After can be 600 s).</summary>
+        void Hold(TimeSpan delay, CancellationToken ct)
+        {
+            if (delay > TimeSpan.Zero) using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, Stop)) either.Token.WaitHandle.WaitOne(delay);
+            if (ct.IsCancellationRequested || Stop.IsCancellationRequested) throw new NotSentException();
         }
 
         void NoteRedirect(string from, string to)
@@ -353,6 +389,12 @@ namespace MailboxTransfer
         }
 
         void Wait(HttpResponseMessage resp, int attempt, bool shared = false, string method = null, string url = null, CancellationToken ct = default(CancellationToken))
+        {
+            Hold(NoteWait(resp, attempt, shared, method, url), ct);
+        }
+
+        /// <summary>Counts a wait, and makes it the one of every worker when it is shared. Returns its length, without waiting.</summary>
+        TimeSpan NoteWait(HttpResponseMessage resp, int attempt, bool shared, string method, string url)
         {
             TimeSpan delay = ComputeDelay(resp, attempt);
             TimeSpan scaled = TimeSpan.FromTicks((long)(delay.Ticks * Options.DelayScale));
@@ -374,9 +416,7 @@ namespace MailboxTransfer
                 }
             }
             if (ev != null && ThrottleHandler != null) { try { ThrottleHandler(ev); } catch (Exception) { } }
-            // the wait ends as soon as the caller cancels (a Retry-After can be 600 s)
-            if (scaled > TimeSpan.Zero) ct.WaitHandle.WaitOne(scaled);
-            ct.ThrowIfCancellationRequested();
+            return scaled;
         }
 
         /// <summary>Sleeps until the delay given by the last 429 / 503 is over (the other workers asked nothing yet: they would be refused too).</summary>
@@ -384,8 +424,7 @@ namespace MailboxTransfer
         {
             TimeSpan left;
             lock (_lock) { left = _gateUntilUtc - DateTime.UtcNow; }
-            if (left > TimeSpan.Zero) ct.WaitHandle.WaitOne(left);
-            ct.ThrowIfCancellationRequested();
+            Hold(left, ct);
         }
 
         TimeSpan ComputeDelay(HttpResponseMessage resp, int attempt)

@@ -611,6 +611,34 @@ foreach ($theme in 'Light', 'Dark') {
     Check 'done: an import with refused items says so in plain words, explains why there is nothing to continue, and lists them with the CSV' {
         Reset-State; Set-MbtGuiScenario 'DoneImportRefused'; Measure-Window $window
         $g.Run.State -eq 'refused' -and (Find-Text $g.C.Page.Content 'could not be imported') -and (Find-Text $g.C.Page.Content 'trying again would not help') -and (Find-Text $g.C.Page.Content 'Open the list of refused items') -and $g.C.PrimaryLabel.Text -eq 'Start another task' }
+    Check 'done: the PST files left out are listed, each one with what to do in the console; what another PST gave too is counted' {
+        Reset-State; Set-MbtGuiScenario 'DoneImportLeftOut'; Measure-Window $window; $c = $g.C.Page.Content
+        $many = $g.Run.State -eq 'refused' -and (Find-Text $c '3 PST files') -and (Find-Text $c 'could not be imported') -and (Find-Text $c 'It is damaged, and it could not be repaired. Not enough disk space') -and (Find-Text $c 'Free some space') -and (Find-Text $c 'old format of Outlook 97') -and (Find-Text $c '312 items') -and -not (Find-Text $c 'trying again would not help') -and -not (Find-Text $c '-Repair')
+        Reset-State; Set-MbtGuiScenario 'DoneImportInUse'; Measure-Window $window; $c = $g.C.Page.Content
+        $many -and (Find-Text $c 'PST files in use') -and (Find-Text $c 'Close it there, then press Continue') -and (Find-Text $c '2 PST files') -and @(Get-AllText $c) -contains 'Continue' }
+    Check 'import: a damaged PST can be chosen, the plan says that it is repaired first, the end says what was lost' {
+        Reset-State; Set-MbtGuiScenario 'ImportFromDamaged'; Measure-Window $window; $c = $g.C.Page.Content
+        $from = (Find-Text $c 'This file is damaged') -and (Find-Text $c 'The import repairs it into a copy first') -and $g.C.Primary.IsEnabled
+        Reset-State; Set-MbtGuiScenario 'ImportPlanDamaged'; Measure-Window $window; $c = $g.C.Page.Content
+        $plan = (Find-Text $c '1 PST file') -and (Find-Text $c 'is not counted here') -and (Find-Text $c 'The PST file is damaged') -and (Find-Text $c 'Send everything that can be read, one by one') -and -not (Find-Text $c '0 items')
+        Reset-State; Set-MbtGuiScenario 'DoneImportRepaired'; Measure-Window $window; $c = $g.C.Page.Content
+        $whole = $g.Run.State -eq 'complete' -and (Find-Text $c '1 damaged PST file') -and (Find-Text $c 'was not changed') -and -not (Find-Text $c 'could not be read')
+        Reset-State; Set-MbtGuiScenario 'DoneImportDamaged'; Measure-Window $window; $c = $g.C.Page.Content
+        $lost = $g.Run.State -eq 'refused' -and (Find-Text $c '5 messages of a damaged PST could not be read completely') -and (Find-Text $c '1 message could not be read') -and (Find-Text $c 'Site visit photos') -and (Find-Text $c 'Keep the damaged file')
+        $all = "$from $plan $whole $lost"; if ($all -eq 'True True True True') { $true } else { $all } }
+    Check 'done: an import again says what was in the mailbox already, and where to ask for it once more' {
+        Reset-State; Set-MbtGuiScenario 'DoneImportAgain'; Measure-Window $window; $c = $g.C.Page.Content
+        (Find-Text $c '2 PST files') -and (Find-Text $c '9,740 items') -and (Find-Text $c 'nothing was sent twice') -and (Find-Text $c 'Import again what is already in the mailbox') }
+    Check 'done: an import stopped at the size limit of the archive goes on without it when the box is ticked; a full mailbox has no such box' {
+        Reset-State; Set-MbtGuiScenario 'DoneImportFull'; Measure-Window $window
+        $full = (Find-Text $g.C.Page.Content 'The mailbox is full') -and -not (Find-Text $g.C.Page.Content 'No size limit for the archive')
+        Reset-State; Set-MbtGuiScenario 'DoneImportLimit'; Measure-Window $window
+        $box = (Find-Text $g.C.Page.Content 'No size limit for the archive') -and -not (Find-Text $g.C.Page.Content 'To go on without this limit')
+        $before = @((Get-MbtGuiCommand -Task import -S $g.S -Job (New-MbtGuiPreviewJob -Task import))[0].Arguments)
+        $g.S.ImNoLimit = $true
+        $after = @((Get-MbtGuiCommand -Task import -S $g.S -Job (New-MbtGuiPreviewJob -Task import))[0].Arguments)
+        Reset-State; Set-MbtGuiScenario 'ResumeImportLimit'; Measure-Window $window
+        $full -and $box -and '-ArchiveStopGB' -notin $before -and '-ArchiveStopGB' -in $after -and (Find-Text $g.C.Page.Content 'No size limit for the archive') }
     Check 'next steps: "Not finished" and "nothing is lost" are said once, in the title' {
         $all = $true
         foreach ($scn in 'DoneExportPartial', 'DoneImportPartial') {

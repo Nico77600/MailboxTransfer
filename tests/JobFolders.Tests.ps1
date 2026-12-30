@@ -83,6 +83,9 @@ Describe 'The plain words about a job' {
         $null = New-TestJob $script:W 'one' @{ state = 'needs-decision' }
         $null = New-TestJob $script:W 'done' @{ state = 'complete' }
         $null = New-TestJob $script:W 'refused' @{ state = 'complete'; reason = 'refused-items' }
+        $null = New-TestJob $script:W 'files' @{ state = 'complete'; reason = 'refused-files' }
+        $null = New-TestJob $script:W 'damaged' @{ state = 'complete'; reason = 'damaged-items' }
+        $null = New-TestJob $script:W 'in-use' @{ state = 'resumable'; reason = 'files-in-use' }
         $null = New-TestJob $script:W 'partial' @{ state = 'resumable' }
         $null = New-TestJob $script:W 'live' @{ state = 'running'; pid = $PID; started = (Get-TestIso ([datetime]::UtcNow)); runStarted = (Get-TestIso ([datetime]::UtcNow)) }
         $when = Get-TestWhen '2026-11-24T21:41:00.000Z'
@@ -91,6 +94,9 @@ Describe 'The plain words about a job' {
         (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'one')).Why | Should -Be "Almost done on ${when}: an item needs your decision."
         (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'done')).Why | Should -Be "Finished on $when."
         (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'refused')).Why | Should -Be "Finished on $when. Some items were refused for good: the report lists them."
+        (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'files')).Why | Should -Be "Finished on $when. Some PST files were left out: the report lists them, with what to do."
+        (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'damaged')).Why | Should -Be "Finished on $when. Some messages of a damaged PST could not be read: the report lists them."
+        (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'in-use')).Why | Should -BeLike "PST files in use on $when. *Close them in the other program*"
         (Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'partial')).Why | Should -Be "Not finished on $when`: what is left is done when you continue. Nothing is lost."
         $live = Get-MbtJobDescription -Job (Get-TestJobOf $script:W 'live')
         $live.Kind | Should -Be 'running'

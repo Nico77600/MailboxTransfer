@@ -1,7 +1,7 @@
 ---
 title: Mailbox Transfer
 subtitle: User guide
-version: 1.6.2
+version: 1.7.0
 author: Nicolas Fabert
 updated: 2026-12-29
 requires: PowerShell 7.6+
@@ -200,7 +200,7 @@ How to give them, picture by picture: [Setup guide, chapter 5](MailboxTransfer-S
 **Do:**
 
 1. Open **https://github.com/Nico77600/MailboxTransfer/releases/latest**.
-2. Under **Assets**, click **`MailboxTransfer-1.6.2.zip`** (the number may be newer). Not *Source code*.
+2. Under **Assets**, click **`MailboxTransfer-1.7.0.zip`** (the number may be newer). Not *Source code*.
 3. Right-click the ZIP › **Extract All** into a folder such as `C:\Tools\MailboxTransfer`.
 
 **You should see:** `Start-MailboxTransferConsole.cmd` directly in that folder, not one level deeper.
@@ -610,7 +610,7 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 |---|---|
 | **For** | putting a PST file, an export store or `.eml` files into a mailbox, in Microsoft 365 or on an Exchange Server of your organisation |
 | **Changes the mailbox?** | Yes. It only adds. Nothing is deleted or overwritten. |
-| **Time** | hours for a big file (about 4 GiB per hour) |
+| **Time** | hours for a big file (1 to 3 GiB per hour) |
 
 > [!CAUTION]
 > **An import writes to a real mailbox and cannot be undone by the tool.** Do your first one into a test mailbox. To remove what was added, delete it yourself in the mailbox.
@@ -623,11 +623,11 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 2. Choose the kind: a PST file (or a folder of parts), an export store, or EML files.
 3. Click **Browse…** and pick it.
 
-**You should see:** the file is checked at once: its size, its parts, and whether it is clean.
+**You should see:** its size, its parts and its folders. The whole file is checked on Verify.
 
 ![The import source. 1: the file and what the check found. 2: what is inside, a tick per folder](images/console-import-from-light.png)
 
-**If not:** an amber line *the file has errors* means the file is damaged. Repair it first (chapter 6), or import anyway: unreadable items are listed and skipped.
+**If not:** an amber line *This file is damaged* means that its folders cannot be shown. You can go on: the import repairs the file into a copy first, and imports everything that can be read.
 
 > [!TIP]
 > **Everything (recommended)** imports the whole source. **Only what I tick** imports the folders you tick, with the folders below them. In an export store you can also tick single messages, in the Primary or in the Archive, one of them at a time. Nothing ticked still means everything.
@@ -651,7 +651,19 @@ To stop, click **Stop and keep progress**, or **Pause** on the running step. Bot
 **If not:** with **Me**, there is no box for another address: you import into your own mailbox. For a shared or other mailbox, choose **The application (certificate)** on Setup. **Use a code instead**, for an import, is on this **To** page.
 
 > [!WARNING]
-> **"The same folder names" twice creates duplicates.** The tool adds; it does not compare with what is there. Use a new folder each time.
+> **"The same folder names" twice creates duplicates** for an export store and for `.eml` files: the tool adds; it does not compare with what is there. Use a new folder each time. A PST is remembered: it is not sent twice (*More options*, below).
+
+<details>
+<summary>More options: a damaged PST, import again, two PST files with the same messages, a big archive</summary>
+
+| Box | When to tick it |
+|---|---|
+| **Repair a damaged PST file** | Ticked already. The import repairs the file into a copy, imports the copy, then deletes it. Your file is never changed. The copy needs as much disk space as the file. Clear the box to leave a damaged file out. |
+| **Import again what is already in the mailbox** | The tool remembers what each PST gave to each mailbox, and does not send it twice. Tick this if you deleted it from the mailbox and want it back. |
+| **Leave out the messages another PST has already given** | Two PST files of the same person often hold the same messages. Without this box they are imported twice, and counted. |
+| **No size limit for the archive** | The import into an archive stops at 95 GB, so that Exchange has the time to give it more room (up to 30 days). Tick this if the archive has its room already. |
+
+</details>
 
 #### On an Exchange Server (on-premises)
 
@@ -721,6 +733,16 @@ The end of the import has the same titles as an export (4.9):
 **You should see:** the folders of the source, with the messages. The received date is the original. The created and modified dates are the import time: Exchange sets them.
 
 **If not:** the folder can take a few minutes to appear.
+
+**The end page can also say:**
+
+| It says | What to do |
+|---|---|
+| *PST files could not be imported* | The list gives the reason for each one: a repair that failed, a file open in Outlook (close it), or an old format. The other files are done. |
+| *Damaged PST file was repaired into a copy* | Nothing: your own file was not changed. |
+| *Messages of a damaged PST could not be read completely* | The list says what is missing in each one. Everything else is in the mailbox. Keep the damaged file. |
+| *Waiting for room* | The mailbox or the archive is full. Nothing is lost. When there is room, press **Continue**. |
+| *Imported into this mailbox before* | The PST was already imported: nothing was sent twice. |
 
 ### 5.6 An item needs your decision
 
@@ -806,6 +828,9 @@ The level is **Automatic**. It starts at the level the check recommends and goes
 | **Recovered items** | A folder in the new file for messages whose folder was lost. Look there first. |
 
 ![The repair report: before and after, and the messages kept](images/console-repair-done-light.png)
+
+> [!TIP]
+> **Many files?** The command line checks or repairs a whole folder at once, with one report: `-Mode CheckPst -Path <folder>`, `-Mode RepairPst -Path <folder> -Destination <other folder>`.
 
 **Then:** open the new file in Outlook (4.10). Keep the original until you are sure. Next steps also offers **Import into a mailbox** and **How to open the PST in Outlook**.
 
@@ -981,7 +1006,7 @@ The line *Why is it slow?* explains the time; it is measured again when the seco
 
 | At a glance | |
 |---|---|
-| **Realistic time** | Import: about **4 GiB per hour** per mailbox, so 50 GB takes about half a day. Export: 30 to 150 GiB per hour. PST work: disk speed. |
+| **Realistic time** | Import: **1 to 3 GiB per hour** per mailbox (about 1.3 with ordinary mail), so 50 GB takes one to two days. Export: 30 to 150 GiB per hour. PST work: disk speed. |
 | **Stop and continue** | Stop, close or switch off at any time. **Continue** does only what is left. |
 | **Sleep** | If the PC sleeps, the job stops. On wake it says *Resumed after sleep*, or you press **Continue**. |
 
@@ -989,7 +1014,7 @@ The line *Why is it slow?* explains the time; it is measured again when the seco
 
 Microsoft limits how much goes into one mailbox, on purpose. Your PC does not change that. The console shows a **range** before you start, and a better one while it runs.
 
-![How fast: import about 4 GiB per hour, export 30 to 150, PST at disk speed](images/readme-speed-light.png)
+![How fast: import 1 to 3 GiB per hour, export 30 to 150, PST at disk speed](images/readme-speed-light.png)
 
 > [!NOTE]
 > **Keep the PC awake.** Tick **Keep this PC awake while it runs** in **Expert mode** on Verify (off by default). It stops sleep from inactivity. It cannot stop a closed lid, a sleep you choose, or a restart.
@@ -1061,7 +1086,7 @@ A job started from the command line is in the same list. A job of a batch contin
 - **A finished copy** offers **Also delete the copy store**, unticked. Tick it only when you no longer need the proof. For an unfinished copy it is grey: the import part still reads the store.
 
 ![A copy that is not finished: the box for the copy store is grey, and says why](images/console-delete-job-unfinished-light.png)
-- **A PST import** keeps its record in its job folder. Delete it before it ends, import the same PST again, and messages are added twice.
+- **A PST import** that is not finished cannot be continued once its folder is deleted. Import the same PST again: the messages already sent are not sent twice.
 - **Refused:** a job that is running; a job of a batch that is not complete; a job whose folder another job uses.
 
 </details>
@@ -1097,7 +1122,7 @@ In PowerShell 7, in the tool's folder:
 | Batch | Mode | Required columns | Useful optional columns |
 |---|---|---|---|
 | Export | `-Mode Export` | `UserPrincipalName` | `Location` (`Primary`, `Archive`, `Both`), `OutputPst`, `SelectionFile`, `Notes` |
-| Import | `ImportPst`, `ImportEml` or `Import` | `Mailbox`, `Source` | `Location`, `TargetRoot`, `SourceMailbox`, `Notes` |
+| Import | `ImportPst`, `ImportEml` or `Import` | `Mailbox`, `Source` | `Location`, `TargetRoot`, `SourceMailbox`, `ArchiveStopGB`, `Notes` |
 | Copy | `-Mode Copy` | `SourceAddress`, `TargetAddress` | `SourceLocation`, `TargetLocation`, `TargetLayout`, `TargetRoot`, `TargetArchiveRoot`, `SelectionFile`, `Notes` |
 
 ```text
@@ -1182,7 +1207,10 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| Many items **Refused**, *The mailbox is full* | No room left in the mailbox or archive | Import elsewhere, or ask your admin for more room |
+| *Waiting for room*, *The mailbox is full* | No room left in the mailbox or archive | Ask your admin for more room, then **Continue**: nothing was refused |
+| *The archive has reached the size limit of the import* | An archive gets more room from Exchange at 90 GB, which can take 30 days | **Continue** later, or tick **No size limit for the archive** |
+| *PST files in use* | Outlook, or another job, has the file open | Close it there, then **Continue** |
+| A PST is *not imported again* | It was imported into this mailbox before | Nothing; or tick **Import again what is already in the mailbox** (5.2) |
 | *…larger than Exchange accepts* | One item exceeds your company's limit | It is listed and skipped; ask your admin to raise the limit |
 | Duplicates after **the same folder names** | Import adds; it does not compare | Delete the extras yourself; use a new folder next time |
 | Created date is the import date | Exchange sets it | Nothing; the received date is kept |
@@ -1195,7 +1223,8 @@ Every column and option is in the [Reference guide](MailboxTransfer-Guide.md).
 |---|---|---|
 | *The disk D: is full* | No room for the store or the PST | Free space or choose another disk, then **Try again** |
 | *"AUX" is a name Windows keeps for itself* | `AUX`, `CON`, `NUL`, `COM1`… are reserved | Type another name |
-| Amber line on **From**: the PST has errors | The file is damaged | Repair it first (chapter 6), or import anyway |
+| Amber line on **From**: *This file is damaged* | Its folders cannot be read as they are | Go on: the import repairs it into a copy first |
+| A damaged PST *could not be repaired: Not enough disk space* | The copy needs the size of the file and 1 GB more | Free some space, then import the same file again |
 | After a repair: *partly recovered* or *lost* | Part of the data could not be read | Look in **Recovered items**; keep the original |
 | The PST opens but a part is missing | A split PST has several files | Open `adele-002.pst`… too; the manifest lists them |
 | Outlook says the PST is too big, or asks to repair it | Outlook's own limit, or Outlook rebuilding its index | Use the split size; if our **Check** says clean, let Outlook finish |

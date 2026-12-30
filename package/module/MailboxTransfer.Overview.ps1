@@ -248,7 +248,7 @@ function Get-MbtJobOverviewModel {
                     $result = $resultMemo[$memo]
                     if ($null -eq $result) {
                         $verdict = Get-MbtReportVerdict -Result @{ Exit = $exit; Reason = $reason; Next = [string]$status['next'] } -Interrupted $false
-                        $result = @{ Text = [string]$verdict.Text; Code = $(switch ($exit) { 0 { 0 } 1 { if ($reason -eq 'refused-items') { 6 } else { 1 } } 2 { 2 } 3 { 3 } default { 1 } }) }
+                        $result = @{ Text = [string]$verdict.Text; Code = $(switch ($exit) { 0 { 0 } 1 { if ($reason -in 'refused-items', 'refused-files', 'damaged-items') { 6 } else { 1 } } 2 { 2 } 3 { 3 } default { 1 } }) }
                         $resultMemo[$memo] = $result
                     }
                     $code = $result.Code; $text = $result.Text

@@ -145,7 +145,7 @@ function Get-MbtGlyph {
 
 # Figures of the Plan page and the ETA, in one place. They are shown as ranges.
 $script:Throughput = @{
-    ImportGiBPerHour = @(3, 5)        # Microsoft lets about 4 GiB per hour into one mailbox
+    ImportGiBPerHour = @(1.2, 3)      # Microsoft lets about 1.3 GiB per hour of ordinary mail into one mailbox, more when the items are very large
     ExportGiBPerHour = @(30, 150)     # depends on the load of the service
     ExportMinimumMinutes = @(2, 6)    # never show less than this range for a small export
     EtaWarmupMinutes = 10             # no ETA for the first minutes of a run

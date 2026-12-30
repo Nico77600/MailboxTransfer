@@ -222,7 +222,8 @@ function New-MbtGuiFakeEngine {
     $engine.Items = { param($Node, $Token, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Rows = (Get-MbtGuiFakeItems $Node); Next = $null; Total = $Node.Count; Note = $null }) }
     $engine.Preview = { param($Row, $Node, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakePreview $Row $Node) }
     $engine.OpenSource = { param($Kind, $Path, $OnDone, $OnError)
-        if ($Kind -eq 'pst') { & $OnDone ([pscustomobject]@{ Ok = $true; Level = 'ok'; Message = '**4 parts found** (archive-2019.pst ... -004) - 47.3 GiB - checked: **clean**. The check only reads.'; Items = 9860; Bytes = [long](47.3GB); Folders = 7; Parts = 4; Roots = (Get-MbtGuiFakePstTree) }) }
+        if ($Kind -eq 'pst' -and $Path -like '*damaged-*') { & $OnDone ([pscustomobject]@{ Ok = $false; Damaged = $true; Level = 'bad'; Message = '**This file is damaged:** what it holds cannot be shown.'; Tech = 'Header CRC mismatch (file offset 0x4)'; Items = 0; Bytes = [long](4.2GB); Folders = 0; Parts = 1; Roots = @() }) }
+        elseif ($Kind -eq 'pst') { & $OnDone ([pscustomobject]@{ Ok = $true; Level = 'ok'; Message = '**4 parts found** (archive-2019.pst ... -004) - 47.3 GiB - checked: **clean**. The check only reads.'; Items = 9860; Bytes = [long](47.3GB); Folders = 7; Parts = 4; Roots = (Get-MbtGuiFakePstTree) }) }
         else { & $OnDone ([pscustomobject]@{ Ok = $true; Level = 'ok'; Message = '**Store verified:** 1,208 of 1,208 items match their fingerprint.'; Items = 1208; Bytes = [long](6.2GB); Folders = 12; Parts = 0; Roots = (Get-MbtGuiFakePstTree) }) } }
     # FakePstState: damaged (five findings), one (a single finding), clean (none)
     $engine.CheckPst = { param($Path, $OnDone, $OnError)

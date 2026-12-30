@@ -28,7 +28,7 @@
 $script:MbtBatchLocations = @('Primary', 'Archive', 'Both')
 $script:MbtBatchRowStates = @('pending', 'running', 'complete', 'partial', 'failed')
 $script:MbtBatchImportModes = @('Import', 'ImportPst', 'ImportEml')
-$script:MbtBatchImportColumns = @('Mailbox', 'Source', 'Location', 'TargetRoot', 'SourceMailbox', 'Notes')
+$script:MbtBatchImportColumns = @('Mailbox', 'Source', 'Location', 'TargetRoot', 'SourceMailbox', 'ArchiveStopGB', 'Notes')
 $script:MbtBatchCopyColumns = @('SourceAddress', 'SourceLocation', 'TargetAddress', 'TargetLocation', 'TargetLayout', 'TargetRoot', 'TargetArchiveRoot', 'SelectionFile', 'Notes')
 
 #region Names and folders -----------------------------------------------------------------------
@@ -357,8 +357,9 @@ function Read-MbtImportBatchCsv {
         or without BOM): Mailbox (the target address, required), Source (required: the export store for -Mode Import, a .pst file or a folder of .pst files for -Mode ImportPst, a folder of .eml files or one .eml
         file for -Mode ImportEml; relative to the folder of the CSV file), Location (Primary or Archive; empty: -DefaultLocation), TargetRoot (the folder everything is created below; empty: the global one; an
         export store may go to the same folder names, a PST needs one or -MergeWellKnown, EML files need one), SourceMailbox (-Mode Import only: Primary or Archive of a store that holds both; empty: the
-        global one), Notes (ignored). Any other column is a problem.
-        Returns Rows (Number, Line, Mailbox, Location, Source, TargetRoot, SourceMailbox, Key, Journal), Problems (text), Delimiter. Checked: a missing or wrong address, a wrong Location, a Source that is
+        global one), ArchiveStopGB (an archive of Exchange Online, -Mode Import and ImportPst: the import stops once the archive holds that many GB; 0: no limit; empty: the global one), Notes (ignored).
+        Any other column is a problem.
+        Returns Rows (Number, Line, Mailbox, Location, Source, TargetRoot, SourceMailbox, ArchiveStopGB, Key, Journal), Problems (text), Delimiter. Checked: a missing or wrong address, a wrong Location, a Source that is
         missing, not found or of the wrong kind, the same target, Location and Source twice (and the same SourceMailbox), a folder or a source mailbox that does not fit the mode, and, with a delegated sign-in,
         a target that is not the signed-in account (the service refuses a delegated write into another mailbox).
     .PARAMETER WorkFolder
@@ -459,6 +460,13 @@ function Read-MbtImportBatchCsv {
                 if ($match.Count) { $sourceMailbox = $match[0] } else { $problems.Add("line ${line}: SourceMailbox '$sourceMailbox' is not Primary or Archive."); $sourceMailbox = '' }
             }
         }
+        $stopText = & $cell $record 'archivestopgb'
+        $stop = 0.0
+        if ($stopText) {
+            if (-not [double]::TryParse($stopText.Replace(',', '.'), [Globalization.NumberStyles]::AllowDecimalPoint, [Globalization.CultureInfo]::InvariantCulture, [ref]$stop) -or $stop -gt 100000) { $problems.Add("line ${line}: ArchiveStopGB '$stopText' is not a size in GB (0 to 100000; 0: no limit).") }
+            elseif ($location -ne 'Archive' -or $Mode -eq 'ImportEml' -or $OnPremisesTarget) { $problems.Add("line ${line}: ArchiveStopGB applies to an archive of Exchange Online (-Mode Import and ImportPst) only: leave it empty.") }
+            $stopText = $stop.ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
         if ($problems.Count -gt $before) { continue }
 
         $twice = (@($mailbox, $location, $sourcePath, $sourceMailbox) | ForEach-Object { $_.ToLowerInvariant() }) -join '|'
@@ -466,7 +474,7 @@ function Read-MbtImportBatchCsv {
         $seen[$twice] = $line
         $key = Get-MbtImportBatchKey -Mailbox $mailbox -Location $location -Source $sourcePath -TargetRoot $root -SourceMailbox $sourceMailbox
         $rows.Add([pscustomobject]@{
-                Number = $number; Line = $line; Mailbox = $mailbox; Location = $location; Source = $sourcePath; TargetRoot = $root; SourceMailbox = $sourceMailbox; Key = $key
+                Number = $number; Line = $line; Mailbox = $mailbox; Location = $location; Source = $sourcePath; TargetRoot = $root; SourceMailbox = $sourceMailbox; ArchiveStopGB = $stopText; Key = $key
                 Journal = $(if ($WorkFolder) { [IO.Path]::Combine($WorkFolder, 'imports', $key) } else { '' })
             })
     }
@@ -756,7 +764,7 @@ function New-MbtBatch {
             if ($Mode -ne 'Export') {
                 [ordered]@{
                     n = [int]$r.Number; line = [int]$r.Line; upn = [string]$r.Mailbox; location = [string]$r.Location; selection = ''; output = ''; store = ''
-                    source = [string]$r.Source; targetRoot = [string]$r.TargetRoot; sourceMailbox = [string]$r.SourceMailbox; key = [string]$r.Key; journal = [string]$r.Journal
+                    source = [string]$r.Source; targetRoot = [string]$r.TargetRoot; sourceMailbox = [string]$r.SourceMailbox; archiveStopGB = [string]$r.ArchiveStopGB; key = [string]$r.Key; journal = [string]$r.Journal
                     state = 'pending'; job = ''; attempts = 0; exit = $null; reason = ''; message = ''; done = $null; failedItems = $null; bytes = $null; outsidePeriod = $null; unknown = $null; refused = $null; started = ''; finished = ''
                 }
                 continue
@@ -863,6 +871,13 @@ function Get-MbtBatchRowLock {
     return @(('target:' + ([string]$Row['upn']).ToLowerInvariant() + '|' + ([string]$Row['location']).ToLowerInvariant()), ('source:' + ([string]$Row['source']).ToLowerInvariant()))
 }
 
+function Get-MbtBatchRowStop {
+    <# The size limit of the archive a line of an import list gives itself, or an empty text. #>
+    param([Parameter(Mandatory)]$Row)
+    if ($Row -is [System.Collections.IDictionary] -and $Row.Contains('archiveStopGB')) { return [string]$Row['archiveStopGB'] }
+    return ''
+}
+
 function Get-MbtBatchChildArgument {
     <#
         The arguments of Invoke-MailboxTransfer.ps1 for one mailbox of a batch: an ordinary export of that mailbox, silent sign-in (nothing is ever asked in the middle of a run), the files of its job.
@@ -918,7 +933,10 @@ function Get-MbtImportChildArgument {
         'ImportEml' { $a.AddRange([string[]]@('-EmlPath', [string]$Row.source, '-TempPath', $temp)) }
     }
     if ([string]$Row.targetRoot) { $a.AddRange([string[]]@('-TargetRoot', [string]$Row.targetRoot)) }
+    $stop = Get-MbtBatchRowStop -Row $Row
+    if ($stop) { $a.AddRange([string[]]@('-ArchiveStopGB', $stop)) }
     foreach ($name in @($Option.Pass.Keys | Sort-Object)) {
+        if ($stop -and $name -eq 'ArchiveStopGB') { continue }
         $value = $Option.Pass[$name]
         if ($value -is [bool]) { if ($value) { $a.Add("-$name") } }
         elseif ($null -ne $value -and [string]$value -ne '') { $a.AddRange([string[]]@("-$name", [string]$value)) }
@@ -1155,9 +1173,12 @@ function Complete-MbtBatchRow {
     $message = ''
     if ($exit -eq 0) { $state = 'complete' }
     elseif ($exit -eq 2 -and $reason -eq 'signin-required') { $state = 'partial'; $message = 'sign-in required: no valid sign-in is cached, so nothing could be asked in the middle of a run. Sign in once (run the command again without -NoPrompt) and run it again.' }
+    elseif ($exit -eq 2 -and ($wait = Get-MbtWaitText -Reason $reason)) { $state = 'partial'; $message = $wait.Title.ToLowerInvariant() + '. ' + $wait.Sentence + ' ' + $wait.Next }
     elseif ($exit -eq 2) { $state = 'partial'; $message = if ($reason -eq 'stopped' -or $StopAsked) { 'stopped: run the batch again to continue' } else { 'not complete: run the batch again to continue' } }
     elseif ($exit -eq 3 -and $task -in 'import', 'mailcopy') { $state = 'partial'; $message = 'uncertain items: the answer for some items was lost, they may exist. Run the batch again: they are looked up in the mailbox first (or settle them with -Mode Status -Unknown -Check)' }
     elseif ($exit -eq 1 -and $reason -eq 'refused-items') { $state = 'failed'; $message = 'finished, but some items are refused for good: the report of its job lists them' }
+    elseif ($exit -eq 1 -and $reason -eq 'damaged-items') { $state = 'failed'; $message = 'finished, but some messages of a damaged PST could not be read: the report of its job lists them' }
+    elseif ($exit -eq 1 -and $reason -eq 'refused-files') { $state = 'failed'; $message = 'finished, but some PST files were left out: the report of its job lists them, with what to do' }
     else { $state = 'failed' }
     if ($state -eq 'failed' -and -not $message) { $message = Get-MbtBatchFailureText -Job $job -ExitCode $exit }
     # a child that ended before it could write its own end: the job still says so in the overview
@@ -1227,13 +1248,14 @@ function Invoke-MbtBatch {
         if ([IO.File]::Exists($ownStop)) { Remove-Item -LiteralPath $ownStop -Force -ErrorAction SilentlyContinue }
         $queue = [Collections.Generic.List[object]]::new()
         foreach ($r in @($Batch.rows)) { if ([string]$r.state -ne 'complete') { $queue.Add($r) } }
-        # the first row of the queue that holds nothing a running row holds (the target mailbox location, the source of an import)
+        $full = @{}   # target mailbox location without room -> '' for every line, or the size limit of the lines that wait
+        # the first row of the queue that holds nothing a running row holds (the target mailbox location, the source of an import), and whose target has room
         $nextRow = {
             $busy = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach ($item in $running) { foreach ($k in (Get-MbtBatchRowLock $item.Row)) { [void]$busy.Add($k) } }
             foreach ($candidate in $queue) {
                 $clash = $false
-                foreach ($k in (Get-MbtBatchRowLock $candidate)) { if ($busy.Contains($k)) { $clash = $true; break } }
+                foreach ($k in (Get-MbtBatchRowLock $candidate)) { if ($busy.Contains($k) -or ($full.ContainsKey($k) -and $full[$k] -in '', ('limit ' + (Get-MbtBatchRowStop $candidate)))) { $clash = $true; break } }
                 if (-not $clash) { return $candidate }
             }
             return $null
@@ -1277,6 +1299,9 @@ function Invoke-MbtBatch {
                     $finishedNow++
                     Complete-MbtBatchRow -Batch $Batch -Item $item -Folder $folder -StopAsked $stopping -BatchId $id -Position ([array]::IndexOf(@($Batch.rows), $item.Row) + 1) -Of $of
                     if ([string]$item.Row.reason -eq 'signin-required') { $signinStreak++ } else { $signinStreak = 0 }
+                    if ([string]$item.Row.reason -in 'mailbox-full', 'archive-limit') {
+                        foreach ($k in (Get-MbtBatchRowLock $item.Row)) { if ($k.StartsWith('target:')) { $full[$k] = if ([string]$item.Row.reason -eq 'mailbox-full') { '' } else { 'limit ' + (Get-MbtBatchRowStop $item.Row) } } }
+                    }
                     Save-MbtBatch -Batch $Batch -Folder $folder
                     try { $info = @{}; [void](Write-MbtBatchReport -WorkFolder $WorkFolder -Batch $Batch -Folder $folder -TimeBudgetSeconds $ReportBudgetSeconds -Info $info) } catch { Write-MbtItem WARN "the report of the batch could not be written: $($_.Exception.Message)" }
                 }
@@ -1306,6 +1331,10 @@ function Invoke-MbtBatch {
                         }
                     }
                     if ($running.Count -eq 0 -and $queue.Count -eq 0) { break }
+                    if ($running.Count -eq 0 -and $full.Count -and $null -eq (& $nextRow)) {
+                        Write-MbtItem WARN ('{0} not started: {1} into a mailbox that waits for room; run the same command again when it has some' -f (Format-MbtNumber $queue.Count), $(if ($queue.Count -eq 1) { 'a line that writes' } else { 'lines that write' }))
+                        break
+                    }
                 }
                 Start-Sleep -Milliseconds $PollMilliseconds
             }

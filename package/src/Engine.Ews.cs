@@ -547,14 +547,16 @@ namespace MailboxTransfer
             }
         }
 
+        /// <summary>The front end did not reach a mailbox server: nothing was done.</summary>
+        internal static bool ServerNotReached(string code) { return code == "ServerLocatorError" || code == "MailboxDatabaseOffline" || code == "DatabaseNotFound"; }
+
         /// <summary>An error of the transport, in the words of an Exchange administrator.</summary>
         GraphException Translate(GraphException ex, string mailboxId)
         {
             string who = mailboxId == null ? "" : " (mailbox " + EwsMailbox.Address(mailboxId) + ")";
             if (ex.StatusCode == 401)
                 return new GraphException(401, "EwsUnauthorized", "Exchange refused the sign-in of " + AccountText + " at " + Options.Url + who + ": the account, its password or the authentication of the EWS virtual directory (Windows authentication, Negotiate or NTLM) is not right (" + Options.CredentialParameter + " gives another account). " + ex.Message, ex.Url);
-            if (ex.ErrorCode == "ServerLocatorError" || ex.ErrorCode == "MailboxDatabaseOffline" || ex.ErrorCode == "DatabaseNotFound")
-                // the front end did not reach a mailbox server: nothing was done
+            if (ServerNotReached(ex.ErrorCode))
                 return new GraphException(503, ex.ErrorCode, "Exchange cannot reach the server of " + (mailboxId == null ? "the mailbox" : EwsMailbox.Address(mailboxId)) + " (" + ex.ErrorCode + "): its mailbox database is not mounted, the server is down, or the address is not a mailbox of this organisation. Check Get-MailboxDatabase -Status and the address, then run again. " + ex.Message, ex.Url);
             if (ex.StatusCode == 500 && !string.IsNullOrEmpty(ex.ErrorCode) && ex.ErrorCode.StartsWith("Error", StringComparison.Ordinal))
             {

@@ -218,7 +218,7 @@ function Write-MbtJobResult {
     # a job that never got to a step of its own (a check, a repair) ends the step that reads what an earlier run did with the result
     if ($script:JobInfo.Steps.ContainsKey('resume') -and $script:JobInfo.Steps['resume'] -eq 'running') { $script:JobInfo.Steps['resume'] = 'done'; $script:EventLog.Step('resume', 'done', -1, -1, -1, -1, $null) }
     $script:EventLog.Result($ExitCode, $isComplete, $(if ($Counts) { $Counts } else { @{} }), $Next, $(if ($Reason) { $Reason }))
-    $state = if ($ExitCode -eq 0 -or ($ExitCode -eq 1 -and $Reason -eq 'refused-items')) { 'complete' } elseif ($ExitCode -eq 3) { 'needs-decision' } elseif ($ExitCode -eq 2) { if ($Reason -eq 'stopped') { 'stopped' } else { 'resumable' } } else { 'error' }
+    $state = if ($ExitCode -eq 0 -or ($ExitCode -eq 1 -and $Reason -in 'refused-items', 'refused-files', 'damaged-items')) { 'complete' } elseif ($ExitCode -eq 3) { 'needs-decision' } elseif ($ExitCode -eq 2) { if ($Reason -eq 'stopped') { 'stopped' } else { 'resumable' } } else { 'error' }
     $script:JobInfo.Finished = $true
     $write = @{ JobFolder = $script:JobInfo.Folder; State = $state; ExitCode = $ExitCode; Next = $Next; Reason = $Reason }
     if ($Counts) { $write.Counts = $Counts }
@@ -253,6 +253,7 @@ function Write-MbtJobError {
     if (-not $Plain) { $Plain = $p.Message }
     if ($script:EventLog) { $script:EventLog.Error($Code, $Plain, $Message) }
     if ($script:JobInfo) { $script:JobInfo.Failure = @{ code = $Code; message = $Plain } }
+    if ($Plain -ne $Message) { Write-MbtLog DETAIL "Technical message: $Message" }
     [pscustomobject]@{ Code = $Code; Message = $Plain }
 }
 

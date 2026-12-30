@@ -25,10 +25,10 @@
 </p>
 
 **Author:** Nicolas Fabert  
-**Version:** 1.6.2 ([changelog](CHANGELOG.md))
+**Version:** 1.7.0 ([changelog](CHANGELOG.md))
 
 > [!TIP]
-> **Download** **`MailboxTransfer-1.6.2.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
+> **Download** **`MailboxTransfer-1.7.0.zip`** under *Assets* of the [latest release](https://github.com/Nico77600/MailboxTransfer/releases/latest) (its SHA-256 is in the release notes). Not the *Source code* archives, not the green *Code* button: they are a copy of the repository, not the signed tool.
 
 > [!IMPORTANT]
 > **PowerShell 7.6 or later** (`pwsh.exe`) is required, for the console and the command line. Windows PowerShell 5.1 is refused. Install it once: `winget install Microsoft.PowerShell`.
@@ -54,7 +54,7 @@ Mailbox Transfer **exports from and imports into Exchange Online and Exchange Se
 - **You see before you copy.** Browse the mailbox, tick folders or messages, read the plan, then start.
 - **A long job survives.** Sleep, network loss, Microsoft throttling: press **Continue**, only what is left is done.
 - **PST done properly.** The real folder tree, split at 50 GB, every file checked. No Outlook needed.
-- **Honest about time.** About 4 GiB per hour into one mailbox: the window says so before you start.
+- **Honest about time.** 1 to 3 GiB per hour into one mailbox: the window says so before you start.
 
 > [!CAUTION]
 > An import writes to a real mailbox. It only **adds** items (nothing is deleted, overwritten or renamed), but the tool cannot undo it: try it on a test mailbox first.
@@ -171,7 +171,7 @@ Every task goes through the same five pages. One question per page, the safe cho
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="package/docs/images/readme-speed-dark.png">
-  <img alt="Import into one mailbox about 4 GiB per hour, export from a mailbox 30 to 150 GiB per hour (observed up to about 150), writing, checking and repairing a PST as fast as your disk" src="package/docs/images/readme-speed-light.png">
+  <img alt="Import into one mailbox 1 to 3 GiB per hour, export from a mailbox 30 to 150 GiB per hour (observed up to about 150), writing, checking and repairing a PST as fast as your disk" src="package/docs/images/readme-speed-light.png">
 </picture>
 </details>
 

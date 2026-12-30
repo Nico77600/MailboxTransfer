@@ -572,6 +572,15 @@ namespace MailboxTransfer
         {
             return count.ToString("N0", CultureInfo.InvariantCulture) + (count == 1 ? " folder read" : " folders read");
         }
+
+        /// <summary>"blocks: 45% of 100.0 GB", "repair: 1,200 of 35,000 items", "plan: 1,200 items"; the name of the phase alone while it counts nothing.</summary>
+        public static string Pst(PstProgress p)
+        {
+            var c = CultureInfo.InvariantCulture;
+            if (p.BytesDone > 0 && p.BytesTotal > 0) return p.Phase + ": " + (100 * p.BytesDone / p.BytesTotal).ToString(c) + "% of " + (p.BytesTotal / 1073741824.0).ToString("0.0", c) + " GB";
+            if (p.Items == 0 && p.BytesTotal > 0) return p.Phase;
+            return p.Phase + ": " + p.Items.ToString("N0", c) + (p.ItemsTotal > 0 ? " of " + p.ItemsTotal.ToString("N0", c) : "") + " items";
+        }
     }
 
     /// <summary>

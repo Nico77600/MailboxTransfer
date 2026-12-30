@@ -150,7 +150,7 @@ function New-MbtGuiRealEngine {
         $description = Get-MbtJobDescription -Job $job
         $text = Get-MbtJobResumeText -Job $job -Request $request
         [pscustomobject]@{
-            Name = $job.Name; Title = $(if ($job.Title) { [string]$job.Title } else { [string]$job.JobId }); Kind = $description.Kind; Why = $description.Why; Progress = $description.Progress
+            Name = $job.Name; Title = $(if ($job.Title) { [string]$job.Title } else { [string]$job.JobId }); Kind = $description.Kind; Reason = [string]$job.Reason; Why = $description.Why; Progress = $description.Progress
             Heading = $text.Heading; Already = $text.Already; Again = $text.Again; From = $text.From; Notes = $text.Notes; Problem = $text.Problem; Started = $job.Started; Updated = $job.Updated
         }
     }.GetNewClosure()
@@ -464,6 +464,8 @@ function Open-MbtGuiPstSource {
     $worker = $g.Engine.Worker
     Start-MbtGuiWork -Worker $worker -Arguments @($Path) -OnError $OnError -Script {
         param($path)
+        $why = $null
+        if ([MailboxTransfer.PstFileAccess]::Probe($path, [ref]$why) -eq 'Damaged') { return [pscustomobject]@{ Damaged = $why } }
         $reader = [MailboxTransfer.PstReader]::Open($path)
         try {
             # the tree below "Top of Personal Folders" (what the engine imports and copies); the path of a folder is the one the engine takes in -IncludeFolder
@@ -475,11 +477,15 @@ function Open-MbtGuiPstSource {
             $total = 0L; $folders = 0
             $stack = [Collections.Generic.Stack[object]]::new(); $stack.Push($topFolder)
             while ($stack.Count) { $f = $stack.Pop(); $total += $f.ContentCount; $folders++; foreach ($c in $f.Children) { $stack.Push($c) } }
-            [pscustomobject]@{ Tree = $top; Items = $total; Folders = $folders; Name = $reader.DisplayName }
+            [pscustomobject]@{ Tree = $top; Items = $total; Folders = $folders; Name = $reader.DisplayName; Damaged = '' }
         } finally { $reader.Dispose() }
     } -OnDone {
         param($res)
         $r = @($res)[0]
+        if ($r.Damaged) {
+            & $OnDone ([pscustomobject]@{ Ok = $false; Damaged = $true; Level = 'bad'; Message = '**This file is damaged:** what it holds cannot be shown.'; Tech = $r.Damaged; Items = 0; Bytes = $bytes; Folders = 0; Parts = $parts.Count; Roots = @() })
+            return
+        }
         $root = [MailboxTransferGui.FolderNode]::new('pst-root', [IO.Path]::GetFileName($Path), 0, -1)
         $root.IsRoot = $true; $root.Kind = 'pst'; $root.Glyph = Get-MbtGlyph pst
         $root.Sub = "$(Format-MbtGuiQuantity $parts.Count 'part') - $(Format-MbtGuiBytes $bytes) - read only"

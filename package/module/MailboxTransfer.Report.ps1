@@ -148,6 +148,53 @@ function Read-MbtReportJsonFile {
     } catch { return $null }
 }
 
+function ConvertTo-MbtCsvRow {
+    <#
+    .SYNOPSIS
+        A row for a CSV file that a person opens in a spreadsheet.
+    .DESCRIPTION
+        A text that starts with = + - @ (or a tab or a carriage return) is taken for a formula by a spreadsheet: it gets a leading apostrophe. Subjects and folder names are written by anybody.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory, ValueFromPipeline)]$Row)
+    process {
+        $copy = [ordered]@{}
+        foreach ($p in $Row.PSObject.Properties) { $copy[$p.Name] = if ($p.Value -is [string] -and $p.Value -match '^[=+\-@\t\r]') { "'" + $p.Value } else { $p.Value } }
+        [pscustomobject]$copy
+    }
+}
+
+function Get-MbtWaitText {
+    <#
+        What a job that waits for something outside of it says (room in the mailbox, a file another program or another job holds): Title, Sentence and Next. $null for any other reason.
+        -NoParameter leaves the parameters of the command line out of Next (the console has a box instead).
+    #>
+    param([AllowEmptyString()][string]$Reason, [switch]$NoParameter)
+    switch ($Reason) {
+        'mailbox-full' {
+            [pscustomobject]@{
+                Title    = 'Waiting for room'
+                Sentence = 'The mailbox is full. Nothing was refused and nothing is lost: the items that are left wait for room.'
+                Next     = 'Make room in the mailbox, then continue. An archive that expands by itself gets its room from Exchange, which can take 30 days.'
+            }
+        }
+        'archive-limit' {
+            [pscustomobject]@{
+                Title    = 'Waiting for room'
+                Sentence = 'The archive has reached the size limit of the import. Nothing is lost: the items that are left wait for room.'
+                Next     = 'An archive that expands by itself gets its room from Exchange, which can take 30 days: continue then.' + $(if (-not $NoParameter) { ' To go on without this limit: -ArchiveStopGB 0.' })
+            }
+        }
+        'files-in-use' {
+            [pscustomobject]@{
+                Title    = 'PST files in use'
+                Sentence = 'Some PST files are in use and were not imported: another program (Outlook, for instance) has them open, or another job imports them into this mailbox. The other files are done.'
+                Next     = 'Close them in the other program, or wait for the end of the other job, then continue: only those files are read.'
+            }
+        }
+    }
+}
+
 function Get-MbtReportVerdict {
     <# The result of a job in a few words: Text, Tone (ok, warn, fail, info), Next (what to do, in plain words). #>
     param($Result, [bool]$Interrupted)
@@ -166,12 +213,20 @@ function Get-MbtReportVerdict {
             if ($reason -eq 'refused-items') {
                 return @{ Text = 'Finished, items refused'; Tone = 'warn'; Sentence = 'The job finished, but some items were refused for good.'; Next = 'Nothing can be run again: trying again cannot change the answer of the service. The items that were refused are listed below and in the list of items not imported.'; NextTone = 'warn' }
             }
+            if ($reason -eq 'damaged-items') {
+                return @{ Text = 'Finished, messages lost'; Tone = 'warn'; Sentence = 'The job finished, but a damaged PST held messages that could not be read, or only in part.'; Next = 'Nothing can be run again: what can be read is imported. The messages are listed below and in the list of items not imported. Keep the damaged file: another copy of it, a backup for instance, may still hold them.'; NextTone = 'warn' }
+            }
+            if ($reason -eq 'refused-files') {
+                return @{ Text = 'Finished, files left out'; Tone = 'warn'; Sentence = 'The job finished, but some PST files were left out.'; Next = 'The files that were left out are listed below, each one with its reason and what to do. Then run the same job again: the files that are done are not read again.'; NextTone = 'warn' }
+            }
             if ($reason -eq 'errors') {
-                return @{ Text = 'Errors found'; Tone = 'fail'; Sentence = 'The job found errors in the file.'; Next = 'Repair the file (console: Repair a PST file; command line: -Mode RepairPst), then check the new file.'; NextTone = 'warn' }
+                return @{ Text = 'Errors found'; Tone = 'fail'; Sentence = 'The job found errors.'; Next = 'Repair the file (console: Check and repair a PST; command line: -Mode RepairPst), then check the new file.'; NextTone = 'warn' }
             }
             return @{ Text = 'Failed'; Tone = 'fail'; Sentence = 'An error stopped the job. What was done before it is kept.'; Next = 'Read the error above, fix its cause, then run the same job again. It does only what is left.'; NextTone = 'warn' }
         }
         2 {
+            $wait = Get-MbtWaitText -Reason $reason
+            if ($wait) { return @{ Text = $wait.Title; Tone = 'warn'; Sentence = $wait.Sentence; Next = $wait.Next; NextTone = 'warn' } }
             $text = switch ($reason) { 'stopped' { 'Stopped' } 'signin-required' { 'Sign-in needed' } 'warnings' { 'Finished with warnings' } 'errors-remain' { 'Errors remain' } default { 'Not complete' } }
             $sentence = switch ($reason) {
                 'stopped' { 'The job was stopped. Nothing was lost.' }
@@ -182,7 +237,7 @@ function Get-MbtReportVerdict {
             }
             $nextText = switch ($next) {
                 'signin' { 'Sign in again, then continue the job: it does only what is left.' }
-                'repair' { 'Repair the file (console: Repair a PST file; command line: -Mode RepairPst).' }
+                'repair' { 'Repair the file (console: Check and repair a PST; command line: -Mode RepairPst).' }
                 'done' { '' }
                 default { 'Continue the job (console: Continue; command line: run the same command again). It does only what is left.' }
             }
@@ -590,7 +645,7 @@ function Get-MbtReportBadge {
     $tone = switch -Regex ($State) {
         '^(done|ok|complete|clean|exported|imported)$' { 'ok' }
         '^(failed|error|lost|bad)$' { 'fail' }
-        '^(running|partial|check|checking|notready|not-ready|refused|warning|warn|decision|unknown)$' { 'warn' }
+        '^(running|partial|check|checking|notready|not-ready|refused|left-out|warning|warn|decision|unknown)$' { 'warn' }
         '^(planned|waiting|wait)$' { 'wait' }
         default { 'info' }
     }
@@ -639,7 +694,7 @@ function ConvertTo-MbtJobReportHtml {
     $counts = $Model.Counts
     $spec = @(
         @('done', 'Items done', 'ok', $true), @('recovered', 'Recovered', 'ok', $false), @('itemsWritten', 'Items written', 'ok', $false), @('foldersCreated', 'Folders created', '', $false), @('folders', 'Folders', '', $false),
-        @('failed', 'Failed', 'fail', $true), @('refused', 'Refused', 'warn', $false), @('deferred', 'Deferred', 'warn', $false), @('unknown', 'To settle', 'warn', $false), @('pending', 'Left to do', 'warn', $false),
+        @('failed', 'Failed', 'fail', $true), @('refused', 'Refused', 'warn', $false), @('present', 'In the mailbox already', '', $false), @('duplicates', 'Also in another PST', '', $false), @('filesImportedBefore', 'Files imported before', '', $false), @('filesLeftOut', 'Files left out', 'warn', $false), @('filesRepaired', 'Files repaired', '', $false), @('deferred', 'Deferred', 'warn', $false), @('unknown', 'To settle', 'warn', $false), @('pending', 'Left to do', 'warn', $false),
         @('partial', 'Partly recovered', 'warn', $false), @('lost', 'Lost', 'fail', $false), @('orphan', 'Orphans', 'warn', $false), @('errors', 'Errors', 'fail', $false), @('warnings', 'Warnings', 'warn', $false), @('infos', 'Notes', '', $false),
         @('skipped', 'Skipped', '', $false), @('resumed', 'Resumed', '', $false), @('kept', 'Items kept', '', $false), @('outsidePeriod', 'Outside the period', '', $false), @('withoutDate', 'Kept without a date', '', $false), @('bytes', 'Data', 'bytes', $false), @('fileBytes', 'File size', 'bytes', $false), @('parts', 'PST files', '', $false)
     )

@@ -100,8 +100,30 @@ namespace MailboxTransfer.Tests
         public string Mailbox;
     }
 
+    /// <summary>Makes a range of a file unreadable for every other handle, from an importItem call on, until it is disposed.</summary>
+    public sealed class FileCut : IDisposable
+    {
+        readonly System.IO.FileStream _fs;
+        readonly long _from, _length;
+        int _state;
+
+        public FileCut(FakeMailboxService service, string path, int atImport, long from, long length)
+        {
+            _fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
+            _from = from; _length = length;
+            service.OnImport = n => { if (n >= atImport && Interlocked.CompareExchange(ref _state, 1, 0) == 0) _fs.Lock(_from, _length); };
+        }
+
+        public bool Done { get { return Volatile.Read(ref _state) == 1; } }
+        public void Dispose() { _fs.Dispose(); }
+    }
+
     public sealed class FakeMailboxService : HttpMessageHandler
     {
+        /// <summary>Called when an importItem request arrives, with the number of such requests so far (from 1).</summary>
+        public Action<int> OnImport;
+        int _imports;
+
         readonly object _lock = new object();
         readonly Dictionary<string, List<FakeFolder>> _folders = new Dictionary<string, List<FakeFolder>>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, List<FakeItem>> _items = new Dictionary<string, List<FakeItem>>(StringComparer.OrdinalIgnoreCase);
@@ -148,6 +170,14 @@ namespace MailboxTransfer.Tests
         /// "the target session is expected in mailbox X". The folder is still listed by the main archive (a placeholder, no item).
         /// </summary>
         public readonly Dictionary<string, string> MovedFolderToMailbox = new Dictionary<string, string>();
+        /// <summary>The mailbox takes no more than this many bytes: importItem and the creation of a folder then answer <see cref="FullStatus"/> with <see cref="FullCode"/> (null: no quota).</summary>
+        public long? Quota;
+        public int FullStatus = 403;
+        public string FullCode = "ErrorQuotaExceeded";
+        bool IsFull(string mailbox, int more) { return Quota.HasValue && _items[mailbox].Sum(i => (long)i.Data.Length) + more > Quota.Value; }
+        HttpResponseMessage FullAnswer() { return Json((HttpStatusCode)FullStatus, "{\"error\":{\"code\":" + JsonSerializer.Serialize(FullCode) + ",\"message\":\"The mailbox has exceeded its quota.\"}}"); }
+        /// <summary>With <see cref="MovedFolderToMailbox"/>: importItem answers 308 ErrorArchiveFolderMovedPermanently, without a Location, instead of 409.</summary>
+        public bool ImportMoved308;
         /// <summary>
         /// With <see cref="MovedFolderToMailbox"/>: folder requests (folder, childFolders, items, folder creation) for a moved folder answer 308 with the Location
         /// in the auxiliary archive, and exportItems of an item that lives there answers ErrorArchiveFolderMovedPermanently with the URL to use (as documented).
@@ -455,6 +485,8 @@ namespace MailboxTransfer.Tests
 
         HttpResponseMessage Import(string mailbox, byte[] body, bool injectFailures = true)
         {
+            _imports++;
+            if (OnImport != null) OnImport(_imports);
             if (injectFailures && ImportFailures.Count > 0)
             {
                 int status = ImportFailures.Dequeue();
@@ -469,9 +501,12 @@ namespace MailboxTransfer.Tests
                 data = doc.RootElement.GetProperty("Data").GetString();
             }
             string moved;
+            if (MovedFolderToMailbox.TryGetValue(folderId, out moved) && moved != mailbox && ImportMoved308)
+                return Json((HttpStatusCode)308, "{\"error\":{\"code\":\"ErrorArchiveFolderMovedPermanently\",\"message\":\"Invalid import session. The target session is expected in mailbox " + moved + "\"}}");
             if (MovedFolderToMailbox.TryGetValue(folderId, out moved) && moved != mailbox)
                 return Json(HttpStatusCode.Conflict, "{\"Message\":\"Invalid import session. The target session is expected in mailbox " + moved + ".\"}");
             if (!_folders[mailbox].Any(f => f.Id == folderId)) return Json(HttpStatusCode.NotFound, "{\"Message\":\"folder not found\"}");
+            if (IsFull(mailbox, data.Length / 4 * 3)) return FullAnswer();
             if (mode != "create") return Json(HttpStatusCode.BadRequest, "{\"Message\":\"only create is supported\"}");
             string id = "NEW" + (++_seq).ToString("D6");
             _items[mailbox].Add(new FakeItem { Id = id, FolderId = folderId, Data = Convert.FromBase64String(data), ChangeKey = "ckN", CreatedUtc = DateTime.UtcNow });
@@ -488,6 +523,7 @@ namespace MailboxTransfer.Tests
                 name = doc.RootElement.GetProperty("displayName").GetString();
                 type = doc.RootElement.TryGetProperty("type", out var t) ? t.GetString() : "IPF.Note";
             }
+            if (IsFull(mailbox, 1)) return FullAnswer();
             if (RefuseFolderNames.Contains(name)) return Json((HttpStatusCode)RefuseFolderStatus, "{\"error\":{\"code\":\"ErrorAccessDenied\",\"message\":\"the folder " + name + " is refused\"}}");
             string parent = "ROOT";
             int at = path.LastIndexOf("/folders/", StringComparison.Ordinal);

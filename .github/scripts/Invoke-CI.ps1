@@ -77,7 +77,7 @@ switch ($Stage) {
         if ($parseFailures.Count) { throw 'PowerShell sources (runtime, tests or tools) contain syntax errors.' }
     }
     'Test' {
-        Import-Module Pester -RequiredVersion 6.1.0 -Force -ErrorAction Stop
+        Import-Module Pester -RequiredVersion 6.3.0 -Force -ErrorAction Stop
         if ($configuration.testMode -eq 'gate') {
             $gate = Resolve-RepositoryFile $configuration.testEntry
             $executable = Join-Path $PSHOME 'pwsh.exe'

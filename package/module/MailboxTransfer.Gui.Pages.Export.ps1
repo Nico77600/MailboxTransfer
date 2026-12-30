@@ -20,6 +20,8 @@ function ConvertTo-MbtGuiMessage {
             if (-not $u) { $u = 'ms-appx-web://microsoft.aad.brokerplugin/<application id>' }
             "Microsoft does not accept the sign-in window for this application yet. Ask your administrator to add this redirect URI to the app registration (Authentication, Mobile and desktop applications): $u. Until then, use a code instead."; break
         }
+        'is damaged .*without -NoRepair' { 'This PST file is damaged, and its repair is turned off. Go back to Into, open More options and tick Repair a damaged PST file.'; break }
+        'could not be repaired: (?<why>.+)$' { "This PST file is damaged, and it could not be repaired. $($Matches.why.Substring(0, 1).ToUpperInvariant() + $Matches.why.Substring(1))"; break }
         'sign-in window was closed before' { 'The sign-in window was closed before the sign-in was finished. Press Sign in to try again, or use a code instead.'; break }
         'sign-in window did not finish within' { 'The sign-in window did not finish in time. Press Sign in to try again, or use a code instead.'; break }
         'AADSTS50173|AADSTS700082|grant has expired|signin-required' { 'Your sign-in has expired. Sign in again to continue. Nothing is lost.'; break }

@@ -338,7 +338,7 @@ Describe 'Exchange Server sign-in: a refusal after a success is asked again' {
             $cts = [Threading.CancellationTokenSource]::new()
             $cts.CancelAfter(150)
             $watch = [Diagnostics.Stopwatch]::StartNew()
-            { $slow.ExportItems($script:AlexId, [string[]]('I1-mail.contoso.com'), $script:Dir, 0, $cts.Token) } | Should -Throw '*cancel*'
+            { $slow.ExportItems($script:AlexId, [string[]]('I1-mail.contoso.com'), $script:Dir, 0, $cts.Token) } | Should -Throw '*stopped before the request was sent*'
             $watch.Elapsed.TotalSeconds | Should -BeLessThan 2
             $script:Svc.Unauthorized | Should -BeLessOrEqual 2
         } finally { $slow.Dispose() }
@@ -458,6 +458,17 @@ Describe 'Concurrency: the command line' {
         $global:MbtEntryExit | Should -Be 0
         $text = Invoke-Entry @{ Mode = 'Import'; StorePath = $p.StorePath; TempPath = $p.TempPath; TargetServer = 'mail2.contoso.com'; MailboxId = $script:Alex; TargetRoot = 'Imported'; Concurrency = 8 }
         $global:MbtEntryExit | Should -Be 0 -Because $text
+        $script:Target.ItemsOf($script:Alex).Count | Should -Be 12
+    }
+    It 'an answer that the front end lost (503) is looked up, not sent again: every item arrives once' {
+        $p = New-Paths 'lost-answers'
+        $null = Invoke-Entry (@{ Mode = 'Export'; SourceServer = 'mail.contoso.com'; MailboxId = $script:Alex } + $p)
+        $script:Target.LoseAnswers = 1
+        $text = Invoke-Entry @{ Mode = 'Import'; StorePath = $p.StorePath; TempPath = $p.TempPath; TargetServer = 'mail2.contoso.com'; MailboxId = $script:Alex; TargetRoot = 'Imported' }
+        $global:MbtEntryExit | Should -Be 0 -Because $text
+        $text | Should -Match '503: Exchange lost the answer of the mailbox server'
+        $script:Target.LoseAnswers | Should -Be 0
+        $script:Target.Count('UploadItems') | Should -Be 12
         $script:Target.ItemsOf($script:Alex).Count | Should -Be 12
     }
     It 'copies between two Exchange Servers with 12 workers' {

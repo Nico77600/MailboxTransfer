@@ -274,6 +274,18 @@ function ConvertTo-MbtGuiInputLine {
     return ($line | ConvertTo-Json -Compress -Depth 3)
 }
 
+function Get-MbtGuiDefaultWorkFolder {
+    <# The work folder when none is chosen: the one Invoke-MailboxTransfer.ps1 takes too. #>
+    if ($env:MAILBOXTRANSFER_WORK_FOLDER) { return $env:MAILBOXTRANSFER_WORK_FOLDER }
+    return (Join-Path $env:LOCALAPPDATA 'MailboxTransfer')
+}
+
+function Get-MbtGuiLimitArguments {
+    <# An import into an archive stops at a size limit, unless the operator took it away. #>
+    param([Parameter(Mandatory)][hashtable]$S)
+    if (Get-MbtGuiProp $S 'ImNoLimit' $false) { return @('-ArchiveStopGB', '0') }
+}
+
 function Get-MbtGuiCommand {
     <#
         The command lines of a task (one or several, run one after the other). Returns objects with Arguments (for Invoke-MailboxTransfer.ps1) and
@@ -335,11 +347,19 @@ function Get-MbtGuiCommand {
             $a.AddRange([string[]]@('-JobName', $Job.JobName, '-NoPrompt'))
             switch ($S.ImSrc) {
                 # the journal of a PST import lives in the job folder: Continue (same folder) finds it again
-                'pst' { $a.AddRange([string[]]@('-PstPath', $S.ImPath, '-TempPath', [IO.Path]::Combine($Job.Folder, 'work'))) }
+                'pst' {
+                    $a.AddRange([string[]]@('-PstPath', $S.ImPath, '-TempPath', [IO.Path]::Combine($Job.Folder, 'work')))
+                    $work = [string](Get-MbtGuiProp $S 'WorkFolder' '')
+                    if ($work -and $work.TrimEnd('\') -ine (Get-MbtGuiDefaultWorkFolder).TrimEnd('\')) { $a.AddRange([string[]]@('-RegisterPath', [IO.Path]::Combine($work, 'register'))) }
+                    if (Get-MbtGuiProp $S 'ImAgain' $false) { $a.Add('-ImportAgain') }
+                    if (Get-MbtGuiProp $S 'ImSkipTwins' $false) { $a.Add('-SkipDuplicates') }
+                    if (-not (Get-MbtGuiProp $S 'ImRepair' $true)) { $a.Add('-NoRepair') }
+                }
                 'eml' { $a.AddRange([string[]]@('-EmlPath', $S.ImPath)) }
                 default { $a.AddRange([string[]]@('-StorePath', $S.ImPath)) }
             }
             $a.AddRange([string[]]@('-Mailbox', $S.TgtLoc))
+            if ($S.ImSrc -ne 'eml' -and $S.TgtLoc -eq 'Archive' -and -not $onPremises) { $a.AddRange([string[]]@(Get-MbtGuiLimitArguments -S $S)) }
             # a shared mailbox (or another user's) is given by its address
             if (-not $onPremises) {
                 if ($S.ImShared) { $a.AddRange([string[]]@('-MailboxId', $S.ImShared)) }
@@ -401,6 +421,7 @@ function Get-MbtGuiCommand {
                 } elseif ($S.TgtMode -eq 'new' -and $S.TgtName) { $a.AddRange([string[]]@('-TargetArchiveRoot', '')) }
             }
             if ($S.Mapping) { $a.AddRange([string[]]@('-MappingFile', $S.Mapping)) }
+            if (-not $copyToOnPrem) { $a.AddRange([string[]]@(Get-MbtGuiLimitArguments -S $S)) }
             $a.AddRange([string[]]@('-StorePath', $Job.StorePath, '-TempPath', [IO.Path]::Combine($Job.Folder, 'temp'), '-NoPrompt', '-ReconcileDelaySeconds', [string]([int]$S.Reconcile * 60)))
             $a.AddRange([string[]]$tuning)
             $a.AddRange([string[]]$common)
@@ -692,16 +713,6 @@ function Get-MbtGuiStopWait {
     return [int]([datetime]::UtcNow - $Job.StopAsked).TotalSeconds
 }
 
-function ConvertTo-MbtGuiCsvRow {
-    <# A row for the CSV: a text that starts with = + - @ (or a tab or a carriage return) is taken for a formula by a spreadsheet, so it gets a leading apostrophe. #>
-    param([Parameter(Mandatory, ValueFromPipeline)]$Row)
-    process {
-        $copy = [ordered]@{}
-        foreach ($p in $Row.PSObject.Properties) { $copy[$p.Name] = if ($p.Value -is [string] -and $p.Value -match '^[=+\-@\t\r]') { "'" + $p.Value } else { $p.Value } }
-        [pscustomobject]$copy
-    }
-}
-
 function Write-MbtGuiRunReport {
     <#
         The report of a finished run: report.json and report.csv in the job folder, and report.html (the chronology of the job, written from its events.jsonl, which links the CSV and the JSON);
@@ -741,7 +752,7 @@ function Write-MbtGuiRunReport {
     }
     foreach ($t in $targets) {
         $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $t.Json -Encoding utf8
-        $rows | ConvertTo-MbtGuiCsvRow | Export-Csv -LiteralPath $t.Csv -Encoding utf8
+        $rows | ConvertTo-MbtCsvRow | Export-Csv -LiteralPath $t.Csv -Encoding utf8
         $written.Add($t.Json); $written.Add($t.Csv)
     }
     if (-not $NoHtml -and (Test-Path -LiteralPath (Join-Path $Folder 'events.jsonl') -PathType Leaf)) {

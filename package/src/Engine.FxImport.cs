@@ -17,7 +17,9 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 
 namespace MailboxTransfer
 {
@@ -109,11 +111,12 @@ namespace MailboxTransfer
 
         /// <summary>
         /// Decodes the stream with our decoder and asserts the rules above and that its recipients, attachments and embedded messages equal
-        /// those of the model.
+        /// those of the model. The values are read from their file on the way: a read error (IOException) says nothing about the stream and is thrown as it is.
         /// </summary>
         public static void Verify(IFxStreamSource source, FxMessage model)
         {
             FxDocument doc = FxCodec.Decode(source);
+            if (doc.Cause is IOException) ExceptionDispatchInfo.Throw(doc.Cause);
             if (doc.Error != null || doc.Truncated) throw new FxImportCheckException("the stream built does not decode: " + (doc.Error ?? "truncated") + " (offset " + doc.ErrorOffset + ")");
             FxEnvelope env = doc.Envelope;
             if (env == null || env.Entries.Count == 0 || env.Entries[0].Type != 1 || env.Entries[0].Length != 8) throw new FxImportCheckException("the stream built does not start with the type-1 header record");

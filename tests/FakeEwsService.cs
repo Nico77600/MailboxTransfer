@@ -70,6 +70,8 @@ namespace MailboxTransfer.Tests
         public readonly HashSet<string> FailExport = new HashSet<string>(StringComparer.Ordinal);
         /// <summary>UploadItems answers this code (nothing is created) while it is set.</summary>
         public string UploadError;
+        /// <summary>The next UploadItems create their item, and the front end answers 503 without a word: it lost the mailbox server before its answer.</summary>
+        public int LoseAnswers;
         /// <summary>The next requests answered 401 (the sign-in refused): this many of them, whatever the way the client signs in. int.MaxValue: every request.</summary>
         public int RefuseNext;
         /// <summary>Every request that signs in with Negotiate is answered 401 (a Kerberos that the server cannot validate); those that sign in with NTLM only are served.</summary>
@@ -225,7 +227,10 @@ namespace MailboxTransfer.Tests
                     case "FindItem": xml = FindItem(op, anchor, impersonated, record); break;
                     case "GetItem": xml = GetItem(op, anchor); break;
                     case "ExportItems": xml = ExportItems(op); break;
-                    case "UploadItems": xml = UploadItems(op); break;
+                    case "UploadItems":
+                        xml = UploadItems(op);
+                        if (LoseAnswers > 0) { LoseAnswers--; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("") }); }
+                        break;
                     case "CreateFolder": xml = CreateFolder(op, anchor, impersonated, record); break;
                     default: xml = Wrap(op.Name.LocalName, Error(op.Name.LocalName, "ErrorInvalidRequest", "not handled by the fake")); break;
                 }

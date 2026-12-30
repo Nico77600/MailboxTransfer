@@ -228,14 +228,14 @@ Describe 'Copy: the plan (-WhatIf)' {
         ([regex]::Match($a, $name).Value) | Should -Not -Be ([regex]::Match($b, $name).Value)
         $b | Should -Match 'at most'
     }
-    It 'estimates the time from the announced size at about 4 GiB per hour, and says so when the size is not announced' {
-        (Get-MbtCopyEstimate -Bytes (8GB)) | Should -Be 7200
+    It 'estimates the time from the announced size at about 1.3 GiB per hour, and says so when the size is not announced' {
+        (Get-MbtCopyEstimate -Bytes (2.6GB)) | Should -Be 7200
         (Get-MbtCopyEstimate -Bytes 0) | Should -Be 0
         (Format-MbtCopyDuration 7200) | Should -Be 'about 2 hours'
         (Format-MbtCopyDuration 600) | Should -Be 'about 10 minutes'
         (Format-MbtCopyDuration (3 * 86400)) | Should -Be 'about 3 days'
-        $text = Show-MbtCopyPlan -Source 'alex@contoso.com' -SourceKind Primary -Target 'adele@contoso.com' -TargetKind Archive -StorePath 'D:\store' -Items 1000 -Bytes (8GB) 6>&1 | Out-String
-        $text | Should -Match 'about 2 hours, dominated by the import at the observed rate of about 4 GiB per hour per target mailbox'
+        $text = Show-MbtCopyPlan -Source 'alex@contoso.com' -SourceKind Primary -Target 'adele@contoso.com' -TargetKind Archive -StorePath 'D:\store' -Items 1000 -Bytes (2.6GB) 6>&1 | Out-String
+        $text | Should -Match 'about 2 hours, dominated by the import: the service takes about 1.3 GiB of ordinary mail per hour per target mailbox'
         $text | Should -Match 'with the same folder names as the source'
         $text | Should -Match 'the Archive mailbox adele@contoso.com'
         $none = Show-MbtCopyPlan -Source 'alex@contoso.com' -SourceKind Primary -Target 'adele@contoso.com' -TargetKind Primary -StorePath 'D:\store' -Items 10 -SizeUnknown 6>&1 | Out-String
@@ -362,8 +362,7 @@ Describe 'Copy: the chained run against the fake service' {
             }
         }
         try { $text = Invoke-Entry $svc ($p + @{ StopFile = $stop }) } finally { $null = Wait-Job $watcher -Timeout 5; Remove-Job $watcher -Force }
-        # 2: not complete, run again; 3: a request that was in flight when the job stopped may have created its item (the next run looks for it first)
-        $global:MbtEntryExit | Should -BeIn 2, 3
+        $global:MbtEntryExit | Should -Be 2
         $afterStop = $svc.ItemsOf($script:Dst).Count
         $afterStop | Should -BeGreaterThan 0
         $afterStop | Should -BeLessThan 10

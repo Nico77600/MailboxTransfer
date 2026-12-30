@@ -171,6 +171,13 @@ Describe 'Configuration: what the console shows on the Setup page' {
         $late.Text | Should -Match 'use a code instead'
         $late.Tech | Should -Match '5 minutes'
     }
+    It 'a damaged PST whose repair is turned off, or failed, is said in the words of the console' {
+        $off = ConvertTo-MbtGuiMessage 'Nothing was imported. The PST file D:\PST\a.pst is damaged (Header CRC mismatch). Run again without -NoRepair to import from a repaired copy (the file itself is never modified).'
+        $off.Text | Should -Match 'its repair is turned off.*tick Repair a damaged PST file'
+        $off.Text | Should -Not -Match '-NoRepair'
+        $failed = ConvertTo-MbtGuiMessage 'Nothing was imported. The PST file D:\PST\a.pst is damaged (Header CRC mismatch). It could not be repaired: no message could be read from it.'
+        $failed.Text | Should -Be 'This PST file is damaged, and it could not be repaired. No message could be read from it.'
+    }
     It 'a configuration file that cannot be read is a red light, not a crash' {
         $file = Join-Path $TestDrive 'setup-bad.psd1'
         Set-Content -LiteralPath $file -Encoding UTF8 -Value "@{ Tenant = @{ Nonsense = 1 } }"

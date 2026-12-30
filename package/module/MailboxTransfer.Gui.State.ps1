@@ -61,7 +61,7 @@ function New-MbtGuiState {
         Period = 'all'; ArrFrom = ''; ArrTo = ''; PeriodOpen = $false
         Dest = 'pst'; KeepStore = $true; SplitGB = 50; CheckEach = $true; SepAux = $false; OutFolder = ''; OutName = ''
         Conc = 4; Retry = 2; Tries = 3; Reconcile = 5; Awake = $false; WorkFolder = $WorkFolder; Changed = @{}
-        ImSrc = 'store'; ImPath = ''; ImInfo = $null; ImChecking = $false; TgtLoc = 'Primary'; TgtMode = 'new'; TgtName = ''; Mapping = ''; McTarget = ''; McFromKind = ''; Confirmed = $false; ConfirmKey = ''
+        ImSrc = 'store'; ImPath = ''; ImInfo = $null; ImChecking = $false; ImAgain = $false; ImSkipTwins = $false; ImRepair = $true; ImNoLimit = $false; TgtLoc = 'Primary'; TgtMode = 'new'; TgtName = ''; Mapping = ''; McTarget = ''; McFromKind = ''; Confirmed = $false; ConfirmKey = ''
         SelMode = 'all'; ImSelMode = 'all'; EvPlaces = @(); McLayout = 'Mirror'; TgtMode2 = 'new'; TgtName2 = ''; McArchive = @{}; McArchiveText = ''; McArchiveProblem = ''
         PrimaryId = ''; ArchiveId = ''; PrimaryIdValue = ''; ArchiveIdValue = ''
         # an import into a mailbox of an Exchange Server (on-premises): ImDest onprem, the server, the address of the mailbox, the access of the Windows account
@@ -111,7 +111,7 @@ function New-MbtGuiWindow {
         -Engine: the adapter (real or fake). -Theme: System (like Windows), Light, Dark.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$Engine, [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System', [string]$WorkFolder, [string]$EntryScript, [string]$Version = '1.6.2')
+    param([Parameter(Mandatory)]$Engine, [ValidateSet('System', 'Light', 'Dark')][string]$Theme = 'System', [string]$WorkFolder, [string]$EntryScript, [string]$Version = '1.7.0')
 
     $look = Initialize-MbtGuiTheme -Theme $Theme
     $xaml = Get-Content -LiteralPath (Join-Path $script:GuiRoot 'module\MailboxTransfer.Gui.xaml') -Raw
@@ -126,7 +126,7 @@ function New-MbtGuiWindow {
     $c.Primary.SetResourceReference([Windows.FrameworkElement]::StyleProperty, 'AccentButtonStyle')
     $window.TaskbarItemInfo = [Windows.Shell.TaskbarItemInfo]::new()
 
-    if (-not $WorkFolder) { $WorkFolder = if ($env:MAILBOXTRANSFER_WORK_FOLDER) { $env:MAILBOXTRANSFER_WORK_FOLDER } else { Join-Path $env:LOCALAPPDATA 'MailboxTransfer' } }
+    if (-not $WorkFolder) { $WorkFolder = Get-MbtGuiDefaultWorkFolder }
     $timer = [Windows.Threading.DispatcherTimer]::new([Windows.Threading.DispatcherPriority]::Background)
     $timer.Interval = [TimeSpan]::FromMilliseconds(100)
     $script:Gui = @{

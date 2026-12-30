@@ -77,6 +77,7 @@ function Get-MbtJobDescription {
     elseif ($state -eq 'running') { $kind = 'interrupted'; $why = "Interrupted${at}: the PC was shut down or restarted, or the tool was closed, while it was running. What was done is kept." }
     elseif ($state -eq 'stopped' -or ($effective -eq 'resumable' -and $reason -eq 'stopped')) { $kind = 'stopped'; $why = "Stopped by you$at (Stop and keep progress). Nothing is lost." }
     elseif ($effective -eq 'resumable' -and ($reason -eq 'signin-required' -or $next -eq 'signin')) { $kind = 'signin'; $why = "Stopped$at because the sign-in expired. Sign in again, then continue. Nothing is lost." }
+    elseif ($effective -eq 'resumable' -and ($wait = Get-MbtWaitText -Reason $reason)) { $kind = 'partial'; $why = "$($wait.Title)$at. $($wait.Sentence) $($wait.Next)" }
     elseif ($effective -eq 'resumable') { $kind = 'partial'; $why = "Not finished${at}: what is left is done when you continue. Nothing is lost." }
     elseif ($effective -eq 'error') {
         $kind = 'error'
@@ -92,7 +93,12 @@ function Get-MbtJobDescription {
     }
     elseif ($effective -eq 'complete') {
         $kind = 'complete'
-        $why = if ($reason -eq 'refused-items') { "Finished$at. Some items were refused for good: the report lists them." } else { "Finished$at." }
+        $why = switch ($reason) {
+            'refused-items' { "Finished$at. Some items were refused for good: the report lists them." }
+            'damaged-items' { "Finished$at. Some messages of a damaged PST could not be read: the report lists them." }
+            'refused-files' { "Finished$at. Some PST files were left out: the report lists them, with what to do." }
+            default { "Finished$at." }
+        }
     }
     elseif ($effective) { $why = "State: $effective$at." }
 
@@ -519,6 +525,7 @@ function Get-MbtCliConsoleState {
             $state.ImSrc = switch ($Mode) { 'ImportPst' { 'pst' } 'ImportEml' { 'eml' } default { 'store' } }
             $state.ImPath = switch ($Mode) { 'ImportPst' { [string](& $first $p['PstPath']) } 'ImportEml' { [string](& $get 'EmlPath' '') } default { [string](& $get 'StorePath' '') } }
             $state.TgtLoc = [string](& $get 'Mailbox' 'Primary')
+            $state.ImAgain = [bool](& $get 'ImportAgain' $false); $state.ImSkipTwins = [bool](& $get 'SkipDuplicates' $false); $state.ImRepair = -not [bool](& $get 'NoRepair' $false); $state.ImNoLimit = $p.ContainsKey('ArchiveStopGB') -and [double]$p['ArchiveStopGB'] -eq 0
             $state.TgtName = [string](& $get 'TargetRoot' ''); $state.TgtMode = $(if ($state.TgtName) { 'new' } else { 'same' })
         }
         'Copy' {
