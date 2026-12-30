@@ -2499,9 +2499,6 @@ CREATE TABLE IF NOT EXISTS exportOption(
             finally { ExitOp(); }
         }
 
-        /// <summary>Puts an item back to Pending (failed or unknown, once the caller knows it is safe to replay).</summary>
-        public void MarkImportPending(long importKey) { SetImport(importKey, StoreImportState.Pending, null, null, null); }
-
         /// <summary>Resolves an Unknown item after a check on the target: imported (Done) or not (Pending).</summary>
         public void ResolveImportUnknown(long importKey, bool imported, string targetItemId)
         {

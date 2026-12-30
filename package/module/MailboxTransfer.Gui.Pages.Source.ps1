@@ -694,6 +694,14 @@ function Test-MbtGuiRepairDestination {
     return $null
 }
 
+function Update-MbtGuiRepairDestination {
+    <# Says under the destination what is wrong with it, and keeps the main button off until it is right. #>
+    $g = $script:Gui
+    $p = Test-MbtGuiRepairDestination $g.S
+    $g.RepairHolder.Content = if ($p) { New-GuiMessage -Kind bad -Icon x -Text $p } else { $null }
+    $g.C.Primary.IsEnabled = -not $p
+}
+
 function New-MbtGuiRepairLevelCard {
     <# The level of the repair and its option. -Expected: the level the check recommends for this file. #>
     param([string]$Expected)
@@ -716,25 +724,20 @@ function Build-MbtGuiRepairFolderToPage {
     $g = $script:Gui; $s = $g.S
     $repair = $s.RpDo -eq 'repair'
     $holder = [Windows.Controls.ContentControl]::new(); $g.RepairHolder = $holder
-    $update = {
-        $p = Test-MbtGuiRepairDestination $s
-        $g.RepairHolder.Content = if ($p) { New-GuiMessage -Kind bad -Icon x -Text $p } else { $null }
-        $g.C.Primary.IsEnabled = -not $p
-    }.GetNewClosure()
     $choice = New-GuiCard -Title 'What to do' -Content @(
         (New-GuiOption -Type Radio -Group rpdo -Title 'Check, and repair the damaged files' -Hint 'Each damaged file gets a repaired copy in another folder.' -Checked $repair -OnChange { if ($s.RpDo -ne 'repair') { $s.RpDo = 'repair'; Show-MbtGuiPage } }),
         (New-GuiOption -Type Radio -Group rpdo -Title 'Only check' -Hint 'Writes the report and nothing else. You can repair afterwards: the files are not read a second time.' -Checked (-not $repair) -OnChange { if ($s.RpDo -ne 'check') { $s.RpDo = 'check'; Show-MbtGuiPage } }))
     $left = @($choice)
     if ($repair) {
         $free = $null; try { if ($s.RpDest) { $free = [double](& $g.Engine.FreeSpace $s.RpDest) } } catch { Write-Verbose "free space: $_" }
-        $row = New-MbtGuiBrowseFolderRow -Value $s.RpDest -Kind Folder -Title 'Folder for the repaired copies' -Automation 'Folder for the repaired copies' -OnChange { param($v) $s.RpDest = $v; & $update }.GetNewClosure()
+        $row = New-MbtGuiBrowseFolderRow -Value $s.RpDest -Kind Folder -Title 'Folder for the repaired copies' -Automation 'Folder for the repaired copies' -OnChange { param($v) $s.RpDest = $v; Update-MbtGuiRepairDestination }.GetNewClosure()
         $left += New-GuiCard -Title 'Repaired copies' -Content @((New-GuiText 'Folder' 'Label'), $row, $holder, (New-GuiText "The same names and the same subfolders. Each copy needs about the room of its file$(if ($null -ne $free) { "; $(Format-MbtGuiBytes $free) free" })." 'Hint'))
         $left += New-MbtGuiRepairLevelCard
         $what = New-GuiCard -Title 'What a repair does' -Content @(New-MbtGuiBulletList @('Reads the damaged file as far as it can be read.', 'Writes a **new, clean PST** with everything it found, then checks it.', 'A clean file is not copied: it stays where it is.', 'A file that is already in the folder of the copies is never replaced.'))
     }
     else { $what = New-GuiCard -Title 'What the report says' -Content @(New-MbtGuiBulletList @('**Clean:** ready to use, nothing to do.', '**Damaged:** to repair.', '**Open in another program:** close it there, then check again.', '**Old format:** written by Outlook 97 to 2002. Outlook can move its content into a new PST.', '**Not readable:** not a PST file, or no right to read it.')) }
     Set-MbtGuiActions -Footer 'Your files are never changed.' -Label 'Continue to Verify' -Enabled (-not (Test-MbtGuiRepairDestination $s)) -OnClick { Move-MbtGuiStep 1 }
-    & $update
+    Update-MbtGuiRepairDestination
     return (New-GuiStack @((New-GuiText 'What to do with these files?' 'H2'), (New-GuiTwoColumns -Left (New-GuiStack $left) -Right (New-GuiStack @($what)))))
 }
 
@@ -744,19 +747,14 @@ function Build-MbtGuiRepairToPage {
     $size = if ($s.RpCheck -and $s.RpCheck.PSObject.Properties['SizeBytes']) { [double]$s.RpCheck.SizeBytes } else { 0 }
     $free = $null; try { $free = [double](& $g.Engine.FreeSpace (Split-Path $s.RpDest -Parent)) } catch { }
     $holder = [Windows.Controls.ContentControl]::new(); $g.RepairHolder = $holder
-    $update = {
-        $p = Test-MbtGuiRepairDestination $s
-        $g.RepairHolder.Content = if ($p) { New-GuiMessage -Kind bad -Icon x -Text $p } else { $null }
-        $g.C.Primary.IsEnabled = -not $p
-    }.GetNewClosure()
-    $row = New-MbtGuiBrowseFolderRow -Value $s.RpDest -Kind SaveFile -Title 'New PST file' -Filter 'PST files (*.pst)|*.pst' -Automation 'New file' -OnChange { param($v) $s.RpDest = $v; & $update }.GetNewClosure()
+    $row = New-MbtGuiBrowseFolderRow -Value $s.RpDest -Kind SaveFile -Title 'New PST file' -Filter 'PST files (*.pst)|*.pst' -Automation 'New file' -OnChange { param($v) $s.RpDest = $v; Update-MbtGuiRepairDestination }.GetNewClosure()
     $hint = "A new file. The tool never overwrites a file and never touches the original. You need about as much free disk space as the PST ($(Format-MbtGuiBytes $size)$(if ($null -ne $free) { "; $(Format-MbtGuiBytes $free) free" }))."
     $newFile = New-GuiCard -Title 'New file' -Content @((New-GuiText 'Write the repaired copy as' 'Label'), $row, $holder, (New-GuiText $hint 'Hint'))
     $rec = [string]$(if ($s.RpCheck -and $s.RpCheck.PSObject.Properties['Recommended']) { $s.RpCheck.Recommended } else { 'Rebuild' })
     $levelCard = New-MbtGuiRepairLevelCard -Expected $rec
     $what = New-GuiCard -Title 'What a repair does' -Content @((@('Reads the damaged file as far as it can be read.', 'Writes a **new, clean PST** with everything it found.', 'Checks both files and shows a before and after.', 'Messages it could not read are listed with the reason. Nothing is guessed.') | ForEach-Object { $t = New-GuiText ([char]0x2022 + '  ' + $_) 'Body'; $t.Margin = [Windows.Thickness]::new(0, 0, 0, 6); $t }))
     Set-MbtGuiActions -Footer 'The original file is never changed.' -Label 'Continue to Verify' -Enabled (-not (Test-MbtGuiRepairDestination $s)) -OnClick { Move-MbtGuiStep 1 }
-    & $update
+    Update-MbtGuiRepairDestination
     return (New-GuiStack @((New-GuiText 'How to repair it?' 'H2'), (New-GuiTwoColumns -Left (New-GuiStack @($newFile, $levelCard)) -Right (New-GuiStack @($what)))))
 }
 
