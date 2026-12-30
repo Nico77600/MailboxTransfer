@@ -2571,7 +2571,7 @@ function Wait-MbtTransferJob {
             elseif ($Job.PSObject.Properties['Metrics'] -and $Job.Metrics.Detail -and [DateTime]::UtcNow -ge $nextDetail) { $nextDetail = [DateTime]::UtcNow.AddSeconds(1); Update-MbtJobProgress -Job $Job -Messages @() }
         }
     } finally {
-        if (-not $Job.IsCompleted) { Write-MbtItem WARN 'stopping: the requests in flight finish first, run the command again to resume'; $Job.Cancel(); [void]$Job.Wait(120000) }
+        if (-not $Job.IsCompleted) { Write-MbtItem WARN 'stopping: the requests in flight finish first, run the command again to resume'; $Job.Cancel(); [void]$Job.Wait(120000); Update-MbtJobProgress -Job $Job }
     }
     $last = @($Job.TakeMessages())
     foreach ($m in $last) { Write-MbtJobMessage $m }

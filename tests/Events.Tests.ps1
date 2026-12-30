@@ -713,6 +713,37 @@ Describe 'Wait-MbtTransferJob and a stop request' {
         $job.CancelCalls | Should -Be 1
         $out | Should -Match 'stop requested'
     }
+    It 'writes how far the job got when the command itself is stopped (Ctrl+C)' {
+        $file = Join-Path $TestDrive 'jobs\ctrlc\events.jsonl'
+        # a session of its own: it is stopped as Ctrl+C stops a command
+        $ps = [powershell]::Create()
+        $null = $ps.AddScript({
+                param($Support, $Package, $File)
+                . $Support
+                Import-StoreEngine -PackageRoot $Package -WithTestSupport
+                Open-MbtEventLog -Path $File -Task export
+                Write-MbtJobPlan -Steps @(@{ Id = 'tree'; Title = 'Read the folder tree' }, @{ Id = 'list'; Title = 'List the items' }, @{ Id = 'download'; Title = 'Download the items' })
+                # the 80 messages on their way arrive after the stop
+                $job = [pscustomobject]@{ Cancelled = $false; Error = $null; IsCompleted = $false; Items = 0 }
+                $job | Add-Member ScriptMethod Wait { param($ms) if ($this.Cancelled) { $this.Items = 80; $this.IsCompleted = $true } else { Start-Sleep -Milliseconds 20 }; return $this.IsCompleted }
+                $job | Add-Member ScriptMethod Cancel { $this.Cancelled = $true }
+                $job | Add-Member ScriptMethod TakeMessages { , @() }
+                $job | Add-Member ScriptMethod Snapshot { [pscustomobject]@{ Phase = 'export'; Items = $this.Items; TotalItems = 233; Bytes = 1; TotalBytes = 2 } }
+                $job | Add-Member ScriptMethod GetThrottleEvents { , @() }
+                $job | Add-Member ScriptMethod GetWindows { , @() }
+                try { Wait-MbtTransferJob -Job $job -IntervalSeconds 0 } finally { Close-MbtEventLog }
+            }).AddArgument((Join-Path $PSScriptRoot 'support\Import-StoreEngine.ps1')).AddArgument($script:Root).AddArgument($file)
+        try {
+            $run = $ps.BeginInvoke()
+            $until = [DateTime]::UtcNow.AddSeconds(60)
+            while (-not ((Test-Path -LiteralPath $file) -and (Select-String -LiteralPath $file -Pattern '"e":"step".*"id":"download"' -Quiet)) -and -not $run.IsCompleted -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
+            $ps.Stop()
+        } finally { $ps.Dispose() }
+        $steps = @(Read-Events $file | Where-Object { $_.e -eq 'step' -and $_.id -eq 'download' })
+        $steps.Count | Should -BeGreaterThan 0
+        $steps[-1].done | Should -Be 80
+        $steps[-1].total | Should -Be 233
+    }
 }
 
 Describe 'Entry script against the fake service: events of an export and an import' {

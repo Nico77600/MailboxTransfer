@@ -34,7 +34,7 @@ Importing PST files: many files, big files, files already imported.
 - A share that is away for a moment no longer makes items refused: the file is opened again, or the run stops and the next one goes on.
 - A stop lets the requests in flight finish, up to one minute, instead of leaving their items uncertain. A long wait asked by the service ends at once.
 - **Exchange Server**: when the front end loses the answer of the mailbox server (error 503 during an upload), the item is looked up in the target folder instead of being sent a second time.
-- After Ctrl+C the job says that it was stopped and how to go on; `-Mode Status` no longer shows it as running.
+- After Ctrl+C the job says that it was stopped, how much is done and how to go on; `-Mode Status` no longer shows it as running.
 - An export or an import could stop with *Unknown mailbox* when two workers discovered the same auxiliary archive at the same moment.
 - The list of the items that were not imported can be opened in a spreadsheet safely: a subject that looks like a formula stays text.
 

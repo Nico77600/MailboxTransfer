@@ -48,7 +48,7 @@ function New-MbtGuiScenarioRun {
     <# A run model for a task in a state, built from events. -Period: an export of a period (the listing says how many items it left out). #>
     param([string]$Task, [string]$State = 'running', [switch]$Period, [switch]$Both)
     $run = New-MbtGuiRun -Task $Task -Title $(if ($Both -and $Task -eq 'mailcopy') { 'Copy ' + [char]0x00B7 + ' projects@contoso.com (Primary + Archive) ' + [char]0x2192 + ' adele.vance@contoso.com (Primary + Archive)' } else { switch ($Task) { 'export' { 'Export ' + [char]0x00B7 + ' adele.vance@contoso.com' } 'import' { 'Import ' + [char]0x00B7 + ' archive-2019.pst ' + [char]0x2192 + ' adele.vance@contoso.com (Archive)' } 'mailcopy' { 'Copy ' + [char]0x00B7 + ' projects@contoso.com (Primary) ' + [char]0x2192 + ' adele.vance@contoso.com (Primary)' } 'copy' { 'Copy ' + [char]0x00B7 + ' archive-2019.pst ' + [char]0x2192 + ' archive-2019-copy.pst' } default { 'Repair ' + [char]0x00B7 + ' contoso-archive-2019.pst ' + [char]0x2192 + ' contoso-archive-2019.repaired.pst' } } })
-    $hours = switch ($Task) { 'import' { 6.33 } 'repair' { 0.05 } 'mailcopy' { $(if ($State -eq 'reading') { 0.18 } else { 6.33 }) } default { 0.18 } }
+    $hours = switch ($Task) { 'import' { 12.53 } 'repair' { 0.05 } 'mailcopy' { $(if ($State -eq 'reading') { 0.18 } elseif ($Both) { 6.33 } else { 1.6 }) } default { 0.18 } }
     $t0 = [datetime]::UtcNow.AddHours(-$hours)
     $at = { param($min) $t0.AddMinutes($min) }
     $ev = { param($k, $min, $f) $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt $k (& $at $min) $f) }
@@ -78,7 +78,7 @@ function New-MbtGuiScenarioRun {
                 & $ev 'object' 19 @{ step = 'send-2'; key = 'Archive/Projects/Fabrikam Pilot'; state = 'check'; msg = '1 to check' }
                 foreach ($m in 330..380) {
                     & $ev 'step' $m @{ id = 'send-2'; state = 'running'; done = 2200 + ($m - 330) * 2; total = 10070; bytes = [long](7.9GB + ($m - 330) * 4MB); bytesTotal = [long](35.3GB) }
-                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 3.4 + (($m / 5) % 6) * 0.2 } }
+                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 1.7 + (($m / 5) % 6) * 0.1 } }
                 }
                 $run.ImportHalf = $true
                 return $run
@@ -104,11 +104,11 @@ function New-MbtGuiScenarioRun {
                 & $ev 'object' 16 @{ step = 'send'; key = 'Projects/Contoso Rollout'; state = 'running'; done = 113; total = 410 }
                 & $ev 'object' 16 @{ step = 'send'; key = 'Finance/Budgets'; state = 'planned'; done = 0; total = 212 }
                 & $ev 'object' 16 @{ step = 'send'; key = 'Projects/Fabrikam Pilot'; state = 'check'; msg = '2 to check' }
-                foreach ($m in 330..380) {
-                    & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 500 + ($m - 330) / 2; total = 1208; bytes = [long](2.6GB + ($m - 330) * 2MB); bytesTotal = [long](6.2GB) }
-                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 3.4 + (($m / 5) % 6) * 0.2 } }
+                foreach ($m in 45..95) {
+                    & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 500 + ($m - 45) / 2; total = 1208; bytes = [long](2.6GB + ($m - 45) * 2MB); bytesTotal = [long](6.2GB) }
+                    if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 1.7 + (($m / 5) % 6) * 0.1 } }
                 }
-                & $ev 'step' 380 @{ id = 'send'; state = 'running'; done = 523; total = 1208; bytes = [long](2.7GB); bytesTotal = [long](6.2GB) }
+                & $ev 'step' 95 @{ id = 'send'; state = 'running'; done = 523; total = 1208; bytes = [long](2.7GB); bytesTotal = [long](6.2GB) }
             }
         }
         'copy' {
@@ -141,12 +141,12 @@ function New-MbtGuiScenarioRun {
             & $ev 'object' 6 @{ step = 'send'; key = 'Projects/Fabrikam Pilot'; state = 'check'; msg = '3 to check' }
             & $ev 'item' 6 @{ step = 'send'; key = 'Specification-v3 (31 MiB)'; state = 'check'; detail = 'Projects/Fabrikam Pilot' }
             & $ev 'item' 6 @{ step = 'send'; key = 'Site visit photos (12 MiB)'; state = 'check'; detail = 'Projects/Fabrikam Pilot' }
-            & $ev 'wait' 300 @{ reason = 'throttle'; seconds = 38; count = 7; waited = 252 }
-            foreach ($m in 312..372) {
-                & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 5000 + $m - 312; total = 9860; bytes = [long](24.5GB + ($m - 312) * 1MB); bytesTotal = [long](47.3GB) }
-                if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 3.2 + (($m / 5) % 6) * 0.3 } }
+            & $ev 'wait' 672 @{ reason = 'throttle'; seconds = 38; count = 7; waited = 252 }
+            foreach ($m in 684..744) {
+                & $ev 'step' $m @{ id = 'send'; state = 'running'; done = 5000 + $m - 684; total = 9860; bytes = [long](24.5GB + ($m - 684) * 1MB); bytesTotal = [long](47.3GB) }
+                if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 1.7 + (($m / 5) % 6) * 0.1 } }
             }
-            & $ev 'step' 372 @{ id = 'send'; state = 'running'; done = 5120; total = 9860; bytes = [long](24.6GB); bytesTotal = [long](47.3GB) }
+            & $ev 'step' 744 @{ id = 'send'; state = 'running'; done = 5120; total = 9860; bytes = [long](24.6GB); bytesTotal = [long](47.3GB) }
             $run.Waits.Active = $null
         }
         default {
@@ -161,9 +161,9 @@ function New-MbtGuiScenarioRun {
         }
     }
     switch ($State) {
-        'sleep' { & $ev 'slept' 372 @{ from = (& $at 330).ToString('o'); to = (& $at 366).ToString('o'); seconds = 2160 }; $run.Sleep.From = [datetime]::UtcNow.Date.AddHours(2).AddMinutes(14); $run.Sleep.To = [datetime]::UtcNow.Date.AddHours(6).AddMinutes(48); $run.EpochStart = [datetime]::UtcNow.AddMinutes(-3) }
-        'decision' { & $ev 'decision' 372 @{ key = '7114'; title = 'Signed contract (final)'; msg = '"Signed contract (final)" was sent, but Microsoft did not answer, and **two items in the folder could be it** (both 4 MiB, both created after the attempt). We do not guess.'; candidates = @('A', 'B') } }
-        'stopped' { $run.StopRequested = $true; & $ev 'result' 372 @{ exit = 2; complete = $false; next = 'continue'; reason = 'stopped'; counts = @{ done = 5120; pending = 4738 } } }
+        'sleep' { & $ev 'slept' 744 @{ from = (& $at 702).ToString('o'); to = (& $at 738).ToString('o'); seconds = 2160 }; $run.Sleep.From = [datetime]::UtcNow.Date.AddHours(2).AddMinutes(14); $run.Sleep.To = [datetime]::UtcNow.Date.AddHours(6).AddMinutes(48); $run.EpochStart = [datetime]::UtcNow.AddMinutes(-3) }
+        'decision' { & $ev 'decision' 744 @{ key = '7114'; title = 'Signed contract (final)'; msg = '"Signed contract (final)" was sent, but Microsoft did not answer, and **two items in the folder could be it** (both 4 MiB, both created after the attempt). We do not guess.'; candidates = @('A', 'B') } }
+        'stopped' { $run.StopRequested = $true; & $ev 'result' 744 @{ exit = 2; complete = $false; next = 'continue'; reason = 'stopped'; counts = @{ done = 5120; pending = 4738 } } }
     }
     return $run
 }
