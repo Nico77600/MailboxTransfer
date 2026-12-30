@@ -181,6 +181,10 @@ Check 'Continue does only the lines that are not complete' {
     Wait-Console { (Get-MbtGuiScreen) -eq 'mnDone' -and $g.Run.Result } 'the end of the list'
     $again = @($g.MnBook.Count('complete'), $g.MnBook.Count('look'))
     Assert-Equal $again @(3, 1) 'complete, to look at'
+    $text = Get-PageText
+    Assert-That ($text -like '*Every mailbox is finished. Some messages were refused*' -and $text -notlike '*Continue*tries*') "nothing is left to continue: $text"
+    $entry = @(& $engine.Jobs $Work | Where-Object { $_.Batch -eq 'First' -and $_.Kind -eq 'batch' })[0]
+    Assert-Equal @([bool]$entry.Finished, [bool]$entry.CanContinue, $entry.State) @($true, $false, 'warn') 'the job in the list'
     $runs = @(Get-ChildItem -LiteralPath (Join-Path $Work 'jobs') -Directory | Where-Object { (Get-Content -LiteralPath (Join-Path $_.FullName 'status.json') -Raw | ConvertFrom-Json).source -like 'ok-one*' } | ForEach-Object { @(Get-ChildItem -LiteralPath $_.FullName -Filter 'run-*.txt').Count })
     Assert-Equal $runs @(1) 'the runs of a line that was complete'
 }

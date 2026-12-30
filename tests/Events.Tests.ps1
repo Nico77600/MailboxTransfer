@@ -776,6 +776,11 @@ Describe 'Entry script against the fake service: events of an export and an impo
         $res.e | Should -Be 'result'; $res.exit | Should -Be 0; $res.complete | Should -BeTrue; $res.counts.done | Should -Be 10; $res.counts.failed | Should -Be 0
         (Get-Content (Join-Path (Split-Path $evx) 'status.json') -Raw | ConvertFrom-Json).state | Should -Be 'complete'
 
+        $eva = Join-Path $script:Tmp 'job-again\events.jsonl'
+        $null = Invoke-InProcess $svc @{ Mode = 'Export'; StorePath = $store; TempPath = (Join-Path $script:Tmp 'tmp'); PrimaryMailboxId = $script:Src; Concurrency = 2; EventsFile = $eva }
+        $all = (Read-Events $eva)[-1].counts
+        @($all.done, $all.bytes) | Should -Be @(10, $res.counts.bytes) -Because 'an export that goes on says what is exported in all, not only by its last run'
+
         $evp = Join-Path $script:Tmp 'job-plan\events.jsonl'
         $p = Invoke-InProcess $svc @{ Mode = 'Import'; StorePath = $store; PrimaryMailboxId = $script:Dst; TargetRoot = 'R'; WhatIf = $true; EventsFile = $evp }
         $pe = Read-Events $evp

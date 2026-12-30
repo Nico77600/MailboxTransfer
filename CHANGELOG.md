@@ -28,6 +28,9 @@ Importing PST files: many files, big files, files already imported.
 - **Split PST**: picking its first file imports all its parts, also when they are named `-0002`, and the console shows the folders of all of them.
 - A list saved by Excel in the code page of Windows is read with its accents, also while Excel has it open.
 - **Console**: a repair whose copy still has errors said that no file was written.
+- **Console**: an export can be prepared by an account that has no Documents folder, such as a service account; the page did not open.
+- An export that was stopped and continued showed only the items of its last run, on the page of the end, in the reports and in the list of many mailboxes. It now shows everything that is exported.
+- **Many mailboxes**: a mailbox that is finished except for messages that were refused, or that could not be read in a damaged PST, was done again each time the list was continued, and the list never ended.
 - A share that is away for a moment no longer makes items refused: the file is opened again, or the run stops and the next one goes on.
 - A stop lets the requests in flight finish, up to one minute, instead of leaving their items uncertain. A long wait asked by the service ends at once.
 - **Exchange Server**: when the front end loses the answer of the mailbox server (error 503 during an upload), the item is looked up in the target folder instead of being sent a second time.

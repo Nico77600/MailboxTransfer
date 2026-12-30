@@ -101,7 +101,7 @@ function New-MbtGuiRealEngine {
             if ($b.Failed) { $sub += ', {0} failed' -f (Format-MbtNumber $b.Failed) }
             if ($b.Pending) { $sub += ', {0} not started' -f (Format-MbtNumber $b.Pending) }
             if ($b.Alive) { $sub += '. Running now, in another window or process.' }
-            $lines.Add([pscustomobject]@{ Task = 'batch'; Kind = 'batch'; Title = "$(if ($b.Mode -ne 'Export') { 'Import batch' } else { 'Batch' }) $($b.Id)"; Sub = $sub; Sub2 = ''; State = $(if ($b.State -eq 'complete') { 'ok' } else { 'warn' }); Button = 'Open the report'; Folder = $b.Folder; Report = $b.Report; Batch = $b.Id; Name = $b.Id; Finished = ($b.State -eq 'complete'); CanContinue = ($b.State -ne 'complete' -and -not $b.Alive); Alive = $b.Alive })
+            $lines.Add([pscustomobject]@{ Task = 'batch'; Kind = 'batch'; Title = "$(if ($b.Mode -ne 'Export') { 'Import batch' } else { 'Batch' }) $($b.Id)"; Sub = $sub; Sub2 = ''; State = $(if ($b.State -eq 'complete' -and -not $b.Failed) { 'ok' } else { 'warn' }); Button = 'Open the report'; Folder = $b.Folder; Report = $b.Report; Batch = $b.Id; Name = $b.Id; Finished = ($b.State -eq 'complete'); CanContinue = ($b.State -ne 'complete' -and -not $b.Alive); Alive = $b.Alive })
         }
         $finished = @($(foreach ($b in @(Get-MbtBatchList -WorkFolder $Work -Limit 1000 | Where-Object { $_.State -eq 'complete' })) { $b.Jobs }))
         $listing = Get-MbtJobListing -WorkFolder $Work -FinishedLimit 50 -ExcludeFolder $finished

@@ -412,7 +412,23 @@ Describe 'Running an import batch on stand-in child processes' {
         $r.ExitCode | Should -Be 1
         $again = Invoke-StubBatch $w (Read-MbtBatch -Folder (Join-Path $w 'batches\Files'))
         $again.Batch.rows[2].state | Should -Be 'complete'
-        $again.Batch.rows[3].attempts | Should -Be 1
+        @($again.Batch.rows.attempts) | Should -Be @(2, 1, 2, 1) -Because 'a file that was left out can be corrected; a message that cannot be read stays lost'
+    }
+    It 'a line that is finished except for messages refused or lost is not run again; when nothing else is left the batch is over, with exit code 1' {
+        $w = New-Work 'over'
+        $b = New-TestImportBatch $w 'Over' @('refused-1@contoso.com', 'damaged-2@contoso.com', 'partial-3@contoso.com') -Source @('o1', 'o2', 'o3')
+        $r = Invoke-StubBatch $w $b
+        @((Get-MbtBatchCount $r.Batch).Left, (Get-MbtBatchState $r.Batch), $r.ExitCode) | Should -Be @(1, 'failed', 1)
+        (Get-MbtBatchProtection -WorkFolder $w).Batches.Contains('Over') | Should -BeTrue
+        $again = Invoke-StubBatch $w (Read-MbtBatch -Folder (Join-Path $w 'batches\Over'))
+        @($again.Batch.rows.attempts) | Should -Be @(1, 1, 2)
+        @((Get-MbtBatchCount $again.Batch).Left, (Get-MbtBatchState $again.Batch), $again.ExitCode) | Should -Be @(0, 'complete', 1)
+        (Get-MbtBatchProtection -WorkFolder $w).Batches.Contains('Over') | Should -BeFalse -Because 'nothing is left to continue'
+        $text = (& { Write-MbtBatchSummary -ExitCode 1 -Batch $again.Batch -Mode ImportPst -Command 'the command' } *>&1 | Out-String)
+        $text | Should -Match 'Import batch finished, some messages were left out'
+        $text | Should -Match 'exit code 1 - finished, except messages'
+        $text | Should -Match 'Nothing can be run again'
+        $text | Should -Not -Match 'the command'
     }
     It 'a mailbox without room keeps its other lines waiting and the other mailboxes go on; the next run does them all' {
         $w = New-Work 'room'
@@ -549,6 +565,13 @@ Describe 'The command line of an import batch' {
         $again = Invoke-Cli ($p + @{ ResumeBatch = 'DONE1' })
         $global:CliExit | Should -Be 0
         $again | Should -Match '2 imports: 2 complete, 0 to do'
+        $b.rows[1].state = 'failed'; $b.rows[1].reason = 'damaged-items'; $b.rows[1].exit = 1
+        Save-MbtBatch -Batch $b -Folder (Join-Path $w2 'batches\Done1')
+        $over = Invoke-Cli ($p + @{ ResumeBatch = 'Done1' })
+        $global:CliExit | Should -Be 1
+        $over | Should -Match '2 imports: 1 complete, 0 to do'
+        $over | Should -Match 'every mailbox of this batch is finished: nothing to do'
+        $over | Should -Not -Match 'signing in'
         $wrong = Invoke-Cli (Get-Parameters $p @{ ResumeBatch = 'Done1'; Mode = 'ImportEml' })
         $global:CliExit | Should -Be 1
         $wrong | Should -Match 'The batch Done1 was made for -Mode ImportPst, this command says -Mode ImportEml'

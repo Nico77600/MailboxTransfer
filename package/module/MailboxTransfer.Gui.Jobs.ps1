@@ -280,6 +280,13 @@ function Get-MbtGuiDefaultWorkFolder {
     return (Join-Path $env:LOCALAPPDATA 'MailboxTransfer')
 }
 
+function Get-MbtGuiDefaultOutFolder {
+    <# The folder proposed for the files of an export: in Documents, or in the work folder for an account that has no Documents folder (a service account, a folder on a share that is away). #>
+    param([Parameter(Mandatory)][string]$WorkFolder, [AllowEmptyString()][string]$Documents = [Environment]::GetFolderPath('MyDocuments'))
+    if ($Documents) { return [IO.Path]::Combine($Documents, 'MailboxTransfer') }
+    return [IO.Path]::Combine($WorkFolder, 'exported')
+}
+
 function Get-MbtGuiLimitArguments {
     <# An import into an archive stops at a size limit, unless the operator took it away. #>
     param([Parameter(Mandatory)][hashtable]$S)

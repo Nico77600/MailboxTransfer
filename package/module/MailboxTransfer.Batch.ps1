@@ -793,12 +793,19 @@ function Read-MbtBatch {
     return $b
 }
 
+function Test-MbtBatchRowOver {
+    <# Whether nothing is left to run for a row: it is complete, or its job finished with messages that were refused for good or could not be read, which another run cannot change. #>
+    param([Parameter(Mandatory)]$Row)
+    return ([string]$Row['state'] -eq 'complete' -or ([string]$Row['state'] -eq 'failed' -and [string]$Row['reason'] -in 'refused-items', 'damaged-items'))
+}
+
 function Get-MbtBatchCount {
-    <# What a batch holds, as numbers: rows by state, items done and failed, data. #>
+    <# What a batch holds, as numbers: rows by state, rows that another run would do (Left), items done and failed, data. #>
     param([Parameter(Mandatory)]$Batch)
-    $c = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = [long]0; FailedItems = [long]0; Bytes = [long]0; OutsidePeriod = [long]0; Unknown = [long]0; Refused = [long]0; Exported = [long]0 }
+    $c = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = [long]0; FailedItems = [long]0; Bytes = [long]0; OutsidePeriod = [long]0; Unknown = [long]0; Refused = [long]0; Exported = [long]0; Left = 0 }
     foreach ($r in @($Batch.rows)) {
         $c.Total++
+        if (-not (Test-MbtBatchRowOver $r)) { $c.Left++ }
         $state = [string]$r['state']
         switch ($state) { 'complete' { $c.Complete++ } 'partial' { $c.Partial++ } 'failed' { $c.Failed++ } 'running' { $c.Running++ } default { $c.Pending++ } }
         foreach ($pair in @(@('done', 'Done'), @('failedItems', 'FailedItems'), @('bytes', 'Bytes'), @('outsidePeriod', 'OutsidePeriod'), @('unknown', 'Unknown'), @('refused', 'Refused'), @('exported', 'Exported'))) { if ($r.Contains($pair[0]) -and $null -ne $r[$pair[0]]) { $c[$pair[1]] += [long]$r[$pair[0]] } }
@@ -807,10 +814,10 @@ function Get-MbtBatchCount {
 }
 
 function Get-MbtBatchState {
-    <# complete (every mailbox), failed (one failed at least), stopped / partial (the others), pending (nothing started). #>
+    <# complete (nothing is left to run; Failed counts the rows whose messages were refused or could not be read), failed (one failed at least), partial (the others), pending (nothing started). #>
     param([Parameter(Mandatory)]$Batch)
     $c = Get-MbtBatchCount $Batch
-    if ($c.Total -gt 0 -and $c.Complete -eq $c.Total) { return 'complete' }
+    if ($c.Total -gt 0 -and $c.Left -eq 0) { return 'complete' }
     if ($c.Failed -gt 0) { return 'failed' }
     if ($c.Complete + $c.Partial + $c.Running -gt 0) { return 'partial' }
     return 'pending'
@@ -1385,9 +1392,9 @@ function Complete-MbtBatchRow {
 function Invoke-MbtBatch {
     <#
     .SYNOPSIS
-        Runs the rows of a batch that are not complete, -Parallel mailboxes at a time (1 to 4), each as an ordinary export job in a child process.
+        Runs the rows of a batch that have something left to do, -Parallel mailboxes at a time (1 to 4), each as an ordinary export job in a child process.
     .DESCRIPTION
-        Rows run in the order of the CSV file: pending ones, ones that were interrupted (running), partial ones (the same job folder: only what is left) and failed ones (tried again). batch.json is
+        Rows run in the order of the CSV file: pending ones, ones that were interrupted (running), partial ones (the same job folder: only what is left) and failed ones (tried again, unless Test-MbtBatchRowOver says that nothing can change). batch.json is
         saved after every change and report.html written after every mailbox. A stop request (a file named stop.request in the batch folder, or -StopFile) asks the running jobs to stop the way the console
         does (their own stop.request) and starts no other: the batch can be run again. The same happens when the command is interrupted (Ctrl+C). Sign-in is never asked for in a child: a mailbox that needs it fails
         with that reason and the batch goes on; after three in a row the others are left for the next run, since they would fail the same way.
@@ -1422,7 +1429,7 @@ function Invoke-MbtBatch {
     try {
         if ([IO.File]::Exists($ownStop)) { Remove-Item -LiteralPath $ownStop -Force -ErrorAction SilentlyContinue }
         $queue = [Collections.Generic.List[object]]::new()
-        foreach ($r in @($Batch.rows)) { if ([string]$r.state -ne 'complete') { $queue.Add($r) } }
+        foreach ($r in @($Batch.rows)) { if (-not (Test-MbtBatchRowOver $r)) { $queue.Add($r) } }
         $full = @{}   # target mailbox location without room -> '' for every line, or the size limit of the lines that wait
         # the first row of the queue that holds nothing a running row holds (the target mailbox location, the source of an import), and whose target has room
         $nextRow = {
@@ -1591,9 +1598,10 @@ function Write-MbtBatchSummary {
         [string[]]$Failure = @(), [string]$Command, [switch]$Stopped, [switch]$WhatIf, [string]$Mode = 'Export'
     )
     $word = if ($Mode -eq 'Export') { 'Export' } elseif ($Mode -eq 'Copy') { 'Copy' } else { 'Import' }
+    $over = $Batch -and $ExitCode -eq 1 -and -not $Failure.Count -and (Get-MbtBatchCount $Batch).Left -eq 0
     $meaning = switch ($ExitCode) {
         0 { 'complete: every mailbox is complete' }
-        1 { 'failed: the CSV file or a mailbox needs a look, see above' }
+        1 { if ($over) { 'finished, except messages that were refused or could not be read: the report lists them' } else { 'failed: the CSV file or a mailbox needs a look, see above' } }
         2 { 'not complete: nothing was lost, run the same command again to continue' }
         default { 'see the messages above' }
     }
@@ -1602,6 +1610,7 @@ function Write-MbtBatchSummary {
         elseif ($Failure.Count) { "$word batch not started" }
         elseif ($ExitCode -eq 0) { "$word batch finished" }
         elseif ($Stopped) { "$word batch stopped before the end" }
+        elseif ($over) { "$word batch finished, some messages were left out" }
         elseif ($ExitCode -eq 1) { "$word batch finished with failures" }
         else { "$word batch stopped before the end" }
     if ($WhatIf) { $meaning = 'planned: the file is valid and nothing was started' }
@@ -1651,8 +1660,11 @@ function Write-MbtBatchSummary {
     elseif ($ExitCode -eq 0) {
         $next.Add('Open the report: one line for each mailbox, with its items, its data and the report of its job.')
         $next.Add('A mailbox that must be exported again needs a new batch name: this one is complete.')
+    }
+    elseif ($over) {
+        $next.Add('Open the report: it lists the messages that were refused or could not be read. Nothing can be run again: trying again cannot change the answer.')
     } else {
-        $next.Add('Run the same command again to continue: complete mailboxes are skipped, the others do only what is left, failed ones are tried again.')
+        $next.Add('Run the same command again to continue: complete mailboxes are skipped, the others do only what is left, failed ones are tried again (not a finished one whose messages were refused or could not be read).')
         if ($Command) { $next.Add($Command) }
         $next.Add('Open the report to see each mailbox; the reason of a failed one is on its line above and in batch.log.')
     }

@@ -2327,7 +2327,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <p><strong>Order.</strong> A running line holds its target (<code>address|Location</code>) and its source; a line that needs either waits, and the next free line starts. One target's lines run in turn; different mailboxes run side by side. Above one at a time, a child uses <code>-Concurrency 2</code> unless given (the service allows 4 per mailbox).</p>
 <p><strong>Safety.</strong> Create only. <code>-WhatIf</code> plans the whole batch (file, sources, each target with its source and folder; counts come from a single import with <code>-WhatIf</code>). No confirmation is asked on the command line; the list printed first names the mailboxes to be written, and <code>batch.json</code> keeps the lines.</p>
 <p><strong>Sign-in.</strong> Me writes into its own mailbox only; others need <code>-AppOnly</code>. The command signs in once. A line that needs a sign-in ends <code>signin-required</code> and the batch goes on; after three in a row with Me, no other line starts.</p>
-<p><strong>End of a line</strong> (its job's exit code): 0 complete; 2 not complete; 3 uncertain (looked up first next run, or <code>-Mode Status -Unknown -Check</code>); 1 failed (error, <code>refused-items</code>, <code>refused-files</code> or <code>damaged-items</code>). A line that waits for room or for a PST in use says so. Counts: <strong>imported</strong> (<code>done</code>), <strong>refused for good</strong> (<code>refused</code>, PST), <strong>failed</strong>, <strong>uncertain</strong> (<code>unknown</code>).</p>
+<p><strong>End of a line</strong> (its job's exit code): 0 complete; 2 not complete; 3 uncertain (looked up first next run, or <code>-Mode Status -Unknown -Check</code>); 1 failed (error, <code>refused-items</code>, <code>refused-files</code> or <code>damaged-items</code>). The next run tries a failed line again, except <code>refused-items</code> and <code>damaged-items</code>: that line is finished, and another run changes nothing (to import another copy of a damaged PST, make a new list). When nothing else is left the batch is finished, exit code 1. A line that waits for room or for a PST in use says so. Counts: <strong>imported</strong> (<code>done</code>), <strong>refused for good</strong> (<code>refused</code>, PST), <strong>failed</strong>, <strong>uncertain</strong> (<code>unknown</code>).</p>
 </details>
 <p>Batch exit codes: 0 every line complete; 1 the file has problems, or a line failed; 2 not complete.</p>
 <h3 id="a-copy-one-mailbox-location-into-another">A copy: one mailbox location into another</h3>
@@ -3562,7 +3562,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <hr />
 <p><strong>Back to</strong> the <a href="MailboxTransfer-UserGuide.html">User guide</a> · the <a href="MailboxTransfer-Setup.html">Setup guide</a> · the <a href="MailboxTransfer-Events.md">events contract</a>.</p>
 </div></section>
-<footer>Mailbox Transfer 1.7.0 &middot; Nicolas Fabert &middot; generated 2026-12-30 13:24 from MailboxTransfer-Guide.md</footer></main>
+<footer>Mailbox Transfer 1.7.0 &middot; Nicolas Fabert &middot; generated 2026-12-30 16:25 from MailboxTransfer-Guide.md</footer></main>
 <button type="button" id="to-top" title="Back to top"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>

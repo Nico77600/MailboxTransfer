@@ -1033,7 +1033,7 @@ Imported items show the import date as **created** date. The original **received
 
 **Sign-in.** Me writes into its own mailbox only; others need `-AppOnly`. The command signs in once. A line that needs a sign-in ends `signin-required` and the batch goes on; after three in a row with Me, no other line starts.
 
-**End of a line** (its job's exit code): 0 complete; 2 not complete; 3 uncertain (looked up first next run, or `-Mode Status -Unknown -Check`); 1 failed (error, `refused-items`, `refused-files` or `damaged-items`). A line that waits for room or for a PST in use says so. Counts: **imported** (`done`), **refused for good** (`refused`, PST), **failed**, **uncertain** (`unknown`).
+**End of a line** (its job's exit code): 0 complete; 2 not complete; 3 uncertain (looked up first next run, or `-Mode Status -Unknown -Check`); 1 failed (error, `refused-items`, `refused-files` or `damaged-items`). The next run tries a failed line again, except `refused-items` and `damaged-items`: that line is finished, and another run changes nothing (to import another copy of a damaged PST, make a new list). When nothing else is left the batch is finished, exit code 1. A line that waits for room or for a PST in use says so. Counts: **imported** (`done`), **refused for good** (`refused`, PST), **failed**, **uncertain** (`unknown`).
 
 </details>
 

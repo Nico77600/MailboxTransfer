@@ -188,7 +188,7 @@ function Get-MbtGuiFakeListProgress {
         if (-not $State.ListStop) { $State.ListTick++ }
     }
     $now = $State.ListTick; $stopped = $State.ListStop
-    $counts = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = 0L; Bytes = 0L }
+    $counts = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = 0L; Bytes = 0L; Left = 0 }
     $free = [double[]]::new([int]$s.MnParallel)
     $location = if ($export) { $s.MnFromLoc } else { $s.MnLoc }
     $line = 1
@@ -208,6 +208,7 @@ function Get-MbtGuiFakeListProgress {
         $row
     }
     $over = $stopped -or ($counts.Running + $counts.Pending -eq 0); $State.ListOver = $over
+    $counts.Left = $counts.Total - $counts.Complete
     [pscustomobject]@{
         Id = $Id; Mode = $(if ($export) { 'Export' } else { 'ImportPst' }); State = $(if ($counts.Complete -eq $counts.Total) { 'complete' } else { 'partial' }); Updated = [datetime]::UtcNow; Csv = 'D:\pst\list.csv'
         Parallel = [int]$s.MnParallel; SignInUser = ''; Counts = $counts; Lines = @($lines); Over = $over

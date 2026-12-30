@@ -132,6 +132,10 @@ Describe 'Names and settings' {
     ) {
         [bool](Test-MbtGuiPstName $Name) | Should -Be $Bad
     }
+    It 'proposes a folder for an export: in Documents, or in the work folder for an account that has no Documents folder' {
+        Get-MbtGuiDefaultOutFolder -WorkFolder 'D:\Work' -Documents 'C:\Users\adele\Documents' | Should -Be 'C:\Users\adele\Documents\MailboxTransfer'
+        Get-MbtGuiDefaultOutFolder -WorkFolder 'D:\Work' -Documents '' | Should -Be 'D:\Work\exported'
+    }
     It 'says the name in plain words' {
         Test-MbtGuiPstName 'aux.pst' | Should -Be '"AUX" is a name Windows keeps for itself. Choose another file name.'
     }

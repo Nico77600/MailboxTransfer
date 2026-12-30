@@ -428,7 +428,7 @@ function Build-MbtGuiManyToPage {
     $g = $script:Gui; $s = $g.S
     $import = $s.MnWhat -ne 'export'
     if (-not $s.MnName -or $s.MnName -match '^(import|export)-\d{8}-\d{4}$') { $s.MnName = '{0}-{1}' -f $s.MnWhat, (Get-Date).ToString('yyyyMMdd-HHmm') }
-    if (-not $s.MnOut) { $s.MnOut = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'MailboxTransfer' }
+    if (-not $s.MnOut) { $s.MnOut = Get-MbtGuiDefaultOutFolder $s.WorkFolder }
     # the application has no mailbox of its own: its sign-in is tried on the first mailbox of the list
     if ($s.AuthMode -eq 'app' -and -not $s.Signed -and $s.MnList) { $s.Mailbox = [string]$s.MnList.First }
     $place = { param([string]$to) if ($s.MnPlace -ne $to) { $s.MnPlace = $to; Show-MbtGuiPage } }.GetNewClosure()
@@ -800,16 +800,20 @@ function New-MbtGuiManyResult {
 
 function Build-MbtGuiManyDonePage {
     $g = $script:Gui; $s = $g.S; $book = $g.MnBook
-    $state = if (-not $s.MnRan) { 'none' } elseif ($book.Count('complete') -eq $book.Total) { 'complete' } elseif ($book.Count('waiting') -or $g.Run.StopRequested) { 'stopped' } else { 'look' }
+    $state = if (-not $s.MnRan) { 'none' } elseif ($book.Count('complete') -eq $book.Total) { 'complete' } elseif ($book.Count('waiting') -or ($g.Run.StopRequested -and $s.MnCounts.Left)) { 'stopped' } else { 'look' }
     $text = switch ($state) {
         'none' { 'Correct what the message says, then try again. Your list and your choices are kept.' }
         'complete' { if ($s.MnWhat -eq 'export') { 'Every mailbox is saved. Keep the report: it says what each export holds.' } else { 'Everything is in the mailboxes. Look into one or two of them, then keep the report.' } }
         'stopped' { '**Continue** starts again where it stopped: the mailboxes that are complete are not done again.' }
-        default { 'Read the reason on the lines below and correct it. **Continue** tries these lines again; the ones that are complete are not done again.' }
+        default {
+            if (-not $s.MnCounts.Left) { 'Every mailbox is finished. Some messages were refused, or could not be read in a damaged PST: the report lists them. Trying again cannot change it, so there is nothing to continue.' }
+            else { 'Read the reason on the lines below and correct it. **Continue** tries these lines again; the ones that are complete are not done again.' + $(if ($s.MnCounts.Left -lt $book.Count('look')) { ' A line that is finished except for messages that were refused or could not be read stays as it is.' }) }
+        }
     }
+    $more = $state -eq 'stopped' -or ($state -eq 'look' -and $s.MnCounts.Left) -or ($state -eq 'none' -and $g.Job.ResumeMode)
     $entry = [pscustomobject]@{ Batch = $g.Job.Id; Report = [IO.Path]::Combine($g.Job.Folder, 'report.html') }
     $bar = [Windows.Controls.WrapPanel]::new(); $bar.Margin = [Windows.Thickness]::new(0, 10, 0, 0)
-    if ($state -in 'stopped', 'look' -or ($state -eq 'none' -and $g.Job.ResumeMode)) { [void]$bar.Children.Add((New-GuiButton -Text $(if ($state -eq 'none') { 'Try again' } else { 'Continue' }) -Icon play -Accent -OnClick { if ($s.MnLast.SignInUser) { Open-MbtGuiManyResume ([pscustomobject]@{ Batch = $g.Job.Id }) } else { Start-MbtGuiManyRun -Resume $s.MnLast } })) }
+    if ($more) { [void]$bar.Children.Add((New-GuiButton -Text $(if ($state -eq 'none') { 'Try again' } else { 'Continue' }) -Icon play -Accent -OnClick { if ($s.MnLast.SignInUser) { Open-MbtGuiManyResume ([pscustomobject]@{ Batch = $g.Job.Id }) } else { Start-MbtGuiManyRun -Resume $s.MnLast } })) }
     elseif ($state -eq 'none') { [void]$bar.Children.Add((New-GuiButton -Text 'Back to the checks' -Icon refresh -Accent -OnClick { $s.MnKey = ''; Set-MbtGuiStep ($script:Flows.many.IndexOf('mnPlan')) })) }
     if ($state -ne 'none') {
         [void]$bar.Children.Add((New-GuiButton -Text 'Open the report' -Icon doc -OnClick { Open-MbtGuiBatchReport $entry }))

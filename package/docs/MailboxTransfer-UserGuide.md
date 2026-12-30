@@ -1183,7 +1183,7 @@ In PowerShell 7, in the tool's folder:
 
 ![The run: each mailbox, its progress, and the filters](images/console-run-many-light.png)
 
-**At the end:** each line to look at says why and what to do. **Continue** tries these lines again; the ones that are complete are not done again. **Open the report** gives one page for the whole list.
+**At the end:** each line to look at says why and what to do. **Continue** tries these lines again; the ones that are complete are not done again. A mailbox that is finished except for messages that were refused, or that could not be read in a damaged PST, is not tried again either: it would change nothing. **Open the report** gives one page for the whole list.
 
 ![The end of a list: what is complete, what to look at, and Continue](images/console-done-many-light.png)
 

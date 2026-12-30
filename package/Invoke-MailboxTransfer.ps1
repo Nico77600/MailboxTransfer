@@ -36,7 +36,7 @@
                   printed together; nothing starts while one remains. -OutputPst is then a folder (one <address>.pst for each mailbox) or a .pst name that gets the address added; -StorePath is the folder
                   that holds one export store for each mailbox (default <work folder>\stores\<batch>). The batch is a folder, <work folder>\batches\<batch>\ (batch.json, batch.log, report.html);
                   the same command again, or -ResumeBatch <batch>, skips the complete mailboxes, continues the ones that are not complete (their own job folder: only what is left) and tries the failed ones
-                  again. Sign-in is done once, here; a mailbox never asks for it (-NoPrompt): one that needs it fails with that reason and the batch goes on. A stop request (stop.request in the batch folder,
+                  again, except a finished one whose messages were refused for good or could not be read. Sign-in is done once, here; a mailbox never asks for it (-NoPrompt): one that needs it fails with that reason and the batch goes on. A stop request (stop.request in the batch folder,
                   or -StopFile) or Ctrl+C stops the running mailboxes the way the console does; run the batch again to continue. Exit code: 0 every mailbox complete, 1 the file has problems or a mailbox failed,
                   2 not complete (stopped, or mailboxes left): nothing was lost.
     Import batch  -Mode Import (export stores), ImportPst (PST files) or ImportEml (folders of .eml files) with -MailboxCsv imports a list: one ordinary import job for each line, up to -ParallelMailboxes at a
@@ -2110,7 +2110,7 @@ function Invoke-BatchRun {
     $batch.parallel = $parallel
     $counts = Get-MbtBatchCount $batch
     Write-MbtStep ("Batch $id")
-    Write-MbtItem INFO ("{0} {1}: {2} complete, {3} to do; {4} at a time; batch folder {5}" -f (Format-MbtNumber $counts.Total), $(if ($Mode -eq 'Export') { 'mailbox' + $(if ($counts.Total -eq 1) { '' } else { 'es' }) } elseif ($Mode -eq 'Copy') { 'cop' + $(if ($counts.Total -eq 1) { 'y' } else { 'ies' }) } else { 'import' + $(if ($counts.Total -eq 1) { '' } else { 's' }) }), (Format-MbtNumber $counts.Complete), (Format-MbtNumber ($counts.Total - $counts.Complete)), $parallel, (Join-Path (Join-Path $work 'batches') $id))
+    Write-MbtItem INFO ("{0} {1}: {2} complete, {3} to do; {4} at a time; batch folder {5}" -f (Format-MbtNumber $counts.Total), $(if ($Mode -eq 'Export') { 'mailbox' + $(if ($counts.Total -eq 1) { '' } else { 'es' }) } elseif ($Mode -eq 'Copy') { 'cop' + $(if ($counts.Total -eq 1) { 'y' } else { 'ies' }) } else { 'import' + $(if ($counts.Total -eq 1) { '' } else { 's' }) }), (Format-MbtNumber $counts.Complete), (Format-MbtNumber $counts.Left), $parallel, (Join-Path (Join-Path $work 'batches') $id))
     Show-MbtBatchPlan -Batch $batch -Limit $(if ($Mode -eq 'Export') { 25 } else { 200 })
     if ($Mode -ne 'Export') {
         $shared = @(@($batch.rows) | Group-Object { ([string]$_.upn).ToLowerInvariant() + '|' + ([string]$_.location).ToLowerInvariant() } | Where-Object { $_.Count -gt 1 })
@@ -2129,13 +2129,13 @@ function Invoke-BatchRun {
         Write-MbtBatchSummary -ExitCode 0 -Batch $batch -WhatIf -Log $logPath -Mode $Mode
         return
     }
-    if ($counts.Complete -eq $counts.Total) { Write-MbtItem OK 'every mailbox of this batch is already complete: nothing to do' }
+    if ($counts.Left -eq 0) { Write-MbtItem OK $(if ($counts.Failed) { 'every mailbox of this batch is finished: nothing to do; the report lists the messages that were refused or could not be read' } else { 'every mailbox of this batch is already complete: nothing to do' }) }
 
     # one sign-in for the whole batch: the account or the application is checked here, and what is cached serves every mailbox silently
-    if ($counts.Complete -lt $counts.Total) {
+    if ($counts.Left -gt 0) {
         if ($batchOnPremSource) {
             # the account of the Exchange Server of the source, checked on the first line that is not complete (each line opens its own mailbox)
-            $firstSource = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
+            $firstSource = @(@($batch.rows) | Where-Object { -not (Test-MbtBatchRowOver $_) })[0]
             if (-not $firstSource) { $firstSource = @($batch.rows)[0] }
             $sourceAddress = if ($Mode -eq 'Copy') { [string]$firstSource.sourceUpn } else { [string]$firstSource.upn }
             $sourceLocation = if ($Mode -eq 'Copy') { [string]$firstSource.sourceLocation } else { [string]$firstSource.location }
@@ -2144,7 +2144,7 @@ function Invoke-BatchRun {
         }
         if ($batchOnPrem) {
             # the account of the Exchange Server, checked on the first line that is not complete (each line opens its own mailbox)
-            $firstRow = @(@($batch.rows) | Where-Object { [string]$_.state -ne 'complete' })[0]
+            $firstRow = @(@($batch.rows) | Where-Object { -not (Test-MbtBatchRowOver $_) })[0]
             if (-not $firstRow) { $firstRow = @($batch.rows)[0] }
             $firstKind = if ([string]$firstRow.location -eq 'Archive') { 'Archive' } else { 'Primary' }
             Connect-OnPremTarget (ConvertTo-MbtExchangeMailboxId -Address ([string]$firstRow.upn) -Mailbox $firstKind)
@@ -2348,6 +2348,9 @@ try {
                 if ($auxKnown) { Write-MbtItem INFO ("{0} auxiliary archive(s) known: {1}" -f $auxKnown.Count, (($auxKnown | ForEach-Object { "$($_.MailboxId) [$($_.Source)]" }) -join ', ')) }
                 $failures = 0
                 $exported = @{}
+                # the mailboxes whose items the store holds: the counts of the job are what is exported in all, the runs before this one included
+                $sources = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                $countedBefore = @{ done = [long]$script:counts['done']; bytes = [long]$script:counts['bytes'] }
                 $script:resumable = $false
                 $script:periodResults = @()
                 function Invoke-OneExport([string]$Kind, [string]$Id) {
@@ -2370,10 +2373,15 @@ try {
                         $script:counts['periodDate'] = [string]$periodDateNote.Date
                         $script:counts['periodNote'] = [string]$periodDateNote.Text
                     }
-                    $script:counts['done'] = [long]$script:counts['done'] + [long]$r.Result.Exported
+                    foreach ($m in @($Id) + @($r.Result.AuxMailboxes)) { [void]$sources.Add($m) }
+                    $script:counts['done'] = $countedBefore.done; $script:counts['bytes'] = $countedBefore.bytes
+                    foreach ($box in $store.GetMailboxes()) {
+                        if (-not $sources.Contains($box.Id)) { continue }
+                        $held = $store.GetItemStats($box.Id) | Where-Object State -EQ 'Exported'
+                        $script:counts['done'] += [long]$held.Count; $script:counts['bytes'] += [long]$held.StoredBytes
+                    }
                     $script:counts['failed'] = [long]$script:counts['failed'] + [long]$r.Result.Failed
                     $script:counts['deferred'] = [long]$script:counts['deferred'] + [long]$r.Result.FoldersDeferred.Count
-                    $script:counts['bytes'] = [long]$script:counts['bytes'] + [long]$r.Result.Bytes
                     foreach ($d in $r.Result.FoldersDeferred) { Write-MbtJobObject -Step download -Key ([string]$d.Path) -State notready -Msg ([string]$d.ToString()) }
                     if ($r.Result.NeedsAnotherRun -or $r.Job.Cancelled) { $script:resumable = $true }
                     if ($Mode -eq 'Copy' -and ($r.Job.Cancelled -or -not $r.Result.Completed)) { $script:copyExportStopped = $true }

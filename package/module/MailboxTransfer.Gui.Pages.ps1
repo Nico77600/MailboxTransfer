@@ -481,7 +481,7 @@ function Initialize-MbtGuiTask {
     $s.Outcome = $null; $s.PlanState = 'idle'; $s.PlanMsg = ''; $s.RStep = $null; $s.RObj = $null; $s.Confirmed = $false; $s.ConfirmKey = ''; $s.JobName = ''
     $g.Run = $null; $g.Job = $null
     switch ($s.Task) {
-        'export' { if (-not $s.OutFolder) { $s.OutFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'MailboxTransfer' } }
+        'export' { if (-not $s.OutFolder) { $s.OutFolder = Get-MbtGuiDefaultOutFolder $s.WorkFolder } }
         'import' { $s.Confirmed = $false; $s.ConfirmKey = '' }
         'repair' { $s.RpCheck = $s.RpCheck }
     }
