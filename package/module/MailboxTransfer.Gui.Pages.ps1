@@ -31,6 +31,11 @@ $script:PageBuilders = @{
     opFrom = { Build-MbtGuiOpenPage }
     cpTo = { Build-MbtGuiCopyToPage }
     cpPlan = { Build-MbtGuiCopyPlanPage }
+    mnFrom = { Build-MbtGuiManyFromPage }
+    mnTo = { Build-MbtGuiManyToPage }
+    mnPlan = { Build-MbtGuiManyPlanPage }
+    mnRun = { Build-MbtGuiManyRunPage }
+    mnDone = { Build-MbtGuiManyDonePage }
     resume = { Build-MbtGuiResumePage }
     run = { Build-MbtGuiRunPage }
     done = { Build-MbtGuiDonePage }
@@ -199,7 +204,7 @@ function New-MbtGuiTaskCard {
 }
 
 function New-MbtGuiJobRow {
-    <# One job of the list: the icon of its state, its title, why it stopped and when, the step it reached, and its buttons (Continue for a job that is not finished, Open the report, Delete). A batch has its report only. #>
+    <# One job of the list: the icon of its state, its title, why it stopped and when, the step it reached, and its buttons (Continue for a job that is not finished, Open the report, Delete). A batch is continued and has a report, it is not deleted here. #>
     param([Parameter(Mandatory)]$Job, [bool]$First)
     $state = [string](Get-MbtGuiProp $Job 'State' 'run')
     $isBatch = ((Get-MbtGuiProp $Job 'Task' '') -eq 'batch')
@@ -223,6 +228,7 @@ function New-MbtGuiJobRow {
     }
     $bar = [Windows.Controls.WrapPanel]::new(); $bar.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
     if ($isBatch) {
+        if ([bool](Get-MbtGuiProp $Job 'CanContinue' $false)) { $bar.Children.Add((New-GuiButton -Text 'Continue' -Small -Icon play -OnClick { Open-MbtGuiManyResume $Job }.GetNewClosure())) | Out-Null }
         $bar.Children.Add((New-GuiButton -Text ([string](Get-MbtGuiProp $Job 'Button' 'Open the report')) -Small -OnClick { Resume-MbtGuiJob $Job }.GetNewClosure())) | Out-Null
     } else {
         if ([bool](Get-MbtGuiProp $Job 'CanContinue' $false)) { $bar.Children.Add((New-GuiButton -Text 'Continue' -Small -Icon play -OnClick { Resume-MbtGuiJob $Job }.GetNewClosure())) | Out-Null }
@@ -440,10 +446,10 @@ function Build-MbtGuiStartPage {
     $g = $script:Gui; $s = $g.S
     $sel = $s.Sel
     $keys = @(Get-MbtGuiTaskKeys)
-    $grid = [Windows.Controls.Primitives.UniformGrid]::new(); $grid.Columns = $keys.Count
+    $grid = [Windows.Controls.Primitives.UniformGrid]::new(); $grid.Columns = 3
     foreach ($k in $keys) {
         $card = New-MbtGuiTaskCard -Key $k -Selected ($sel -eq $k)
-        $card.Margin = [Windows.Thickness]::new(0, 0, $(if ($k -eq 'open') { 0 } else { 12 }), 0)
+        $card.Margin = [Windows.Thickness]::new(0, 0, $(if (($grid.Children.Count + 1) % $grid.Columns) { 12 } else { 0 }), 12)
         Add-MbtGuiHandler $card 'Click' { param($sender, $e) $script:Gui.S.Sel = [string]$sender.Tag; Show-MbtGuiPage }
         $grid.Children.Add($card) | Out-Null
     }
@@ -456,13 +462,13 @@ function Build-MbtGuiStartPage {
         New-GuiCard -Title 'What will happen' -Content @($ol, (New-GuiText $t.Safe 'Hint'))
     } else { New-GuiCard -Title 'What will happen' -Content @((New-GuiText 'Pick a task above to see the steps.' 'Muted')) }
     $cols = New-GuiGrid -Children @($left, $right) -Widths @('1.4*', '1*')
-    $stack = New-GuiStack @((New-GuiText 'What do you want to do?' 'H2'), $grid, (New-GuiStack @($cols) -Margin '0,12,0,0'))
+    $stack = New-GuiStack @((New-GuiText 'What do you want to do?' 'H2'), $grid, $cols)
     $footer = if ($sel) { "You chose **$($script:Tasks[$sel].Title)**." } else { 'Pick what you want to do. The console guides you from there.' }
     if ($s.AuthMode -ne 'app') { $footer += ' Signed in as you (Me): copying a mailbox of Microsoft 365 to another mailbox needs the application sign-in (Setup); copying from an Exchange Server does not.' }
     Set-MbtGuiActions -Footer $footer -Label 'Continue' -Enabled ([bool]$sel) -OnClick {
         $s = $script:Gui.S
         $s.Task = $s.Sel
-        $s.Step = $script:Flows[$s.Task].IndexOf($(switch ($s.Task) { 'export' { 'exFrom' } 'import' { 'imFrom' } 'repair' { 'rpFrom' } 'mailcopy' { 'exFrom' } default { 'opFrom' } }))
+        $s.Step = $script:Flows[$s.Task].IndexOf($(switch ($s.Task) { 'export' { 'exFrom' } 'import' { 'imFrom' } 'repair' { 'rpFrom' } 'mailcopy' { 'exFrom' } 'many' { 'mnFrom' } default { 'opFrom' } }))
         Initialize-MbtGuiTask
         Show-MbtGuiPage
     }

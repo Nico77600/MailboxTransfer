@@ -14,6 +14,13 @@
 Set-StrictMode -Version Latest
 
 $script:FakePstState = 'damaged'
+# The mailboxes of the list of the task Many mailboxes: the data and the items of each, and what to know when its import ends.
+$script:FakeListPeople = @(
+    @{ Name = 'adele.vance'; GB = 18; Items = 61240 }, @{ Name = 'alex.wilber'; GB = 24; Items = 88115 }, @{ Name = 'diego.siciliani'; GB = 9; Items = 30418 }
+    @{ Name = 'grady.archie'; GB = 31; Items = 97302 }, @{ Name = 'henrietta.mueller'; GB = 12; Items = 40977; Note = 'Finished, but some PST files were left out. The report lists them and says what to do.' }
+    @{ Name = 'isaiah.langer'; GB = 22; Items = 70561 }, @{ Name = 'johanna.lorenz'; GB = 45; Items = 143820 }, @{ Name = 'lynne.robbins'; GB = 16; Items = 52096 }, @{ Name = 'megan.bowen'; GB = 27; Items = 91433 }
+    @{ Name = 'nestor.wilke'; GB = 8; Items = 25730 }, @{ Name = 'patti.fernandez'; GB = 36; Items = 118204 }, @{ Name = 'pradeep.gupta'; GB = 20; Items = 66019 }
+) | ForEach-Object { [pscustomobject]@{ Name = $_.Name; GB = [double]$_.GB; Items = [long]$_.Items; Note = [string]$_['Note'] } }
 # How many of the jobs of the Continue list the fake engine gives (all of them when it is $null): the scenarios with one job, or none.
 $script:FakeJobCount = $null
 # The number of extra folders of the fake PST (0: the short tree of the documentation).
@@ -145,6 +152,68 @@ function Get-MbtGuiSignInMode {
     return [string]$script:Gui.S.AuthMode
 }
 
+function Get-MbtGuiFakeList {
+    <# What the reader of a list answers: twelve mailboxes, two of them with something to correct when State.ListWrong is set. #>
+    param([Parameter(Mandatory)][hashtable]$Request, [Parameter(Mandatory)][hashtable]$State)
+    $export = $Request.Mode -eq 'Export'
+    $people = @($script:FakeListPeople)
+    $wrong = if ($State.ListWrong) { [ordered]@{ '5' = "'grady.archie' is not a mailbox address (user@domain)."; '9' = 'The Source was not found: D:\pst\lynne' } } else { @{} }
+    $rows = [Collections.Generic.List[MailboxTransferGui.LineRow]]::new()
+    foreach ($n in $wrong.Keys) { $rows.Add([MailboxTransferGui.LineRow]@{ Line = [int]$n; Name = "Line $n"; Detail = ''; Place = ''; Job = ''; State = 'problem'; StateText = 'to correct'; Message = $wrong[$n] }) }
+    $line = 1
+    foreach ($p in $people) {
+        $line++
+        if ($wrong.Contains([string]$line)) { continue }
+        $short = $p.Name -replace '\..*$'
+        $detail = switch ($Request.Mode) { 'Export' { $(if ($Request.Output) { "$($Request.Output)\$($p.Name)@contoso.com.pst" } elseif ($Request.Measure) { 'export store' } else { '' }) } 'Import' { "D:\stores\$short" } 'ImportEml' { "D:\eml\$short" } default { "D:\pst\$short" } }
+        $rows.Add([MailboxTransferGui.LineRow]@{ Line = $line; Name = "$($p.Name)@contoso.com"; Detail = $detail; Place = $(if ($Request.Location -eq 'All') { 'Both' } else { $Request.Location }); Job = ''; State = 'ready'; StateText = $(if ($export) { '' } elseif ($Request.TargetRoot) { $Request.TargetRoot } else { 'same folder names' }); Message = '' })
+    }
+    $good = $people.Count - $wrong.Count
+    $size = $people | Measure-Object -Property GB -Sum -Maximum
+    [pscustomobject]@{
+        Rows = $rows.ToArray(); General = @(); Lines = $good; Wrong = $wrong.Count; First = "$($people[0].Name)@contoso.com"; Stamp = 0L; Mailboxes = $good
+        Bytes = [long]$(if ($export) { 0 } else { $size.Sum * 1GB }); Largest = [long]$(if ($export) { 0 } else { $size.Maximum * 1GB }); BytesKnown = (-not $export)
+    }
+}
+
+function Get-MbtGuiFakeListProgress {
+    <# How far the list is. Each reading moves the run on; a mailbox takes the first place that is free and lasts as long as its data; one import ends with files left out. Asked for the end of a run that never began: a job that was stopped. A run that was over goes on (Continue). #>
+    param([string]$Id, [bool]$Ended, [Parameter(Mandatory)][hashtable]$State)
+    $s = $script:Gui.S
+    $export = $s.MnWhat -eq 'export'
+    if ($State.ListId -ne $Id) { $State.ListId = $Id; $State.ListTick = 0; $State.ListStop = $false; $State.ListOver = $false }
+    if ($Ended) { if ($State.ListTick -eq 0) { $State.ListTick = 9; $State.ListStop = $true } }
+    else {
+        if ($State.ListOver) { $State.ListStop = $false }
+        if (-not $State.ListStop) { $State.ListTick++ }
+    }
+    $now = $State.ListTick; $stopped = $State.ListStop
+    $counts = [ordered]@{ Total = 0; Pending = 0; Running = 0; Complete = 0; Partial = 0; Failed = 0; Done = 0L; Bytes = 0L }
+    $free = [double[]]::new([int]$s.MnParallel)
+    $location = if ($export) { $s.MnFromLoc } else { $s.MnLoc }
+    $line = 1
+    $lines = foreach ($p in $script:FakeListPeople) {
+        $line++; $counts.Total++
+        $place = [array]::IndexOf($free, [double]($free | Measure-Object -Minimum).Minimum)
+        $start = $free[$place]; $lasts = $p.GB / 4; $free[$place] = $start + $lasts
+        $row = [MailboxTransferGui.LineRow]@{ Line = $line; Name = "$($p.Name)@contoso.com"; Place = $(if ($location -eq 'All') { 'Both' } else { $location }); Job = "job-$line"; State = 'waiting'; StateText = 'waiting'; Message = ''
+            Detail = $(if ($export) { "$($s.MnOut)\$($p.Name)@contoso.com.pst" } else { "D:\pst\$($p.Name -replace '\..*$')" }) }
+        if ($now -ge $free[$place]) {
+            $row.State = 'complete'; $row.Percent = 100; $row.StateText = '{0} items, {1}' -f (Format-MbtGuiCount $p.Items), (Format-MbtGuiBytes ($p.GB * 1GB))
+            $counts.Done += $p.Items; $counts.Bytes += [long]($p.GB * 1GB)
+            if ($p.Note -and -not $export) { $row.State = 'failed'; $row.Percent = -1; $row.Message = $p.Note; $counts.Failed++ } else { $counts.Complete++ }
+        } elseif ($now -le $start) { $row.Job = ''; $counts.Pending++ }
+        elseif ($stopped) { $row.State = 'partial'; $row.StateText = 'not finished'; $row.Message = 'It was stopped before the end. Continue does only what is left.'; $counts.Partial++ }
+        else { $row.State = 'running'; $row.Percent = [math]::Floor(100 * ($now - $start) / $lasts); $row.StateText = "$(if ($export) { 'Download the items' } else { 'Send the items' }) $($row.Percent)%"; $counts.Running++ }
+        $row
+    }
+    $over = $stopped -or ($counts.Running + $counts.Pending -eq 0); $State.ListOver = $over
+    [pscustomobject]@{
+        Id = $Id; Mode = $(if ($export) { 'Export' } else { 'ImportPst' }); State = $(if ($counts.Complete -eq $counts.Total) { 'complete' } else { 'partial' }); Updated = [datetime]::UtcNow; Csv = 'D:\pst\list.csv'
+        Parallel = [int]$s.MnParallel; SignInUser = ''; Counts = $counts; Lines = @($lines); Over = $over
+    }
+}
+
 function New-MbtGuiFakeEngine {
     <#
         The engine adapter with synthetic data. Same members as New-MbtGuiRealEngine; Worker is Inline. Capability: PstImport, Eml and SharedMailbox are
@@ -221,7 +290,7 @@ function New-MbtGuiFakeEngine {
         & $OnDone $(if ($same) { @($same.Children) } else { @() }) @() }
     $engine.Items = { param($Node, $Token, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Rows = (Get-MbtGuiFakeItems $Node); Next = $null; Total = $Node.Count; Note = $null }) }
     $engine.Preview = { param($Row, $Node, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakePreview $Row $Node) }
-    $engine.OpenSource = { param($Kind, $Path, $OnDone, $OnError)
+    $engine.OpenSource = { param($Kind, $Path, $OnDone, $OnError, $Split)
         if ($Kind -eq 'pst' -and $Path -like '*damaged-*') { & $OnDone ([pscustomobject]@{ Ok = $false; Damaged = $true; Level = 'bad'; Message = '**This file is damaged:** what it holds cannot be shown.'; Tech = 'Header CRC mismatch (file offset 0x4)'; Items = 0; Bytes = [long](4.2GB); Folders = 0; Parts = 1; Roots = @() }) }
         elseif ($Kind -eq 'pst') { & $OnDone ([pscustomobject]@{ Ok = $true; Level = 'ok'; Message = '**4 parts found** (archive-2019.pst ... -004) - 47.3 GiB - checked: **clean**. The check only reads.'; Items = 9860; Bytes = [long](47.3GB); Folders = 7; Parts = 4; Roots = (Get-MbtGuiFakePstTree) }) }
         else { & $OnDone ([pscustomobject]@{ Ok = $true; Level = 'ok'; Message = '**Store verified:** 1,208 of 1,208 items match their fingerprint.'; Items = 1208; Bytes = [long](6.2GB); Folders = 12; Parts = 0; Roots = (Get-MbtGuiFakePstTree) }) } }
@@ -237,6 +306,7 @@ function New-MbtGuiFakeEngine {
             @{ Severity = 'Warning'; Text = 'A message size differs from the sum of its parts'; Code = 'MSG-SIZE-COMPUTED'; Count = 1; Level = 'Recompute' })
         if ($state -eq 'one') { $findings = @($findings[0]) } elseif (-not $bad) { $findings = @() }
         & $OnDone ([pscustomobject]@{ Path = $Path; SizeBytes = [long](4.2GB); Elapsed = '1 min 5 s'; Errors = $(if ($state -eq 'one') { 1 } elseif ($bad) { 6 } else { 0 }); Warnings = $(if ($bad -and $state -ne 'one') { 5 } else { 0 }); ExitCode = $(if ($bad) { 1 } else { 0 }); Recommended = 'Rebuild'; Findings = $findings }) }
+    $engine.CountPst = { param($Path, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Path = $Path; Files = 1240; Bytes = [long](3.1TB); LargestBytes = [long](46.8GB); Unread = @() }) }
     $engine.SaveSelection = { param($Root, $Entries, $Path, $OnDone, $OnError) & $OnDone $Path }
     $engine.SaveSelections = { param($Groups, $Path, $OnDone, $OnError) & $OnDone $Path }
     $engine.Jobs = { param($Work)
@@ -317,6 +387,13 @@ function New-MbtGuiFakeEngine {
     # the demonstration writes no overview and removes no folder
     $engine.JobOverview = { param($Work, $OnDone, $OnError) & $OnDone $null }
     $engine.BatchReport = { param($Work, $Id, $OnDone, $OnError) & $OnDone $null }
+    # Many mailboxes (Get-MbtGuiFakeList, Get-MbtGuiFakeListProgress). State.ListWrong: two lines to correct; State.ListTick: how far the run is
+    $engine.State.ListWrong = $false; $engine.State.ListId = ''; $engine.State.ListTick = 0; $engine.State.ListStop = $false; $engine.State.ListOver = $false
+    $engine.ReadList = { param($Request, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakeList -Request $Request -State $engine.State) }.GetNewClosure()
+    $engine.MakeList = { param($Request, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Path = 'D:\pst\list.csv'; Lines = 12; Named = 12; Unread = @() }) }
+    $engine.ListNameProblem = { param($Work, $Name) if ([string]::IsNullOrWhiteSpace($Name)) { 'The name of the job is empty.' } else { '' } }
+    $engine.ListStop = { $engine.State.ListStop = $true }.GetNewClosure()
+    $engine.ListProgress = { param($Work, $Id, $Ended, $OnDone, $OnError) & $OnDone (Get-MbtGuiFakeListProgress -Id $Id -Ended $Ended -State $engine.State) }.GetNewClosure()
     $engine.JobReport = { param($Folder, $OnDone, $OnError) & $OnDone $null }
     $engine.Retention = { param($Work) }
     $engine.FreeSpace ={ param($Path) 412GB }

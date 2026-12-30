@@ -133,7 +133,7 @@ function Start-MbtGuiSignIn {
         $s.SigningIn = $false; $s.Signed = $true; $s.Token = $info; $s.Account = $info.Account; $s.CodeShown = $false; $s.SignInCts = $null
         # a copy that reads an Exchange Server signs in to Microsoft 365 for the mailbox that receives it: the folders on screen are the ones of the Exchange Server
         if (Get-MbtGuiSourceOnPrem) { $g.McTargetArchive = $null; $s.PlanState = 'idle'; if ($s.Task -eq 'mailcopy' -and $s.AuthMode -eq 'app') { Start-MbtGuiTargetArchiveLookup } }
-        else { Read-MbtGuiLocations }
+        elseif ($s.Task -ne 'many') { Read-MbtGuiLocations }
         Show-MbtGuiPage
     }.GetNewClosure() {
         param($msg)
@@ -210,7 +210,7 @@ function Sync-MbtGuiLocationRoots {
 
 function New-MbtGuiSignInCard {
     <# Sign in (not yet), or Mailbox (signed in). Wording is generic on purpose: who may sign in for another mailbox depends on the rights the account has. #>
-    param([ValidateSet('export', 'import', 'copyto')][string]$Use = 'export')
+    param([ValidateSet('export', 'import', 'copyto', 'many')][string]$Use = 'export')
     $g = $script:Gui; $s = $g.S
     if ($s.Signed) {
         $box = New-GuiTextBox -Text $s.Mailbox -ReadOnly -Automation 'Mailbox address'
@@ -222,17 +222,17 @@ function New-MbtGuiSignInCard {
         $missing = if ($gaps.Count) { "$($gaps -join ', ') ($(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permissions)" } else { 'Nothing' }
         $facts = New-GuiFacts @(@('Access', $(if ($tok) { [string](Get-MbtGuiProp $tok 'Access' 'Delegated (you, with your rights)') } else { 'Delegated (you, with your rights)' })), @('Can read', $(if ($tok -and (Get-MbtGuiProp $tok 'CanReadMail' $false)) { 'Mail, folders, items (live view)' } else { 'Folders and items (listing without subjects)' })), @('Missing', $(if ($missing -eq 'Nothing') { New-GuiText 'Nothing' 'Muted' } else { $missing })))
         $more = New-GuiMore -Summary 'Sign-in details' -Content @($facts)
-        $msgs = @((New-GuiMessage -Kind ok -Icon check -Text $(if ($s.AuthMode -eq 'app') { "Connected as the application (chosen in Setup), working on **$($s.Account)**. Nothing is kept on this PC." } else { "Signed in as **$($s.Account)** (delegated, chosen in Setup). The sign-in is kept on this PC, encrypted for your Windows account." })))
+        $msgs = @((New-GuiMessage -Kind ok -Icon check -Text $(if ($s.AuthMode -eq 'app' -and $Use -eq 'many') { "Connected as the application (chosen in Setup). It opened **$($s.Account)**; the other mailboxes of the list must be in its scope too. Nothing is kept on this PC." } elseif ($s.AuthMode -eq 'app') { "Connected as the application (chosen in Setup), working on **$($s.Account)**. Nothing is kept on this PC." } else { "Signed in as **$($s.Account)** (delegated, chosen in Setup). The sign-in is kept on this PC, encrypted for your Windows account." })))
         if ($tok -and -not $tok.CanReadMail) { $msgs += New-GuiMessage -Kind warn -Icon warn -Text "Subjects need the $(if ($s.AuthMode -eq 'app') { 'application' } else { 'delegated' }) permission **Mail.Read**. You can still export." }
-        return (New-GuiCard -Title 'Mailbox' -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
+        return (New-GuiCard -Title $(if ($Use -eq 'many') { 'Sign-in' } else { 'Mailbox' }) -Right (New-GuiPill $(if ($s.AuthMode -eq 'app') { 'Connected' } else { 'Signed in' }) 'ok') -Content (@((New-GuiText 'Mailbox address' 'Label'), $row) + $msgs + @($more)))
     }
     $app = ($s.AuthMode -eq 'app') -and (Get-MbtGuiCapability 'AppOnly')
     $box = New-GuiTextBox -Text $s.Mailbox -Automation 'Mailbox address' -OnChange { param($x, $e) $s.Mailbox = $x.Text; if ($Use -eq 'copyto') { $s.McTarget = $x.Text.Trim() } }
     $eff = Get-MbtGuiEffectiveSignIn -S $s
     $content = @()
-    $content += New-GuiText $(if ($Use -eq 'copyto') { 'Mailbox that receives the copy' } elseif ($app) { 'Mailbox the application works on' } else { 'Mailbox to look at' }) 'Label'
+    $content += New-GuiText $(if ($Use -eq 'copyto') { 'Mailbox that receives the copy' } elseif ($app -and $Use -eq 'many') { 'Mailbox used to try the sign-in' } elseif ($app) { 'Mailbox the application works on' } elseif ($Use -eq 'many') { 'Your address' } else { 'Mailbox to look at' }) 'Label'
     $content += $box
-    $content += New-GuiText $(if ($Use -eq 'copyto' -and $app) { 'Required: the application has no mailbox of its own. It signs in for the mailbox that receives the copy, which must be in the scope of the application.' } elseif ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
+    $content += New-GuiText $(if ($Use -eq 'copyto' -and $app) { 'Required: the application has no mailbox of its own. It signs in for the mailbox that receives the copy, which must be in the scope of the application.' } elseif ($app -and $Use -eq 'many') { 'The first one of the list is proposed. The application must have every mailbox of the list in its scope.' } elseif ($app) { 'Required: the application has no mailbox of its own to fall back on.' } else { 'Use an account that is allowed to read this mailbox. A Microsoft sign-in window opens over the console. Type the account that may open the mailbox.' }) 'Hint'
     $change = New-GuiLink 'Change in Setup' { Open-MbtGuiSetup }; $change.FontSize = 12; $change.HorizontalAlignment = 'Left'; $change.Margin = [Windows.Thickness]::new(0, 6, 0, 0)
     $facts = New-GuiFacts @(@('Sign in as', $(if ($app) { 'The application (certificate)' } else { 'Me (delegated)' })), @('Tenant', $(if ($eff.Tenant) { $eff.Tenant } else { 'not set (open Setup)' })))
     $content += $facts
@@ -880,8 +880,13 @@ function Get-MbtGuiCommandLine {
         The command line(s) of the task as an operator would type them (ConvertTo-MbtGuiCommandLine): the parameters that are a choice, no plumbing of the
         console, no value that is the default. With -Job: the job that ran; without: the one the Start button would begin.
     #>
-    param([Parameter(Mandatory)][ValidateSet('export', 'import', 'repair', 'copy', 'mailcopy')][string]$Task, $Job)
+    param([Parameter(Mandatory)][ValidateSet('export', 'import', 'repair', 'copy', 'mailcopy', 'many')][string]$Task, $Job)
     $s = $script:Gui.S
+    if ($Task -eq 'many') {
+        # the Exchange Server of a list is opened by the Windows account of the console, whatever was chosen for another task
+        $own = $s.Clone(); $own.SrcAccount = 'windows'
+        return (ConvertTo-MbtGuiCommandLine -Command @(Get-MbtGuiManyCommand -S $own -Job $(if ($Job) { $Job } else { New-MbtGuiManyJob -Name $s.MnName })) -S $own)
+    }
     $stub = if ($Job) { $Job } else { New-MbtGuiPreviewJob -Task $Task }
     try { $commands = @(Get-MbtGuiCommand -Task $Task -S $s -Job $stub) } catch { return '' }
     return (ConvertTo-MbtGuiCommandLine -Command $commands -S $s)
@@ -926,7 +931,7 @@ function New-MbtGuiSignInCheckRow {
 
 function New-MbtGuiCloudSignInCheckRow {
     $s = $script:Gui.S
-    if ($s.Signed) { return (New-MbtGuiCheckRow -State ok -Text 'Sign-in is valid' -Detail $(if ($s.AuthMode -eq 'app') { "the application, working on $($s.Account)" } else { "$($s.Account), delegated" })) }
+    if ($s.Signed) { return (New-MbtGuiCheckRow -State ok -Text 'Sign-in is valid' -Detail $(if ($s.AuthMode -eq 'app') { "the application, $(if ($s.Task -eq 'many') { 'tried on' } else { 'working on' }) $($s.Account)" } else { "$($s.Account), delegated" })) }
     return (New-MbtGuiCheckRow -State bad -Text 'Not signed in' -Detail 'go back to From and sign in')
 }
 

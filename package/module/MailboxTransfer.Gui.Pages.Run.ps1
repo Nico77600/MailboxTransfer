@@ -266,7 +266,7 @@ function Start-MbtGuiRun {
     $req = New-MbtGuiRequest -Task $s.Task
     $base = Get-MbtGuiSelectionBase -WorkFolder $s.WorkFolder -Task $s.Task -Key (Get-MbtGuiSelectionKey)
     $job = New-MbtGuiJob -WorkFolder $s.WorkFolder -Task $s.Task -EntryScript $g.EntryScript -StorePath $req.StorePath -JobName (Get-MbtGuiJobName) -SelectionBase $base
-    $run = New-MbtGuiRun -Task $s.Task -Title (Get-MbtGuiRunTitle)
+    $run = New-MbtGuiRun -Task $s.Task -Title (Get-MbtGuiRunTitle) -Unit (Get-MbtGuiRunUnit)
     $begin = {
         param($files)
         $job.SelectionFiles = @($files)
@@ -287,7 +287,7 @@ function Write-MbtGuiRequestFile {
     <# request.json: what was asked, no secrets; the Continue list and a resumed job read it. #>
     param([Parameter(Mandatory)][hashtable]$Job)
     $s = $script:Gui.S
-    $keys = 'Task', 'OpSrc', 'OpPath', 'Mailbox', 'Shared', 'ImShared', 'ImDest', 'ExServer', 'ExAddress', 'ExAccess', 'SrcKind', 'SrcServer', 'SrcAddress', 'SrcAccess', 'SrcAccount', 'SrcUser', 'McDest', 'McTarget', 'McFromKind', 'AuthMode', 'RecoverableItems', 'Period', 'ArrFrom', 'ArrTo', 'Dest', 'KeepStore', 'SplitGB', 'CheckEach', 'SepAux', 'OutFolder', 'OutName', 'Conc', 'Retry', 'Tries', 'Reconcile', 'Awake', 'ImSrc', 'ImPath', 'ImAgain', 'ImSkipTwins', 'ImRepair', 'ImNoLimit', 'TgtLoc', 'TgtMode', 'TgtName', 'TgtMode2', 'TgtName2', 'McLayout', 'McArchive', 'SelMode', 'ImSelMode', 'EvPlaces', 'PrimaryIdValue', 'ArchiveIdValue', 'Mapping', 'RpPath', 'RpLevel', 'RpDest', 'RpKeep'
+    $keys = 'Task', 'OpSrc', 'OpPath', 'Mailbox', 'Shared', 'ImShared', 'ImDest', 'ExServer', 'ExAddress', 'ExAccess', 'SrcKind', 'SrcServer', 'SrcAddress', 'SrcAccess', 'SrcAccount', 'SrcUser', 'McDest', 'McTarget', 'McFromKind', 'AuthMode', 'RecoverableItems', 'Period', 'ArrFrom', 'ArrTo', 'Dest', 'KeepStore', 'SplitGB', 'CheckEach', 'SepAux', 'OutFolder', 'OutName', 'Conc', 'Retry', 'Tries', 'Reconcile', 'Awake', 'ImSrc', 'ImPath', 'ImAgain', 'ImSkipTwins', 'ImRepair', 'ImNoLimit', 'TgtLoc', 'TgtMode', 'TgtName', 'TgtMode2', 'TgtName2', 'McLayout', 'McArchive', 'SelMode', 'ImSelMode', 'EvPlaces', 'PrimaryIdValue', 'ArchiveIdValue', 'Mapping', 'RpKind', 'RpDo', 'RpPath', 'RpLevel', 'RpDest', 'RpKeep'
     $req = [ordered]@{ Title = (Get-MbtGuiRunTitle); Created = [datetime]::UtcNow.ToString('o'); JobId = $Job.Id; JobName = $Job.JobName; StorePath = $Job.StorePath; SelectionFiles = @($Job.SelectionFiles); Commands = @($Job.Queue | ForEach-Object { , $_.Arguments }) }
     foreach ($k in $keys) { $req[$k] = $s[$k] }
     $req | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Job.Folder 'request.json') -Encoding utf8
@@ -299,11 +299,20 @@ function Get-MbtGuiRunTitle {
     switch ($s.Task) {
         'export' { return "Export $mid $(Get-MbtGuiSourceTitle)" }
         'import' { return "Import $mid $([IO.Path]::GetFileName($s.ImPath)) $arrow $(Get-MbtGuiImportTarget) ($($s.TgtLoc))$(if ($s.ImDest -eq 'onprem') { ' on ' + $s.ExServer })" }
-        'repair' { return "Repair $mid $([IO.Path]::GetFileName($s.RpPath)) $arrow $([IO.Path]::GetFileName($s.RpDest))" }
+        'repair' {
+            if ($s.RpKind -eq 'folder') { return "$(if ($s.RpDo -eq 'check') { 'Check' } else { 'Check and repair' }) $mid PST files of $($s.RpPath)" }
+            return "Repair $mid $([IO.Path]::GetFileName($s.RpPath)) $arrow $([IO.Path]::GetFileName($s.RpDest))"
+        }
         'copy' { return "Copy $mid $([IO.Path]::GetFileName($s.OpPath)) $arrow $($s.OutName)" }
         'mailcopy' { $ends = Get-MbtGuiMailCopyEnds; return "Copy $mid $($ends.FromLabel) ($($ends.FromKind)) $arrow $($ends.ToLabel) ($($ends.ToKind))" }
         default { return $script:Tasks[$s.Task].Title }
     }
+}
+
+function Get-MbtGuiRunUnit {
+    <# What the numbers of the run count. #>
+    if ($script:Gui.S.Task -eq 'repair' -and $script:Gui.S.RpKind -eq 'folder') { return 'file' }
+    return 'item'
 }
 
 function Open-MbtGuiBatchReport {
@@ -392,7 +401,7 @@ function Resume-MbtGuiJob {
     param($Entry)
     $g = $script:Gui; $s = $g.S
     if ($g.Engine.Name -eq 'Fake' -and $Entry.PSObject.Properties['Demo'] -and $Entry.Demo) { & $Entry.Demo; return }
-    # a batch is run from the command line: the console shows its report, read only
+    # a batch: its report (Open-MbtGuiManyResume continues it)
     if ($Entry.PSObject.Properties['Task'] -and $Entry.Task -eq 'batch') { Open-MbtGuiBatchReport $Entry; return }
     $folder = [string](Get-MbtGuiProp $Entry 'Folder' '')
     $name = [string](Get-MbtGuiProp $Entry 'Name' '')
@@ -442,6 +451,7 @@ function New-MbtGuiResumeList {
 function Build-MbtGuiResumePage {
     <# The Resume view: what happened to the job, and for its mode what is already done and not done again, what is checked again, where it restarts. Nothing starts before Continue is pressed. #>
     $g = $script:Gui; $s = $g.S
+    if ($s.Resume['Many']) { return (Build-MbtGuiManyResumePage) }
     $info = $s.Resume.Info
     $problem = [string](Get-MbtGuiProp $info 'Problem' '')
     $kind = [string](Get-MbtGuiProp $info 'Kind' '')
@@ -502,7 +512,7 @@ function Start-MbtGuiResumeRun {
     } else {
         foreach ($c in @($req.Commands)) { $job.Queue.Enqueue([pscustomobject]@{ Title = 'Continue'; Arguments = $(if ('-ArchiveStopGB' -in @($c)) { @($c) } else { @($c) + @(Get-MbtGuiLimitArguments -S $s) }) }) }
     }
-    $g.Job = $job; $g.Run = New-MbtGuiRun -Task $s.Task -Title ([string]$req.Title)
+    $g.Job = $job; $g.Run = New-MbtGuiRun -Task $s.Task -Title ([string]$req.Title) -Unit (Get-MbtGuiRunUnit)
     $g.Run.Resumed = $true
     $g.Run.Dirty = $true
     $null = Start-MbtGuiProcess -Job $job
@@ -559,14 +569,23 @@ function New-MbtGuiStepControlButton {
 function Get-MbtGuiStepSub {
     param($Step)
     if ($Step.State -eq 'waiting') { return $Step.Msg }
-    if ($Step.Total -gt 0 -and $Step.State -eq 'running') { return (Format-MbtGuiFraction $Step.Done $Step.Total -Unit 'item') }
+    if ($Step.Total -gt 0 -and $Step.State -eq 'running') { return (Format-MbtGuiFraction $Step.Done $Step.Total -Unit (Get-MbtGuiRunUnit)) }
     if ($Step.Msg) { return $Step.Msg }
-    if ($Step.Total -gt 0) { return (Format-MbtGuiFraction $Step.Done $Step.Total -Unit 'item' -Finished) }
+    if ($Step.Total -gt 0) { return (Format-MbtGuiFraction $Step.Done $Step.Total -Unit (Get-MbtGuiRunUnit) -Finished) }
     return ''
 }
 
 function Get-MbtGuiStepHelp {
     param([string]$Task, [string]$Id, [string]$Title)
+    if ($Task -eq 'repair') {
+        $folder = $script:Gui.S.RpKind -eq 'folder'
+        switch ($Id) {
+            { $_ -in 'check', 'before' } { return $(if ($folder) { 'Reads each PST file from its beginning to its end and notes what is wrong. A file checked earlier and not changed since is not read again. Nothing is changed.' } else { 'Reads the file from its beginning to its end and notes what is wrong. Nothing is changed.' }) }
+            'scan' { return 'Reads every folder and message that can still be read in the damaged file.' }
+            'write' { return $(if ($folder) { 'Writes a new, clean PST for each damaged file, in the folder you chose, and checks it. Your own files are not touched.' } else { 'Writes a new, clean PST with what could be read. The damaged original is not touched.' }) }
+            'after' { return 'Reads the new file in the same way, to be sure it is clean.' }
+        }
+    }
     switch -Regex ("$Id $Title") {
         '^resume|Resume: reading' { return 'Reads what the earlier run of this job already did (the store, the journal or the manifest it keeps), so that only what is left is done. Nothing is changed.' }
         '^tree|Read the folder tree' { return 'Reads the folders of the mailbox, 4 requests at a time. A mailbox with thousands of folders takes a minute or two. Nothing is changed.' }
@@ -578,7 +597,7 @@ function Get-MbtGuiStepHelp {
         'send|Send the items' { return 'Reads each message and sends it to the mailbox. Only creates; never deletes or replaces.' }
         'reconcile|uncertain' { return 'When Microsoft did not answer, we cannot know if an item arrived. We look in the folder and decide for each one.' }
         'download|Download' { return 'Downloads the items, 20 at a time, and checks each against its fingerprint. An item that fails is tried again.' }
-        'write|Write the new file' { return $(if ($Task -eq 'repair') { 'Writes a new, clean PST with what could be read. The damaged original is not touched.' } else { 'Writes the PST files with the real folder tree. A message is never cut in two.' }) }
+        'write|Write the new file' { return 'Writes the PST files with the real folder tree. A message is never cut in two.' }
         default { return 'Click a step to see what it does.' }
     }
 }
@@ -709,6 +728,23 @@ function New-MbtGuiStepsColumn {
     return (New-GuiCard -Title 'Steps' -Info 'all known before the start' -Content @($stack))
 }
 
+function Get-MbtGuiRunObject {
+    <# What the Run page lists for a step: the folders of the step, or, for a folder of PST files, the files found that need something (50 at most). #>
+    param($Step)
+    $run = $script:Gui.Run
+    if ((Get-MbtGuiRunUnit) -eq 'file') {
+        $root = ([string]$script:Gui.S.RpPath).TrimEnd('\') + '\'
+        foreach ($i in ($run.Items | Select-Object -First 50)) {
+            $what = if ($i.State -eq 'repaired') { @('Repaired', "The copy is clean ($($i.Msg)).") } else { ConvertTo-MbtGuiPstStateText -State $i.Detail -Text $i.Msg }
+            @{ Key = $(if ($i.Key.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $i.Key.Substring($root.Length) } else { $i.Key }); Step = $i.Step; State = $i.State; Tone = $i.Tone; Done = 0L; Total = 0L; Msg = $what[0]; Detail = $what[1] }
+        }
+        return
+    }
+    $objs = @($run.Objects | Where-Object { -not $Step -or $_.Step -eq $Step.Id -or -not $_.Step })
+    if (-not $objs.Count) { $objs = @($run.Objects) }
+    $objs
+}
+
 function New-MbtGuiObjectRows {
     param($Objects, [int]$Selected)
     $stack = [Windows.Controls.StackPanel]::new()
@@ -738,13 +774,15 @@ function New-MbtGuiStepDetailsColumn {
     $selIdx = Get-MbtGuiSelectedStep $run $s
     $step = if ($run.Steps.Count -gt $selIdx) { $run.Steps[$selIdx] } else { $null }
     $pill = if ($step) { switch ($step.State) { 'done' { New-GuiPill 'Done' 'ok' } 'running' { New-GuiPill 'Running' 'run' } 'failed' { New-GuiPill 'Failed' 'bad' } default { New-GuiPill 'Waiting' '' } } } else { $null }
-    $objs = @($run.Objects | Where-Object { -not $step -or $_.Step -eq $step.Id -or -not $_.Step })
-    if (-not $objs.Count) { $objs = @($run.Objects) }
+    $objs = @(Get-MbtGuiRunObject $step)
+    $files = (Get-MbtGuiRunUnit) -eq 'file'
     $content = [Collections.Generic.List[object]]::new()
     $help = New-GuiText (Get-MbtGuiStepHelp $s.Task $(if ($step) { $step.Id } else { '' }) $(if ($step) { $step.Title } else { '' })) 'Hint'; $help.Margin = [Windows.Thickness]::new(0, 0, 0, 8)
     $content.Add($help)
-    $lbl = New-GuiText ('FOLDERS ' + [char]0x00B7 + ' click one for details') 'Small'; $lbl.Margin = [Windows.Thickness]::new(0, 6, 0, 2)
+    if ($files -and $step -and $step.State -eq 'running' -and $step.Msg) { $content.Add((New-GuiText "Now: **$($step.Msg)**" 'Body' -Margin '0,0,0,6')) }
+    $lbl = New-GuiText ($(if ($files) { 'FILES TO LOOK AT ' } else { 'FOLDERS ' }) + [char]0x00B7 + ' click one for details') 'Small'; $lbl.Margin = [Windows.Thickness]::new(0, 6, 0, 2)
     $content.Add($lbl)
+    if ($files -and -not $objs.Count) { $content.Add((New-GuiText 'None so far.' 'Muted')) }
     $selObj = if ($null -ne $s.RObj) { [int]$s.RObj } else { -1 }
     $content.Add((New-MbtGuiObjectRows -Objects $objs -Selected $selObj))
     if ($s.Task -eq 'import' -or ($s.Task -eq 'mailcopy' -and $run.ImportHalf)) { $content.Add((New-GuiMessage -Kind info -Icon info -Text '**Why is it slow?** Microsoft accepts only a few GiB per hour into one mailbox. The tool waits exactly as long as Microsoft asks. This is normal.')) }
@@ -774,13 +812,17 @@ function New-MbtGuiObjectDetailsColumn {
     $items = [Collections.Generic.List[object]]::new()
     $selIdx = Get-MbtGuiSelectedStep $run $s
     $step = if ($run.Steps.Count -gt $selIdx) { $run.Steps[$selIdx] } else { $null }
-    $objs = @($run.Objects | Where-Object { -not $step -or $_.Step -eq $step.Id -or -not $_.Step })
-    if (-not $objs.Count) { $objs = @($run.Objects) }
+    $objs = @(Get-MbtGuiRunObject $step)
+    $files = (Get-MbtGuiRunUnit) -eq 'file'
     $o = $null
     if ($null -ne $s.RObj -and $s.RObj -lt $objs.Count) { $o = $objs[[int]$s.RObj] }
     elseif ($null -eq $s.RObj) { $o = $objs | Where-Object { $_.Tone -in 'warn', 'bad' } | Select-Object -First 1 }
-    if (-not $o) { $items.Add((New-GuiText 'Click a step or a folder to read what it does.' 'Muted')); return (New-GuiCard -Title 'Details' -Content $items.ToArray()) }
+    if (-not $o) { $items.Add((New-GuiText $(if ($files) { 'Click a file of the list to read what it needs.' } else { 'Click a step or a folder to read what it does.' }) 'Muted')); return (New-GuiCard -Title 'Details' -Content $items.ToArray()) }
     $h = New-GuiText $o.Key 'Body'; $h.FontWeight = [Windows.FontWeights]::SemiBold; $items.Add($h)
+    if ($files) {
+        $items.Add((New-GuiFacts @(, @('State', $o.Msg)))); $items.Add((New-GuiText $o.Detail 'Body'))
+        return (New-GuiCard -Title 'Details' -Content $items.ToArray())
+    }
     $rel = @($run.Items | Where-Object { $_.Step -eq $o.Step -and ($_.Detail -eq $o.Key -or $_.Key -like "$($o.Key)*") -or $_.Detail -eq $o.Key })
     if ($o.State -in 'notready', 'not-ready') {
         $items.Add((New-GuiMessage -Kind warn -Icon warn -Text '**Not ready.** Microsoft is still moving this folder inside the archive, so it cannot be read yet. It is kept on the list. Press **Continue** later (the same day is usually enough).'))
@@ -882,7 +924,7 @@ function Invoke-MbtGuiContinue {
     # a job of the command line runs again by its name; the others are built again from the state of the console
     if ($job.ContainsKey('ResumeArguments') -and $job.ResumeArguments) { $job.Queue.Enqueue([pscustomobject]@{ Title = 'Continue'; Arguments = $job.ResumeArguments }) }
     else { foreach ($c in (Get-MbtGuiCommand -Task $s.Task -S $s -Job $job)) { $job.Queue.Enqueue($c) } }
-    $g.Run = New-MbtGuiRun -Task $s.Task -Title (Get-MbtGuiRunTitle)
+    $g.Run = New-MbtGuiRun -Task $s.Task -Title (Get-MbtGuiRunTitle) -Unit (Get-MbtGuiRunUnit)
     $g.Run.Resumed = $true
     $s.RStep = $null; $s.RObj = $null
     $null = Start-MbtGuiProcess -Job $job
@@ -898,7 +940,7 @@ function Complete-MbtGuiRun {
     }
     $s.Outcome = $run.State
     # report.json and report.csv are small and are written here; report.html of a big job takes about a minute, so the worker writes it while the Done page is usable ("Open the report" says so until it is there)
-    try { $g.Reports = @(Write-MbtGuiRunReport -Run $run -Folder $g.Job.Folder -Task $s.Task -RepairDestination $s.RpDest -NoHtml) } catch { Add-MbtGuiLog $run 'warn' "The report could not be written: $($_.Exception.Message)" ([datetime]::UtcNow) }
+    try { $g.Reports = @(Write-MbtGuiRunReport -Run $run -Folder $g.Job.Folder -Task $s.Task -RepairDestination $(if ($s.RpKind -eq 'file') { $s.RpDest }) -NoHtml) } catch { Add-MbtGuiLog $run 'warn' "The report could not be written: $($_.Exception.Message)" ([datetime]::UtcNow) }
     $g.ReportState = 'writing'
     $work = $s.WorkFolder
     $reportDone = {
@@ -941,12 +983,15 @@ function Build-MbtGuiDonePage {
         'error' { @{ Pill = 'bad'; Text = 'Stopped by an error.'; Icon = 'x'; Label = 'Error' } }
         default { @{ Pill = 'warn'; Text = 'Not finished. Nothing is lost.'; Icon = 'warn'; Label = $(if ($k -eq 'repair') { 'Stopped' } else { 'Resumable' }) } }
     }
-    if ($k -eq 'repair' -and $outcome -eq 'complete') {
+    $folder = $k -eq 'repair' -and $s.RpKind -eq 'folder'
+    if ($folder) { $head = Get-MbtGuiRepairFolderHead -Outcome $outcome -Head $head }
+    elseif ($k -eq 'repair' -and $outcome -eq 'complete') {
         $kept = Get-MbtGuiCount $run 'recovered' 0; $part = Get-MbtGuiCount $run 'partial' 0; $lost = Get-MbtGuiCount $run 'lost' 0
         $head.Text = "Repair finished. $(Format-MbtGuiCount ($kept + $part)) of $(Format-MbtGuiQuantity ($kept + $part + $lost) 'message') kept."; $head.Label = 'Finished'
     }
-    if ($k -eq 'repair' -and $outcome -eq 'partial') { $head.Text = 'Stopped. No file was written.' }
-    $body = switch ($k) { 'repair' { New-MbtGuiRepairDone $outcome } 'import' { New-MbtGuiImportDone $outcome } 'copy' { New-MbtGuiCopyDone $outcome } 'mailcopy' { New-MbtGuiMailCopyDone $outcome } default { New-MbtGuiExportDone $outcome } }
+    elseif ($k -eq 'repair' -and $outcome -eq 'refused') { $head.Text = 'Finished. The new file still has errors.'; $head.Label = 'Finished, errors remain' }
+    elseif ($k -eq 'repair' -and $outcome -eq 'partial') { $head.Text = 'Stopped. No file was written.' }
+    $body = switch ($k) { 'repair' { if ($folder) { New-MbtGuiRepairFolderDone $outcome } else { New-MbtGuiRepairDone $outcome } } 'import' { New-MbtGuiImportDone $outcome } 'copy' { New-MbtGuiCopyDone $outcome } 'mailcopy' { New-MbtGuiMailCopyDone $outcome } default { New-MbtGuiExportDone $outcome } }
     $title = New-GuiStack @((New-GuiIcon $head.Icon 18 $(switch ($head.Pill) { 'ok' { 'MbtSuccess' } 'bad' { 'MbtCritical' } default { 'MbtCaution' } })), (New-GuiText $head.Text 'Big' -NoWrap)) -Orientation Horizontal
     $title.Children[0].Margin = [Windows.Thickness]::new(0, 0, 8, 0)
     $pill = New-GuiPill $head.Label $head.Pill
@@ -983,6 +1028,7 @@ function Get-MbtGuiNextSteps {
     <# What to do next, in one sentence, and the buttons to the logical next task. Task: export, import, repair, copy. Outcome: complete, partial, decision, error, refused. #>
     param([string]$Task, [string]$Outcome)
     $g = $script:Gui; $s = $g.S
+    if ($Task -eq 'repair' -and $s.RpKind -eq 'folder' -and $Outcome -in 'complete', 'refused') { return (Get-MbtGuiRepairFolderNext) }
     $howTo = @{ Text = 'How to open the PST in Outlook'; Icon = 'open'; Action = { Open-MbtGuiHelp -Target Guide } }
     $again = @{ Text = 'Continue'; Icon = 'play'; Accent = $true; Action = { Invoke-MbtGuiContinue } }
     $retry = @{ Text = 'Try again'; Icon = 'refresh'; Accent = $true; Action = { Invoke-MbtGuiContinue } }
@@ -1002,6 +1048,7 @@ function Get-MbtGuiNextSteps {
         { $_ -eq 'import/refused' -and $g.Run -and $g.Run.Result -and $g.Run.Result.Reason -eq 'damaged-items' } { return @{ Text = 'The job is finished: everything that can be read is in the mailbox.'; Buttons = @(); Steps = @('Look at the messages listed above: each line says what is missing.', 'Keep the damaged file: your own was not changed.', 'An older copy of the file, a backup for instance, may still hold them: import it too, with **Leave out the messages another PST has already given** ticked.') } }
         'import/refused' { return @{ Text = 'The job is finished. The refused items cannot be imported as they are: the list above says why, item by item.'; Buttons = @(); Steps = @('Read why each item was refused: the list above and the report say it item by item.', 'The usual reasons: an item bigger than the largest message the mailbox accepts, or an item damaged in the source.', 'Everything else is in the mailbox. Nothing needs to be run again for it.') } }
         'repair/complete' { return @{ Text = 'The repaired file is a new PST; your original was not touched. Open it in Outlook, or put what it holds into a mailbox.'; Buttons = @($importPst, $howTo) } }
+        'repair/refused' { return @{ Text = 'The new file holds everything that could be read, and your original was not touched. Open the new file in Outlook, or put what it holds into a mailbox.'; Buttons = @($importPst, $howTo); Steps = @('Look at the messages listed above: each line says what is missing.', 'If too much is missing, repair the original again at the level **Salvage** (Repair level).', 'Keep the original.') } }
         'repair/partial' { return @{ Text = 'Start the repair again whenever you want.'; Buttons = @($again) } }
         'mailcopy/complete' {
             $ends = Get-MbtGuiMailCopyEnds
@@ -1059,7 +1106,7 @@ function New-MbtGuiReportsCard {
         if ($g.ReportState -eq 'writing') { Show-MbtGuiDialog -Title 'The report is being written' -Body 'The report of a big job takes about a minute. Press the button again in a moment: the line under the buttons goes away when it is ready.' -Buttons @(@{ Text = 'Close'; Accent = $true }); return }
         & $open (Get-MbtGuiReportPath -Reports @($g.Reports) -Folder $folder)
     }.GetNewClosure()
-    $dir = switch ($s.Task) { 'repair' { Split-Path $s.RpDest -Parent } { $_ -in 'import', 'mailcopy' } { $folder } default { $s.OutFolder } }
+    $dir = switch ($s.Task) { 'repair' { if ($s.RpKind -eq 'file') { Split-Path $s.RpDest -Parent } elseif ($s.RpDo -eq 'check') { $s.RpPath } else { $s.RpDest } } { $_ -in 'import', 'mailcopy' } { $folder } default { $s.OutFolder } }
     $bar = [Windows.Controls.WrapPanel]::new()
     $bar.Children.Add((New-GuiButton -Text 'Open the report' -Small -Icon doc -OnClick { & $openReport }.GetNewClosure())) | Out-Null
     $bar.Children.Add((New-GuiButton -Text 'Open the log' -Small -Icon clip -OnClick { & $open $logPath }.GetNewClosure())) | Out-Null
@@ -1345,6 +1392,98 @@ function Show-MbtGuiBulkDialog {
                 $g = $script:Gui
                 if ($g.Engine.Name -ne 'Fake') { Start-MbtGuiDetached -Argument (@('-NoProfile', '-NonInteractive', '-File', $g.EntryScript, '-Mode', 'Status', '-StorePath', $g.Job.StorePath, '-Unknown', '-Check', '-ResolveAbsent', '-JobName', $g.Job.JobName, '-UserPrincipalName', $g.S.Mailbox) + @(Get-MbtGuiAuthArguments -S $g.S)) }
             } })
+}
+
+function Get-MbtGuiRepairFolderHead {
+    <# The title of the result of a folder of PST files. #>
+    param([string]$Outcome, [hashtable]$Head)
+    $run = $script:Gui.Run; $check = $script:Gui.S.RpDo -eq 'check'
+    if ($Outcome -eq 'partial') { $Head.Text = 'Stopped. What was done is kept.'; $Head.Label = 'Stopped'; return $Head }
+    if ($Outcome -notin 'complete', 'refused') { return $Head }
+    $total = Get-MbtGuiCount $run 'files' 0; $clean = Get-MbtGuiCount $run 'clean' 0
+    $damaged = Get-MbtGuiCount $run 'damaged' 0; $repaired = Get-MbtGuiCount $run 'repaired' 0
+    $other = $total - $clean - $(if ($check) { $damaged } else { $repaired })
+    $Head.Text = if ($clean -eq $total) { "Finished. $(if ($total -eq 1) { 'The file is' } else { "All $(Format-MbtGuiCount $total) files are" }) clean." }
+    elseif ($check -and $damaged) { "Finished. $(Format-MbtGuiQuantity $damaged 'file') to repair." }
+    elseif ($other) { "Finished. $(Format-MbtGuiQuantity $other 'file') to look at." }
+    else { "Finished. $(Format-MbtGuiQuantity $repaired 'damaged file') repaired." }
+    $Head.Label = 'Finished'
+    if ($other -or ($check -and $damaged)) { $Head.Pill = 'warn'; $Head.Icon = 'warn' } else { $Head.Pill = 'ok'; $Head.Icon = 'check' }
+    return $Head
+}
+
+function ConvertTo-MbtGuiPstStateText {
+    <# What a file of a checked folder needs, in plain words: the state (a short name), and what it means. #>
+    param([string]$State, [string]$Text)
+    $reason = ([string]$Text).Trim().TrimEnd('.')
+    if ($reason) { $reason = $reason.Substring(0, 1).ToUpperInvariant() + $reason.Substring(1) + '.' }
+    switch ($State) {
+        'Damaged' { return @('To repair', $reason) }
+        'InUse' { return @('Open elsewhere', 'Close it in the other program (Outlook, for instance), then run the check again.') }
+        'OldFormat' { return @('Old format', 'Written by Outlook 97 to 2002. In Outlook, move its content into a new Outlook data file (.pst).') }
+        'ErrorsRemain' { return @('Repaired in part', "The copy holds what could be read, and still has errors. $reason") }
+        'NotRepaired' { return @('Not repaired', $reason) }
+        default { return @('Not readable', $reason) }
+    }
+}
+
+function New-MbtGuiRepairFolderDone {
+    <# The result of a folder of PST files: how many are in each state, and the ones that need something. #>
+    param([string]$Outcome)
+    $g = $script:Gui; $run = $g.Run; $check = $g.S.RpDo -eq 'check'
+    switch ($Outcome) {
+        'partial' { return @((New-GuiMessage -Kind warn -Icon warn -Text 'The files already checked are not read again, and the copies already written are kept. Your own files were not touched.')) }
+        'error' { return @(New-MbtGuiErrorBlock $run $(if ($check) { 'The check stopped.' } else { 'The repair stopped.' })) }
+    }
+    $n = @{}
+    foreach ($k in 'files', 'clean', 'damaged', 'repaired', 'errorsRemain', 'notRepaired', 'inUse', 'oldFormat', 'unreadable') { $n[$k] = [long](Get-MbtGuiCount $run $k 0) }
+    $tiles = [Collections.Generic.List[object]]::new()
+    $tiles.Add(@((Format-MbtGuiCount $n.clean), 'clean', 'ok'))
+    if ($check) { $tiles.Add(@((Format-MbtGuiCount $n.damaged), 'to repair', $(if ($n.damaged) { 'warn' } else { '' }))) }
+    else {
+        $tiles.Add(@((Format-MbtGuiCount $n.repaired), 'repaired', $(if ($n.repaired) { 'ok' } else { '' })))
+        if ($n.errorsRemain) { $tiles.Add(@((Format-MbtGuiCount $n.errorsRemain), 'repaired in part', 'warn')) }
+        if ($n.notRepaired) { $tiles.Add(@((Format-MbtGuiCount $n.notRepaired), 'not repaired', 'bad')) }
+    }
+    $unusable = $n.inUse + $n.oldFormat + $n.unreadable
+    if ($unusable) { $tiles.Add(@((Format-MbtGuiCount $unusable), 'not read', 'bad')) }
+    $parts = @(New-MbtGuiTiles $tiles.ToArray())
+    $files = @($run.Items | Where-Object { $_.State -eq 'left-out' })
+    if ($files.Count) {
+        $root = ([string]$g.S.RpPath).TrimEnd('\') + '\'
+        $total = $n.files - $n.clean - $n.repaired
+        $rows = @(foreach ($f in ($files | Select-Object -First 100)) {
+                $what = ConvertTo-MbtGuiPstStateText -State $f.Detail -Text $f.Msg
+                , @($(if ($f.Key.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $f.Key.Substring($root.Length) } else { $f.Key }), $what[0], $what[1])
+            })
+        $parts += New-GuiMore -Summary $(if ($total -gt $rows.Count) { "The first $($rows.Count) of $(Format-MbtGuiCount $total) files to look at (the list of the files has them all)" } else { 'The files to look at' }) -Open -Content @((New-GuiTable -Headers @('PST file', 'State', 'What it means') -Rows $rows -Widths @('*', '130', '*')))
+    }
+    return $parts
+}
+
+function Get-MbtGuiRepairFolderNext {
+    <# What to do after a folder of PST files, and the buttons. #>
+    $g = $script:Gui; $s = $g.S; $run = $g.Run
+    $check = $s.RpDo -eq 'check'
+    $report = [string](Get-MbtGuiCount $run 'report' ''); $to = [string]$s.RpDest
+    $open = {
+        param([string]$Path)
+        if ($Path -and (Test-Path -LiteralPath $Path)) { Start-Process -FilePath $Path }
+        else { Show-MbtGuiDialog -Title 'Nothing to open here' -Body 'No file was written: this is the demonstration.' -Buttons @(@{ Text = 'Close'; Accent = $true }) }
+    }
+    $list = @{ Text = 'Open the list of the files'; Icon = 'doc'; Action = { & $open $report }.GetNewClosure() }
+    # a file that was open elsewhere, or without room for its copy: the same run again takes only what is left
+    $retry = @(if ((Get-MbtGuiCount $run 'inUse' 0) + (Get-MbtGuiCount $run 'unreadable' 0) + (Get-MbtGuiCount $run 'notRepaired' 0)) { @{ Text = $(if ($check) { 'Check again' } else { 'Try the files that are left' }); Icon = 'refresh'; Action = { Invoke-MbtGuiContinue } } })
+    if ($check -and (Get-MbtGuiCount $run 'damaged' 0)) {
+        $go = @{ Text = 'Repair the damaged files'; Icon = 'wrench'; Accent = $true; Action = { $s = $script:Gui.S; $s.RpDo = 'repair'; $s.RpKnown = $s.RpPath; Set-MbtGuiStep ($script:Flows.repair.IndexOf('rpTo')) } }
+        return @{ Text = 'Write a repaired copy of the damaged files. The files already checked are not read again.'; Buttons = @($go, $list) + $retry }
+    }
+    if ($check) { return @{ Text = 'No file needs a repair. The list says the state of each file.'; Buttons = @($list) + $retry } }
+    if ((Get-MbtGuiCount $run 'repaired' 0) + (Get-MbtGuiCount $run 'errorsRemain' 0)) {
+        $folder = @{ Text = 'Open the folder of the copies'; Icon = 'open'; Action = { & $open $to }.GetNewClosure() }
+        return @{ Text = "The repaired copies are in **$to**, with the same names and subfolders. The clean files were not copied: they are still in **$($s.RpPath)**. The list says the state of each file."; Buttons = @($folder, $list) + $retry }
+    }
+    return @{ Text = 'No copy was written. The list says the state of each file.'; Buttons = @($list) + $retry }
 }
 
 function New-MbtGuiRepairDone {

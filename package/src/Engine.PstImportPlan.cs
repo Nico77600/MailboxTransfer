@@ -175,8 +175,28 @@ namespace MailboxTransfer
     {
         static readonly Regex Part = new Regex(@"^(?<base>.*?)(?:-(?<n>\d{2,6}))?$", RegexOptions.Compiled);
 
-        /// <summary>The files in import order: a folder gives its *.pst files (a split PST: name.pst, name-0002.pst, name-0003.pst, ...), a file stays where it was given.</summary>
-        public static List<string> Resolve(IEnumerable<string> paths)
+        /// <summary>
+        /// The files of the split PST a file belongs to, in order: name.pst, name-002.pst, name-003.pst... (three or four digits), up to the first number that is missing.
+        /// A file that is not part of one is alone in the list.
+        /// </summary>
+        public static List<string> PartsOf(string path)
+        {
+            string full = Path.GetFullPath(path), dir = Path.GetDirectoryName(full), stem = Path.GetFileNameWithoutExtension(full);
+            Match m = Regex.Match(stem, @"^(?<base>.+)-\d{3,4}$");
+            if (m.Success && File.Exists(Path.Combine(dir, m.Groups["base"].Value + ".pst"))) stem = m.Groups["base"].Value;
+            var parts = new List<string> { Path.Combine(dir, stem + ".pst") };
+            string digits = File.Exists(PartName(dir, stem, 2, "D3")) ? "D3" : "D4";
+            for (int n = 2; File.Exists(PartName(dir, stem, n, digits)); n++) parts.Add(PartName(dir, stem, n, digits));
+            return parts.Contains(full, StringComparer.OrdinalIgnoreCase) ? parts : new List<string> { full };
+        }
+
+        static string PartName(string dir, string stem, int n, string digits) { return Path.Combine(dir, stem + "-" + n.ToString(digits) + ".pst"); }
+
+        /// <summary>
+        /// The files in import order: a folder gives its *.pst files (a split PST: name.pst, name-0002.pst, name-0003.pst, ...), a file stays where it was given.
+        /// <paramref name="wholeSplit"/>: the first file of a split PST brings its other parts; a later part named by itself stays alone.
+        /// </summary>
+        public static List<string> Resolve(IEnumerable<string> paths, bool wholeSplit = false)
         {
             var list = new List<string>();
             foreach (string p in paths)
@@ -189,7 +209,12 @@ namespace MailboxTransfer
                     files.Sort(CompareParts);
                     list.AddRange(files.Select(Path.GetFullPath));
                 }
-                else if (File.Exists(p)) list.Add(Path.GetFullPath(p));
+                else if (File.Exists(p))
+                {
+                    List<string> parts = wholeSplit ? PartsOf(p) : null;
+                    if (parts != null && string.Equals(parts[0], Path.GetFullPath(p), StringComparison.OrdinalIgnoreCase)) list.AddRange(parts);
+                    else list.Add(Path.GetFullPath(p));
+                }
                 else throw new FileNotFoundException("PST file or folder not found: " + p);
             }
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -268,7 +293,7 @@ namespace MailboxTransfer
             var result = new List<PstImportSource>();
             string choice = PstImportPlanner.Choice(o);
             PstRegister register = PstRegister.For(o);
-            foreach (string path in PstImportFiles.Resolve(o.PstPaths))
+            foreach (string path in PstImportFiles.Resolve(o.PstPaths, true))
             {
                 ct.ThrowIfCancellationRequested();
                 var fi = new FileInfo(path);

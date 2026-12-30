@@ -174,6 +174,7 @@ function Format-MbtGuiBytes {
     if ($Bytes -lt 0) { return 'unknown' }
     if ($Bytes -eq 0) { return '0 B' }
     $gb = 1GB; $mb = 1MB; $kb = 1KB
+    if ($Bytes -ge 1TB) { $v = $Bytes / 1TB; return ('{0} TiB' -f [math]::Round($v, $(if ($v -ge 10) { 1 } else { 2 })).ToString([cultureinfo]::InvariantCulture)) }
     if ($Bytes -ge $gb) { $v = $Bytes / $gb; return ('{0} GiB' -f [math]::Round($v, $(if ($v -ge 10) { 1 } else { 2 })).ToString([cultureinfo]::InvariantCulture)) }
     if ($Bytes -ge $mb) { return ('{0} MiB' -f [math]::Round($Bytes / $mb)) }
     return ('{0} KiB' -f [math]::Max(1, [math]::Round($Bytes / $kb)))
@@ -750,7 +751,8 @@ function Step-MbtGuiWork {
         $err = $null; $result = @()
         try {
             $result = @($cur.Shell.EndInvoke($cur.Handle))
-            if ($cur.Shell.HadErrors) { $err = ($cur.Shell.Streams.Error | Select-Object -First 1).ToString() }
+            # HadErrors is also true for an error that the script handled: only an error that was written counts
+            if ($cur.Shell.Streams.Error.Count) { $err = $cur.Shell.Streams.Error[0].ToString() }
         } catch { $err = $_.Exception.Message }
         $cur.Shell.Dispose()
         if ($err) { if ($cur.OnError) { try { & $cur.OnError $err } catch { Write-MbtGuiFault 'OnError' $_ } } }

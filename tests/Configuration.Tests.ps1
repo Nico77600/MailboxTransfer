@@ -74,7 +74,7 @@ Describe 'Configuration: Tenant, and Lab as the name it had' {
 
 Describe 'Configuration: what the console shows on the Setup page' {
     BeforeAll {
-        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
+        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
         $script:GuiRoot = $script:Package
         $script:Engine = $null
     }
@@ -211,7 +211,7 @@ Describe 'PowerShell minimum: 7.6 for the console and the command line' {
         $cmd | Should -Match 'winget upgrade Microsoft\.PowerShell'
     }
     It 'the first light of the Setup page asks for PowerShell 7.6 or later, and the running PowerShell satisfies it' {
-        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
+        foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $script:Package "module\MailboxTransfer.Gui.$f.ps1") }
         $script:GuiRoot = $script:Package
         $engine = New-MbtGuiRealEngine -PackageRoot $script:Package -EntryScript (Join-Path $script:Package 'Invoke-MailboxTransfer.ps1') -WorkFolder $TestDrive
         $light = @((& $engine.Readiness).Lights | Select-Object -First 1)

@@ -100,7 +100,7 @@ namespace MailboxTransfer
         public string InShort()
         {
             if (Errors == 0) return Warnings == 0 ? "clean" : Warnings + " warning(s)";
-            return Errors + " error(s): " + string.Join("; ", Findings.Where(f => f.Severity == PstSeverity.Error).Take(3).Select(f => f.Code + " " + f.Message));
+            return Errors + " error(s): " + string.Join("; ", Findings.Where(f => f.Severity == PstSeverity.Error).DistinctBy(f => f.Code).Take(3).Select(f => f.Code + " " + f.Message));
         }
 
         public string Summary()

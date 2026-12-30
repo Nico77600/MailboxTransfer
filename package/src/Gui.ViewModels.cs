@@ -8,6 +8,8 @@
 //              ticking some messages of a folder (Picks) makes it, and the folders above it, indeterminate. A folder whose children are not
 //              read yet carries a placeholder; ticking it is remembered and given to the children when they are read.
 //  MessageRow  a row of the list of a folder.
+//  LineRow     a line of a list of mailboxes (Many mailboxes): what it asks for, and how far its job is.
+//  LineBook    the lines of such a list, and the ones shown (all, working, to look at, complete, waiting).
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -237,5 +239,99 @@ namespace MailboxTransferGui
         }
         /// <summary>Sets the box without telling the folder (used when the list is built from the folder's picks).</summary>
         public void SetCheckedQuietly(bool value) { isChecked = value; Raise("IsChecked"); }
+    }
+
+    /// <summary>One line of a list of mailboxes. State: ready, problem (the list as it is read), waiting, running, complete, partial, failed (the job of the line).</summary>
+    public sealed class LineRow : Bindable
+    {
+        public int Line { get; set; }
+        public string Name { get; set; }
+        public string Detail { get; set; }
+        public string Place { get; set; }
+        /// <summary>The name of the job folder of the line, empty before it starts.</summary>
+        public string Job { get; set; }
+        string state = "ready", stateText = "", message = "";
+        double percent = -1;
+        public string State { get { return state; } set { if (state == value) return; state = value; Raise("State"); Raise("BarVisibility"); } }
+        public string StateText { get { return stateText; } set { if (stateText == value) return; stateText = value; Raise("StateText"); } }
+        /// <summary>What went wrong, or what to know, in one sentence.</summary>
+        public string Message { get { return message; } set { value = value ?? ""; if (message == value) return; message = value; Raise("Message"); Raise("MessageVisibility"); } }
+        /// <summary>0 to 100, or -1 when it is not known.</summary>
+        public double Percent { get { return percent; } set { if (percent == value) return; percent = value; Raise("Percent"); Raise("BarVisibility"); } }
+        public string BarVisibility { get { return percent >= 0 && state == "running" ? "Visible" : "Collapsed"; } }
+        public string MessageVisibility { get { return message.Length > 0 ? "Visible" : "Collapsed"; } }
+
+        internal void Take(LineRow news) { Job = news.Job; State = news.State; StateText = news.StateText; Message = news.Message; Percent = news.Percent; }
+    }
+
+    /// <summary>The lines of a list of mailboxes in the order of the list, and the ones a filter shows. The news of the jobs change the lines in place: the list on screen keeps its place and its selection.</summary>
+    public sealed class LineBook
+    {
+        readonly List<LineRow> all = new List<LineRow>();
+        readonly Dictionary<int, LineRow> byLine = new Dictionary<int, LineRow>();
+        string filter = "all";
+
+        public ObservableCollection<LineRow> Shown { get; private set; }
+        public string Filter { get { return filter; } set { filter = value ?? "all"; Rebuild(); } }
+        public int Total { get { return all.Count; } }
+
+        public LineBook() { Shown = new ObservableCollection<LineRow>(); }
+
+        public void Load(IEnumerable<LineRow> lines)
+        {
+            all.Clear(); byLine.Clear(); filter = "all";
+            foreach (LineRow r in lines) { all.Add(r); byLine[r.Line] = r; }
+            Rebuild();
+        }
+
+        public void Merge(IEnumerable<LineRow> news)
+        {
+            foreach (LineRow n in news)
+            {
+                LineRow have;
+                if (byLine.TryGetValue(n.Line, out have)) have.Take(n);
+                else { all.Add(n); byLine[n.Line] = n; }
+            }
+            Follow();
+        }
+
+        public int Count(string which) { return all.Count(r => Matches(r, which)); }
+
+        /// <summary>How far the whole list is, 0 to 1: a line that has ended counts for one, a line that works for what it has done.</summary>
+        public double Progress()
+        {
+            if (all.Count == 0) return 0;
+            return all.Sum(r => Matches(r, "complete") || Matches(r, "look") ? 1 : r.State == "running" ? Math.Max(0, r.Percent) / 100 : 0) / all.Count;
+        }
+
+        static bool Matches(LineRow r, string which)
+        {
+            switch (which)
+            {
+                case "working": return r.State == "running";
+                case "look": return r.State == "problem" || r.State == "partial" || r.State == "failed";
+                case "complete": return r.State == "complete";
+                case "waiting": return r.State == "waiting";
+                default: return true;
+            }
+        }
+
+        void Rebuild()
+        {
+            Shown.Clear();
+            foreach (LineRow r in all) if (Matches(r, filter)) Shown.Add(r);
+        }
+
+        /// <summary>Puts in and takes out only the lines whose state changed for the filter.</summary>
+        void Follow()
+        {
+            int at = 0;
+            foreach (LineRow r in all)
+            {
+                bool shown = at < Shown.Count && ReferenceEquals(Shown[at], r);
+                if (Matches(r, filter)) { if (!shown) Shown.Insert(at, r); at++; }
+                else if (shown) Shown.RemoveAt(at);
+            }
+        }
     }
 }

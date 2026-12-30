@@ -124,6 +124,7 @@
                    report, <TempPath>\pst-check.csv (clean, damaged, open in another program, old ANSI format, unreadable); exit 1 when a file is not clean.
     Mode RepairPst Repairs a PST file (-Path) into a NEW file (-Destination; never overwritten, the original is never changed), at -Level
                   (default Automatic = the level the check recommends, with escalation), see Repair-MbtPst. Exit 0 repaired and clean, 2 stopped or errors remain, 1 error.
+                  With a folder: -Destination is another folder, which gets a repaired copy of each damaged file and the report pst-repair.csv; exit 1 when a file is left that is not clean.
 
     Console contract: -EventsFile writes the events of the job as JSON lines (docs\MailboxTransfer-Events.md) and status.json beside it; -StopFile is
     a file whose appearance stops the job like Ctrl+C (exit 2, run again to continue); -KeepAwake stops Windows from sleeping by idle while it runs.
@@ -197,7 +198,7 @@
     A store holds one copy of one source: another choice never lands in it (it is refused), and the same source copied into two targets shares the one store.
 
 .PARAMETER PstPath
-    ImportPst: the PST file(s) to import, or a folder holding them (split parts in order). ExportEml: the one PST to read the messages from. ExportPst: the PST file(s) to copy from
+    ImportPst: the PST file(s) to import, or a folder holding them (split parts in order). The first file of a split PST brings its other parts (name.pst, then name-002.pst, name-003.pst...). ExportEml: the one PST to read the messages from. ExportPst: the PST file(s) to copy from
     (instead of a store): the chosen folders and messages (-IncludeFolder, -ExcludeFolder, -IncludeItemFile; none: everything) are written into new PST files at -OutputPst, split at
     -PstMaxSizeGB, each file checked unless -SkipCheck; the source is only read, a stopped copy leaves no file. Exit 0 finished, 1 error or a file with check errors or messages that
     could not be copied (the copy is finished, reason 'refused-items'), 2 stopped.
@@ -1348,6 +1349,9 @@ if (-not $LogFolder) { $LogFolder = if ($env:MAILBOXTRANSFER_LOG_FOLDER) { $env:
 $logPath = $null
 try { $logPath = Start-MbtLog -Directory $LogFolder } catch { Write-Warning "No log file ($LogFolder): $($_.Exception.Message)" }
 $runClock = [Diagnostics.Stopwatch]::StartNew()
+# CheckPst and RepairPst take a file, or a folder with its subfolders
+$pstFolder = $Mode -in 'CheckPst', 'RepairPst' -and $Path -and (Test-Path -LiteralPath $Path -PathType Container)
+$pstCheckList = [IO.Path]::GetFullPath((Join-Path $TempPath 'pst-check.csv'))
 $bannerSubtitle = switch ($Mode) {
     'Export' { if ($batchMode) { 'Exports the mailboxes of a list, one job each' } else { 'Exports a mailbox to a verified local store, then to PST files if asked' } }
     'ExportPst' { 'Writes PST files from an export store, or from chosen folders of a PST' }
@@ -1358,8 +1362,8 @@ $bannerSubtitle = switch ($Mode) {
     'ImportEml' { if ($batchMode) { 'Imports .eml folders into the mailboxes of a list (only adds items)' } else { 'Puts .eml files into a mailbox (only adds items)' } }
     'Browse' { 'Looks inside a mailbox, read only' }
     'Status' { 'Shows the state of an export store and of its import jobs' }
-    'CheckPst' { 'Checks a PST file, read only' }
-    'RepairPst' { 'Writes a repaired copy of a PST file; the original is never changed' }
+    'CheckPst' { if ($pstFolder) { 'Checks every PST file of a folder, read only' } else { 'Checks a PST file, read only' } }
+    'RepairPst' { if ($pstFolder) { 'Repairs the damaged PST files of a folder into copies' } else { 'Writes a repaired copy of a PST file; the original is never changed' } }
 }
 # A single job started from the command line is a job like the ones of the console: its folder (events, status.json, request.json with this command and the folder it runs in) is in the work folder,
 # so that the console lists it and -ResumeJob continues it. The same command again continues the job of that command while it is not complete.
@@ -1403,8 +1407,6 @@ if ($logPath) { $bannerDetails.Log = @('Log', $logPath) }
 Write-MbtBanner -Title 'Mailbox Transfer' -Subtitle $bannerSubtitle -Details $bannerDetails
 Initialize-MbtEngine
 $script:counts = @{}
-# CheckPst and RepairPst take a file, or a folder with its subfolders
-$pstFolder = $Mode -in 'CheckPst', 'RepairPst' -and $Path -and (Test-Path -LiteralPath $Path -PathType Container)
 $script:reason = $null
 $script:next = $null
 $script:stateOverride = $null
@@ -1443,17 +1445,24 @@ function Get-RegisterFolder {
 
 function Write-MbtRunSummary {
     param([int]$ExitCode, [string]$Failure)
-    # an import that went to its end, except what cannot be read or was refused
-    $leftOut = $ExitCode -eq 1 -and $script:reason -in 'refused-files', 'refused-items', 'damaged-items'
+    # a job that went to its end without being clean: what the title and the result say
+    $ended = switch ("$ExitCode $script:reason") {
+        { $_ -in '1 refused-files', '1 refused-items', '1 damaged-items' } { @{ Title = 'some items or files were left out'; Result = 'done, except what could not be read or was refused: the report lists it' } }
+        '1 errors' { if ($pstFolder) { @{ Title = 'some files are not ready to import'; Result = 'every file was checked: the report says what each one needs' } } else { @{ Title = 'the file has errors'; Result = 'checked to the end: the list above says what was found' } } }
+        '2 warnings' { @{ Title = 'warnings only'; Result = 'checked to the end, no error: ready to import' } }
+        '2 errors-remain' { @{ Title = 'errors remain'; Result = 'repaired, except what the check of the copy still reports' } }
+    }
     $meaning = switch ($ExitCode) {
         0 { 'complete' }
-        1 { if ($leftOut) { 'done, except what could not be read or was refused: the report lists it' } elseif ($Failure) { 'failed' } else { 'failed, or some items or files were left out' } }
+        1 { if ($Failure) { 'failed' } else { 'failed, or some items or files were left out' } }
         2 { 'not complete: nothing was lost, run the same command again to continue' }
         3 { 'uncertain items: settle them with -Mode Status -Unknown -Check' }
         default { 'see the messages above' }
     }
-    $status = if ($ExitCode -eq 0) { 'Ok' } elseif ($ExitCode -eq 1 -and -not $leftOut) { 'Fail' } else { 'Warn' }
-    $title = switch ($ExitCode) { 0 { "$Mode finished" } 1 { if ($leftOut) { "$Mode finished, some items or files were left out" } else { "$Mode failed" } } default { "$Mode stopped before the end" } }
+    if ($ended) { $meaning = $ended.Result }
+    $status = if ($ExitCode -eq 0) { 'Ok' } elseif ($ExitCode -eq 1 -and -not $ended) { 'Fail' } else { 'Warn' }
+    $title = switch ($ExitCode) { 0 { "$Mode finished" } 1 { "$Mode failed" } default { "$Mode stopped before the end" } }
+    if ($ended) { $title = "$Mode finished, $($ended.Title)" }
     if ($dryRun -and $ExitCode -eq 0) { $title = "$Mode planned (WhatIf, nothing was written)" }
     $values = [ordered]@{ Result = @($status, "exit code $ExitCode - $meaning") }
     if ($Failure) { $values.Error = @('Fail', $Failure) }
@@ -1468,12 +1477,13 @@ function Write-MbtRunSummary {
         $values.Period = @('Clock', $periodNote)
     }
     $values.Duration = @('Clock', (Format-MbtDuration $runClock.Elapsed.TotalSeconds))
-    if ($script:next -and $script:next -notin 'done') { $values.Next = @('Plan', [string]$script:next) }
+    if ($script:next -and $script:next -notin 'done' -and -not $pstFolder) { $values.Next = @('Plan', [string]$script:next) }
     $cliName = Get-CliJobName
     $nextSteps = @($script:copyNext | Where-Object { $_ })
-    if ($cliName -and -not $dryRun -and $ExitCode -ne 0 -and -not $script:resultComplete) {
+    if ($cliName -and -not $dryRun -and $ExitCode -ne 0 -and -not $script:resultComplete -and -not $ended) {
         $nextSteps += @("Continue this job: .\Invoke-MailboxTransfer.ps1 -ResumeJob $cliName", 'Running the same command again continues it as well. The console lists it under Continue a job.')
     }
+    if ($pstFolder -and $script:next -eq 'repair') { $nextSteps += 'Repair the damaged files: -Mode RepairPst with the same -Path, and -Destination <another folder> for the copies. The files are not read a second time.' }
     if ($nextSteps.Count) { $values['Next steps'] = @('Plan', $nextSteps) }
     if ($cliName) { $values.Job = @('Folder', $cliName) }
     if ($logPath) { $values.Log = @('Log', $logPath) }
@@ -2656,11 +2666,10 @@ try {
                 if ($pstFolder) {
                     Write-MbtItem INFO "checking the PST files of $Path and of its subfolders (read only; the files are never changed)"
                     if ($dryRun) { Write-MbtItem WARN 'WhatIf: the files would be read and checked; only the report is written.'; break }
-                    $chk = Test-MbtPstFolder -Path $Path -ReportPath (Join-Path $TempPath 'pst-check.csv') -NoResume:$NoResume -CancellationToken (Get-MbtStopToken)
+                    $chk = Test-MbtPstFolder -Path $Path -ReportPath $pstCheckList -NoResume:$NoResume -CancellationToken (Get-MbtStopToken)
                     $text = Show-MbtPstFolderCount $chk.Count
                     $script:counts = @{ files = [long]$chk.Total; report = $chk.ReportPath }
                     foreach ($k in $chk.Count.Keys) { if ($chk.Count[$k]) { $script:counts[$k.Substring(0, 1).ToLowerInvariant() + $k.Substring(1)] = [long]$chk.Count[$k] } }
-                    foreach ($f in @($chk.Files | Where-Object State -NE 'Clean' | Select-Object -First 200)) { Write-MbtEvent item ([ordered]@{ step = 'check'; key = [string]$f.File; state = 'left-out'; msg = [string]$f.Detail; detail = [string]$f.State }) }
                     Write-MbtItem INFO "one line per file in $($chk.ReportPath)"
                     if ($chk.Cancelled) {
                         $exitCode = 2; $script:reason = 'stopped'
@@ -2706,12 +2715,11 @@ try {
                 if (-not $Path -or -not $Destination) { throw '-Mode RepairPst needs -Path <file.pst> and -Destination <new file.pst>, or two folders.' }
                 if ($pstFolder) {
                     Write-MbtItem INFO "repairing the damaged PST files of $Path and of its subfolders into $Destination (level $Level; the files themselves are never changed)"
-                    $rp = Repair-MbtPstFolder -Path $Path -Destination $Destination -Level $Level -KeepDamagedAttachments:$KeepDamagedAttachments -ReportPath (Join-Path $TempPath 'pst-repair.csv') -CheckReportPath (Join-Path $TempPath 'pst-check.csv') `
+                    $rp = Repair-MbtPstFolder -Path $Path -Destination $Destination -Level $Level -KeepDamagedAttachments:$KeepDamagedAttachments -CheckReportPath $pstCheckList `
                         -NoResume:$NoResume -CancellationToken (Get-MbtStopToken) -WhatIf:$dryRun -Confirm:$false
                     if ($dryRun) { Write-MbtItem WARN 'WhatIf: nothing was written.'; break }
                     $script:counts = [ordered]@{ files = [long]$rp.Check.Total; report = $rp.ReportPath; destination = $rp.Destination }
                     foreach ($k in $rp.Count.Keys) { if ($rp.Count[$k]) { $script:counts[$k.Substring(0, 1).ToLowerInvariant() + $k.Substring(1)] = [long]$rp.Count[$k] } }
-                    foreach ($f in @($rp.Files | Where-Object State -NotIn 'Clean', 'Repaired' | Select-Object -First 200)) { Write-MbtEvent item ([ordered]@{ step = 'write'; key = [string]$f.File; state = 'left-out'; msg = [string]$f.Detail; detail = [string]$f.State }) }
                     Write-MbtItem INFO "one line per file in $($rp.ReportPath)"
                     $exitCode = $rp.ExitCode
                     if ($rp.Cancelled) {

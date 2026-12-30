@@ -523,6 +523,7 @@ function Get-MbtJobReportModel {
         $folderShown = [Collections.Generic.List[hashtable]]::new($MaxFolders)
         for ($i = 0; $i -lt $folderRows.Count; $i++) { if ($take[$i]) { $folderShown.Add($folderRows[$i]) } }
     }
+    foreach ($id in @($items.Keys)) { if ($items[$id].State -eq 'repaired') { $items.Remove($id) } }
     $itemShown = @($items.Values | Select-Object -First $MaxItems)
 
     $title = [string](Get-MbtReportValue $status 'title' '')

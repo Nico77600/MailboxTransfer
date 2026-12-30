@@ -70,6 +70,8 @@ The console never does anything the entry script cannot do. Every long job is on
 | **Everything (recommended)** | No selection file (ticks are kept but ignored) |
 | **Only what I tick** | `-SelectionFile <work folder>\selections\…` |
 | **Period** | `-ReceivedFrom`, `-ReceivedTo` |
+| **Many mailboxes**: the list, the name of the job, mailboxes at the same time | `-MailboxCsv`, `-BatchName`, `-ParallelMailboxes`; **Continue**: `-ResumeBatch` |
+| **Check and repair a PST** › **A folder of PST files** | `-Mode CheckPst` or `RepairPst` with a folder in `-Path` |
 | Expert mode: requests in parallel (1, 2, 4) | `-Concurrency` (default 4) |
 | Expert mode: wait before a failed request is retried | `-RetryWaitSeconds` |
 | Expert mode: tries per item (1 to 20) | `-MaxAttempts` (default 3) |
@@ -820,7 +822,7 @@ Run the same command after an interruption:
 
 ### A folder of PST files
 
-`CheckPst` and `RepairPst` take a folder, subfolders included: one command, one report.
+`CheckPst` and `RepairPst` take a folder, subfolders included: one command, one report. In the console: **Check and repair a PST**, then **A folder of PST files** ([User guide, 6.4](MailboxTransfer-UserGuide.md#64-a-whole-folder-of-pst-files)).
 
 ```powershell
 .\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path \\files\pst -TempPath D:\Reports
@@ -837,7 +839,8 @@ Run the same command after an interruption:
 
 - **One line per file**, written as soon as the file is done: path, size, date, errors, warnings, detail.
 - **Run again:** a file already in the report with the same size and date is not read again, unless `-NoResume`.
-- **Repair:** only the damaged files are written, with the same name and subfolder below `-Destination`, which must be outside `-Path`. A copy more recent than its file is kept. `pst-repair.csv` adds the state of the copy: `Repaired`, `ErrorsRemain`, `NotRepaired`.
+- **Repair:** only the damaged files are written, with the same name and subfolder below `-Destination`, which must be outside `-Path`. `pst-repair.csv`, in `-Destination`, adds the state of the copy: `Repaired`, `ErrorsRemain`, `NotRepaired`. A copy that this report lists is not written again; any other file that is already there is never replaced (`NotRepaired`). Both reports are separated the way the Excel of the user expects it (the list separator of Windows): read them with `Import-Csv -UseCulture`.
+- **Functions:** `Measure-MbtPstFolder` (counts the files, opens none), `Test-MbtPstFolder`, `Repair-MbtPstFolder`.
 
 ### What a PST keeps, drops and recomputes
 
@@ -990,7 +993,7 @@ Imported items show the import date as **created** date. The original **received
 
 ### A list of imports (batch)
 
-`-Mode Import`, `ImportPst` or `ImportEml` with `-MailboxCsv <file>`: one ordinary import job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes-batch).
+`-Mode Import`, `ImportPst` or `ImportEml` with `-MailboxCsv <file>`: one ordinary import job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Step by step, in the console and on the command line: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes).
 
 - Each line is an ordinary job (folder, events, `status.json`, `report.html`, `request.json`). The batch lives in `batches\<name>\` (chapter 9).
 - The same command, or `-ResumeBatch <name>` with the same `-Mode`, skips complete lines and continues the others.
@@ -1007,7 +1010,7 @@ Imported items show the import date as **created** date. The original **received
 
 <details><summary>File checks, child command, keys, order, safety, end of a line</summary>
 
-**File checks** (`Read-MbtImportBatchCsv`). Headers not case sensitive; comma or semicolon; UTF-8; any other column is a problem. Every problem is printed with its line; nothing starts while one remains. Checked: address, `Location`, `Source`, `TargetRoot` (no empty folder name), `SourceMailbox` (Import only), duplicates (not case sensitive), and with Me a `Mailbox` that is not the signed-in account.
+**File checks** (`Read-MbtImportBatchCsv`). Headers not case sensitive; comma or semicolon; UTF-8, UTF-16 or the code page of Windows; any other column is a problem. Every problem is printed with its line; nothing starts while one remains. Checked: address, `Location`, `Source`, `TargetRoot` (no empty folder name), `SourceMailbox` (Import only), duplicates (not case sensitive), and with Me a `Mailbox` that is not the signed-in account.
 
 **Child command.** `-Mode <mode> -UserPrincipalName <target> -Mailbox <Location> <-StorePath | -PstPath | -EmlPath> <Source> [-TargetRoot <root>] [-SourceMailbox <kind>] -NoPrompt -EventsFile -StopFile -JobId -BatchId`, plus:
 
@@ -1118,7 +1121,7 @@ Copy exit codes (whole job): 0 complete; 1 an error, or a refused request (nothi
 
 ### A list of copies (batch)
 
-`-Mode Copy -MailboxCsv <file>`: one copy job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Batch folder as for imports (`batch.json` with `mode: Copy`). Continue with the same command or `-ResumeBatch <name> -Mode Copy`. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes-batch).
+`-Mode Copy -MailboxCsv <file>`: one copy job per line, in a child process, up to `-ParallelMailboxes` (1 to 4) at a time. Batch folder as for imports (`batch.json` with `mode: Copy`). Continue with the same command or `-ResumeBatch <name> -Mode Copy`. Step by step: [User guide, 9.7](MailboxTransfer-UserGuide.md#97-many-mailboxes).
 
 | Column | Required | Meaning (empty value) |
 |---|:-:|---|
@@ -1311,7 +1314,8 @@ The default places of stores and journals are **not moved**: they stay relative 
 
 - **`batch.json`:** version, name, `mode`, CSV file, options (no secret), and per mailbox: address, `location`, `selection`, `output`, `store` (import: `source`, `targetRoot`, `sourceMailbox`, `key`, `journal`), `state` (pending, running, complete, partial, failed), `job` folder, tries, exit code, reason, counts.
 - **`batch.log`**, **`batch.lock`** (held while a command runs it), **`report.html`** (`Write-MbtBatchReport`). `Get-MbtBatchList -WorkFolder <dir>` lists batches.
-- Each mailbox is an ordinary job with a `request.json`, so **Continue** works on it.
+- Each mailbox is an ordinary job, continued with its batch: **Continue** on the line of the batch in the console, or `-ResumeBatch`.
+- **Making and following a list:** `Save-MbtMailboxList` writes the CSV file, `New-MbtImportList` makes the one of an import from a folder of PST files, `Get-MbtBatchProgress` says how far each line is.
 - A batch with an Exchange Server source keeps the server and the access in its options (never a password), so `-ResumeBatch` reads the same server.
 
 ### Job retention

@@ -91,7 +91,7 @@ function New-MbtGuiRealEngine {
 
     $e.Jobs = {
         param($Work)
-        # a batch is one line (its numbers and its report; a batch is run from the command line); the jobs of a batch that is complete are not listed one by one, the jobs of a batch that is not
+        # a batch is one line (its numbers, Continue and its report); the jobs of a batch that is complete are not listed one by one, the jobs of a batch that is not
         # complete are listed with the name of the batch, three at most. The lines of the jobs that are not finished come first, then the finished ones (Finished = $true).
         $batches = @(Get-MbtBatchList -WorkFolder $Work -Limit 20)
         $lines = [Collections.Generic.List[object]]::new()
@@ -100,8 +100,8 @@ function New-MbtGuiRealEngine {
             if ($b.Partial + $b.Running) { $sub += ', {0} not complete' -f (Format-MbtNumber ($b.Partial + $b.Running)) }
             if ($b.Failed) { $sub += ', {0} failed' -f (Format-MbtNumber $b.Failed) }
             if ($b.Pending) { $sub += ', {0} not started' -f (Format-MbtNumber $b.Pending) }
-            if ($b.State -ne 'complete') { $sub += '. Run it again from the command line to continue.' }
-            $lines.Add([pscustomobject]@{ Task = 'batch'; Kind = 'batch'; Title = "$(if ($b.Mode -ne 'Export') { 'Import batch' } else { 'Batch' }) $($b.Id)"; Sub = $sub; Sub2 = ''; State = $(if ($b.State -eq 'complete') { 'ok' } else { 'warn' }); Button = 'Open the report'; Folder = $b.Folder; Report = $b.Report; Batch = $b.Id; Name = $b.Id; Finished = ($b.State -eq 'complete'); CanContinue = $false })
+            if ($b.Alive) { $sub += '. Running now, in another window or process.' }
+            $lines.Add([pscustomobject]@{ Task = 'batch'; Kind = 'batch'; Title = "$(if ($b.Mode -ne 'Export') { 'Import batch' } else { 'Batch' }) $($b.Id)"; Sub = $sub; Sub2 = ''; State = $(if ($b.State -eq 'complete') { 'ok' } else { 'warn' }); Button = 'Open the report'; Folder = $b.Folder; Report = $b.Report; Batch = $b.Id; Name = $b.Id; Finished = ($b.State -eq 'complete'); CanContinue = ($b.State -ne 'complete' -and -not $b.Alive); Alive = $b.Alive })
         }
         $finished = @($(foreach ($b in @(Get-MbtBatchList -WorkFolder $Work -Limit 1000 | Where-Object { $_.State -eq 'complete' })) { $b.Jobs }))
         $listing = Get-MbtJobListing -WorkFolder $Work -FinishedLimit 50 -ExcludeFolder $finished
@@ -121,6 +121,78 @@ function New-MbtGuiRealEngine {
         }
         # not finished first, every one of them; the batches and the jobs each newest first
         @(@($lines | Where-Object { -not $_.Finished }) + @($lines | Where-Object { $_.Finished }))
+    }.GetNewClosure()
+
+    # the list of the task Many mailboxes: read and checked the way the command line does it. Measure: the size of what is imported too, for ten seconds at most (BytesKnown says whether it is all of it)
+    $e.ReadList = { param($Request, $OnDone, $OnError)
+        Start-MbtGuiWork -Worker $worker -Arguments @($Request) -OnDone { param($res) & $OnDone @($res)[0] }.GetNewClosure() -OnError $OnError -Script {
+            param($r)
+            $export = $r.Mode -eq 'Export'
+            $stamp = [IO.File]::GetLastWriteTimeUtc($r.Path).Ticks
+            $how = @{ Path = $r.Path; DefaultLocation = $r.Location; SignedInUser = $r.SignedInUser; AppOnly = (-not $r.SignedInUser) }
+            $read = if ($export) { Read-MbtBatchCsv @how -OutputPst $r.Output -StoreBase ([IO.Path]::Combine($r.WorkFolder, 'stores')) -OnPremisesSource:$r.OnPremises }
+            else { Read-MbtImportBatchCsv @how -Mode $r.Mode -DefaultTargetRoot $r.TargetRoot -MergeWellKnown:$r.Merge -WorkFolder $r.WorkFolder -OnPremisesTarget:$r.OnPremises }
+            $general = [Collections.Generic.List[string]]::new(); $wrong = [Collections.Generic.SortedDictionary[int, string]]::new()
+            foreach ($p in $read.Problems) {
+                if ($p -match '(?s)^line (\d+): (.*)$') { $n = [int]$Matches[1]; $wrong[$n] = $(if ($wrong.ContainsKey($n)) { $wrong[$n] + ' ' } else { '' }) + $Matches[2] } else { $general.Add($p) }
+            }
+            $rows = [Collections.Generic.List[MailboxTransferGui.LineRow]]::new()
+            foreach ($n in $wrong.Keys) { $rows.Add([MailboxTransferGui.LineRow]@{ Line = $n; Name = "Line $n"; Detail = ''; Place = ''; Job = ''; State = 'problem'; StateText = 'to correct'; Message = $wrong[$n].Substring(0, 1).ToUpperInvariant() + $wrong[$n].Substring(1) }) }
+            $good = @($read.Rows | Where-Object { -not $wrong.ContainsKey([int]$_.Line) })
+            $sizes = @{}; $known = $true; $first = ''
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            foreach ($row in $good) {
+                $name = if ($export) { $row.UserPrincipalName } else { $row.Mailbox }
+                if (-not $first) { $first = $name }
+                $detail = if (-not $export) { $row.Source } elseif ($row.Output) { $row.Output } elseif ($r.Measure) { 'export store' } else { '' }
+                $rows.Add([MailboxTransferGui.LineRow]@{ Line = $row.Line; Name = $name; Detail = $detail; Place = $(if ($row.Location -eq 'All') { 'Both' } else { $row.Location }); Job = ''; State = 'ready'; StateText = $(if ($export) { '' } elseif ($row.TargetRoot) { $row.TargetRoot } else { 'same folder names' }); Message = '' })
+                # the speed limit is the one of each mailbox: a primary mailbox and its archive are two
+                $key = ("$name|$($row.Location)").ToLowerInvariant()
+                if (-not $sizes.ContainsKey($key)) { $sizes[$key] = 0L }
+                if ($export -or -not $r.Measure -or -not $known) { continue }
+                try {
+                    $files = if (-not [IO.File]::Exists($row.Source)) { [IO.Directory]::EnumerateFiles($row.Source, $(switch ($r.Mode) { 'ImportPst' { '*.pst' } 'ImportEml' { '*.eml' } default { '*' } }), $(if ($r.Mode -eq 'ImportPst') { 'TopDirectoryOnly' } else { 'AllDirectories' })) }
+                    elseif ($r.Mode -eq 'ImportPst') { [MailboxTransfer.PstImportFiles]::PartsOf($row.Source) }
+                    else { $row.Source }
+                    foreach ($f in $files) { $sizes[$key] += [IO.FileInfo]::new($f).Length; if ($clock.Elapsed.TotalSeconds -gt 10) { $known = $false; break } }
+                } catch { $known = $false }
+            }
+            $total = $sizes.Values | Measure-Object -Sum -Maximum
+            [pscustomobject]@{
+                Rows = $rows.ToArray(); General = $general.ToArray(); Lines = $good.Count; Wrong = $wrong.Count; First = $first; Stamp = $stamp
+                Mailboxes = @($good | ForEach-Object { if ($export) { $_.UserPrincipalName } else { $_.Mailbox } } | Sort-Object -Unique).Count
+                Bytes = [long]$(if ($sizes.Count) { $total.Sum } else { 0 }); Largest = [long]$(if ($sizes.Count) { $total.Maximum } else { 0 }); BytesKnown = ($known -and [bool]$r.Measure)
+            }
+        }
+    }.GetNewClosure()
+
+    # a new list: the names of the columns only, one line for each address, or one line for each folder of PST files. OnDone gets Path, Lines, Named and Unread
+    $e.MakeList = { param($Request, $OnDone, $OnError)
+        Start-MbtGuiWork -Worker $worker -Arguments @($Request) -OnDone { param($res) & $OnDone @($res)[0] }.GetNewClosure() -OnError $OnError -Script {
+            param($r)
+            if ($r.Kind -eq 'folder') { return (New-MbtImportList -Path $r.Folder -Destination $r.Path -Domain $r.Domain) }
+            $rows = @(foreach ($a in $r.Address) { @{ UserPrincipalName = $a } })
+            [pscustomobject]@{ Path = (Save-MbtMailboxList -Path $r.Path -Mode $r.Mode -Row $rows); Lines = $rows.Count; Named = $rows.Count; Unread = @() }
+        }
+    }.GetNewClosure()
+
+    # why a job of the task Many mailboxes cannot have this name, empty when it can
+    $e.ListNameProblem = { param($Work, $Name)
+        $why = Test-MbtBatchName -Name $Name
+        if ($why) { return ($why -replace '^The batch name', 'The name of the job') }
+        if ([IO.Directory]::Exists([IO.Path]::Combine($Work, 'batches', $Name))) { return 'A job has this name already. Type another one.' }
+        return ''
+    }
+
+    # how far each line of a batch is (Lines, for the page), or nothing while the batch has not begun. Ended: no command runs it any more
+    $e.ListProgress = { param($Work, $Id, $Ended, $OnDone, $OnError)
+        Start-MbtGuiWork -Worker $worker -Arguments @($Work, $Id, [bool]$Ended) -OnDone { param($res) & $OnDone @($res)[0] }.GetNewClosure() -OnError $OnError -Script {
+            param($work, $id, $ended)
+            $now = Get-MbtBatchProgress -WorkFolder $work -Name $id -Ended:$ended
+            if ($null -eq $now) { return $null }
+            $lines = @(foreach ($r in $now.Rows) { [MailboxTransferGui.LineRow]@{ Line = $r.Line; Name = $r.Name; Detail = $r.Detail; Place = $(if ($r.Place -eq 'All') { 'Both' } else { $r.Place }); Job = $r.Job; State = $r.State; StateText = $r.Text; Message = $r.Message; Percent = $r.Percent } })
+            $now | Select-Object -Property * -ExcludeProperty Rows | Add-Member -NotePropertyName Lines -NotePropertyValue $lines -PassThru
+        }
     }.GetNewClosure()
 
     # what Delete would do for a job (and why it would be refused), with the size of the copy store: the worker reads it, the page asks the question
@@ -433,69 +505,101 @@ function New-MbtGuiRealEngine {
     $e.Plan = { param($Request, $OnDone, $OnError) & $OnDone ([pscustomobject]@{ Ok = $true; Message = '' }) }
 
     # ---- PST and store, read only -----------------------------------------------------------------------------------------------------------
-    $e.OpenSource = { param($Kind, $Path, $OnDone, $OnError)
-        switch ($Kind) { 'pst' { Open-MbtGuiPstSource $Path $OnDone $OnError } 'eml' { Open-MbtGuiEmlSource $Path $OnDone $OnError } default { Open-MbtGuiStoreSource $Path $OnDone $OnError } }
+    $e.OpenSource = { param($Kind, $Path, $OnDone, $OnError, $Split)
+        switch ($Kind) { 'pst' { Open-MbtGuiPstSource $Path $OnDone $OnError ([bool]$Split) } 'eml' { Open-MbtGuiEmlSource $Path $OnDone $OnError } default { Open-MbtGuiStoreSource $Path $OnDone $OnError } }
     }
     $e.SourceChildren = { param($Root, $Node, $OnDone, $OnError) & $OnDone @() }
     $e.SourceItems = { param($Root, $Node, $Token, $OnDone, $OnError) Read-MbtGuiSourceItems $Root $Node $Token $OnDone $OnError }
     $e.SourcePreview = { param($Root, $Node, $Row, $OnDone, $OnError) Read-MbtGuiSourcePreview $Root $Node $Row $OnDone $OnError }
 
     $e.CheckPst = { param($Path, $OnDone, $OnError) Start-MbtGuiPstCheckJob $Path $OnDone $OnError }
+    # how many PST files a folder holds, and their size
+    $e.CountPst = { param($Path, $OnDone, $OnError)
+        Start-MbtGuiWork -Worker $worker -Arguments @($Path) -OnDone { param($res) & $OnDone @($res)[0] }.GetNewClosure() -OnError $OnError -Script { param($path) Measure-MbtPstFolder -Path $path }
+    }.GetNewClosure()
     return [pscustomobject]$e
 }
 
 #region Looking into a PST or a store ------------------------------------------------------------------------------------------------------------
 
-function Find-MbtGuiPstParts {
-    <# archive.pst, archive-002.pst, ...: the parts that are there. #>
-    param([string]$Path)
-    $dir = Split-Path $Path -Parent; $stem = [IO.Path]::GetFileNameWithoutExtension($Path) -replace '-\d{3}$', ''
-    $parts = @(Get-ChildItem -LiteralPath $dir -Filter "$stem*.pst" -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $stem -or $_.BaseName -match "^$([regex]::Escape($stem))-\d{3}$" } | Sort-Object Name)
-    return $parts
-}
-
 function Open-MbtGuiPstSource {
-    param([string]$Path, [scriptblock]$OnDone, [scriptblock]$OnError)
+    <#
+        The folders of a PST, read only. -Split (an import): the first file of a split PST is read with its other parts, as the import takes them, and a folder that is in several parts is shown once.
+        Without it, or for a later part, the file named is read alone, and the message says which part it is.
+    #>
+    param([string]$Path, [scriptblock]$OnDone, [scriptblock]$OnError, [bool]$Split)
     $g = $script:Gui
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { & $OnError 'The file was not found.'; return }
-    $parts = @(Find-MbtGuiPstParts $Path)
-    $bytes = 0L
-    foreach ($part in $parts) { $bytes += $part.Length }
-    $worker = $g.Engine.Worker
-    Start-MbtGuiWork -Worker $worker -Arguments @($Path) -OnError $OnError -Script {
-        param($path)
-        $why = $null
-        if ([MailboxTransfer.PstFileAccess]::Probe($path, [ref]$why) -eq 'Damaged') { return [pscustomobject]@{ Damaged = $why } }
-        $reader = [MailboxTransfer.PstReader]::Open($path)
-        try {
-            # the tree below "Top of Personal Folders" (what the engine imports and copies); the path of a folder is the one the engine takes in -IncludeFolder
-            $topFolder = [MailboxTransfer.PstImportPlanner]::TopFolder($reader)
-            if (-not $topFolder) { throw 'This PST file has no folder tree (no "Top of Personal Folders").' }
-            $build = $null
-            $build = { param($f, $p) @{ Id = [string]$f.Nid; Name = [string]$f.Name; Count = [long]$f.ContentCount; Path = $p; Kids = @($f.Children | ForEach-Object { & $build $_ $(if ($p) { $p + '/' + [MailboxTransfer.PstImportPlanner]::Clean($_.Name) } else { [MailboxTransfer.PstImportPlanner]::Clean($_.Name) }) }) } }
-            $top = & $build $topFolder ''
-            $total = 0L; $folders = 0
-            $stack = [Collections.Generic.Stack[object]]::new(); $stack.Push($topFolder)
-            while ($stack.Count) { $f = $stack.Pop(); $total += $f.ContentCount; $folders++; foreach ($c in $f.Children) { $stack.Push($c) } }
-            [pscustomobject]@{ Tree = $top; Items = $total; Folders = $folders; Name = $reader.DisplayName; Damaged = '' }
-        } finally { $reader.Dispose() }
+    Start-MbtGuiWork -Worker $g.Engine.Worker -Arguments @($Path, $Split) -OnError $OnError -Script {
+        param($path, $split)
+        $parts = @([MailboxTransfer.PstImportFiles]::PartsOf($path))
+        $files = @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($path), $split))
+        $bytes = 0L
+        foreach ($file in $files) { $bytes += [IO.FileInfo]::new($file).Length }
+        $answer = @{ Damaged = ''; File = ''; Files = $files.Count; Bytes = $bytes; Parts = $parts.Count; Part = 1 + [Array]::FindIndex([string[]]$parts, [Predicate[string]] { param($x) $x -ieq $files[0] }); First = [IO.Path]::GetFileName($parts[0]); Tree = $null; Items = 0L; Folders = 0 }
+        # the tree below "Top of Personal Folders" (what the engine imports and copies); the path of a folder is the one the engine takes in -IncludeFolder
+        $top = @{ Id = 'top'; Name = ''; Count = 0L; Path = ''; Kids = [Collections.Generic.List[object]]::new(); Where = [Collections.Generic.List[object]]::new() }
+        $byPath = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+        $byPath[''] = $top
+        $n = 0
+        foreach ($file in $files) {
+            $n++
+            $why = $null
+            if ([MailboxTransfer.PstFileAccess]::Probe($file, [ref]$why) -eq 'Damaged') { $answer.Damaged = $why; $answer.File = [IO.Path]::GetFileName($file); return [pscustomobject]$answer }
+            $reader = [MailboxTransfer.PstReader]::Open($file)
+            try {
+                $topFolder = [MailboxTransfer.PstImportPlanner]::TopFolder($reader)
+                if (-not $topFolder) { throw "$([IO.Path]::GetFileName($file)) has no folder tree (no ""Top of Personal Folders"")." }
+                $stack = [Collections.Generic.Stack[object]]::new()
+                $stack.Push(@{ Folder = $topFolder; Node = $top })
+                while ($stack.Count) {
+                    $x = $stack.Pop()
+                    $x.Node.Count += [long]$x.Folder.ContentCount
+                    $answer.Items += [long]$x.Folder.ContentCount
+                    $x.Node.Where.Add(@{ Path = $file; Nid = [uint32]$x.Folder.Nid })
+                    foreach ($child in $x.Folder.Children) {
+                        $name = [MailboxTransfer.PstImportPlanner]::Clean($child.Name)
+                        $at = if ($x.Node.Path) { $x.Node.Path + '/' + $name } else { $name }
+                        if (-not $byPath.ContainsKey($at)) {
+                            $byPath[$at] = @{ Id = "$n-$($child.Nid)"; Name = [string]$child.Name; Count = 0L; Path = $at; Kids = [Collections.Generic.List[object]]::new(); Where = [Collections.Generic.List[object]]::new() }
+                            $x.Node.Kids.Add($byPath[$at])
+                        }
+                        $stack.Push(@{ Folder = $child; Node = $byPath[$at] })
+                    }
+                }
+            } finally { $reader.Dispose() }
+        }
+        $answer.Tree = $top; $answer.Folders = $byPath.Count
+        [pscustomobject]$answer
     } -OnDone {
         param($res)
         $r = @($res)[0]
         if ($r.Damaged) {
-            & $OnDone ([pscustomobject]@{ Ok = $false; Damaged = $true; Level = 'bad'; Message = '**This file is damaged:** what it holds cannot be shown.'; Tech = $r.Damaged; Items = 0; Bytes = $bytes; Folders = 0; Parts = $parts.Count; Roots = @() })
+            $what = if ($r.Files -gt 1) { "**$($r.File) is damaged:** what the $($r.Files) parts hold cannot be shown." } else { '**This file is damaged:** what it holds cannot be shown.' }
+            & $OnDone ([pscustomobject]@{ Ok = $false; Damaged = $true; Level = 'bad'; Message = $what; Tech = $r.Damaged; Items = 0; Bytes = $r.Bytes; Folders = 0; Parts = $r.Files; Roots = @() })
             return
         }
+        $alone = $r.Parts -gt $r.Files
+        $size = "$(Format-MbtGuiQuantity $r.Files 'part') - $(Format-MbtGuiBytes $r.Bytes)"
         $root = [MailboxTransferGui.FolderNode]::new('pst-root', [IO.Path]::GetFileName($Path), 0, -1)
         $root.IsRoot = $true; $root.Kind = 'pst'; $root.Glyph = Get-MbtGlyph pst
-        $root.Sub = "$(Format-MbtGuiQuantity $parts.Count 'part') - $(Format-MbtGuiBytes $bytes) - read only"
+        $root.Sub = "$(if ($alone) { "part $($r.Part) of $($r.Parts) - $(Format-MbtGuiBytes $r.Bytes)" } else { $size }) - read only"
         $root.Tag = @{ Path = $Path; Kind = 'pst' }
         $mk = $null
-        $mk = { param($d) $n = [MailboxTransferGui.FolderNode]::new([string]$d.Id, [string]$d.Name, [long]$d.Count, -1); $n.Tag = @{ Nid = [uint32]$d.Id; PstPath = $Path; FolderPath = [string]$d.Path }; $kids = @($d.Kids | ForEach-Object { & $mk $_ }); if ($kids.Count) { $n.SetChildren([MailboxTransferGui.FolderNode[]]$kids) }; $n }
+        $mk = {
+            param($d)
+            $n = [MailboxTransferGui.FolderNode]::new([string]$d.Id, [string]$d.Name, [long]$d.Count, -1)
+            $n.Tag = @{ Where = $d.Where.ToArray(); FolderPath = [string]$d.Path }
+            $kids = @($d.Kids | ForEach-Object { & $mk $_ })
+            if ($kids.Count) { $n.SetChildren([MailboxTransferGui.FolderNode[]]$kids) }
+            $n
+        }
         $kids = @($r.Tree.Kids | ForEach-Object { & $mk $_ })
         if ($kids.Count) { $root.SetChildren([MailboxTransferGui.FolderNode[]]$kids) }
-        $verdict = '**{0} found** - {1} - the check of the file runs on the next page when you repair it. Reading it here only reads.' -f (Format-MbtGuiQuantity $parts.Count 'part'), (Format-MbtGuiBytes $bytes)
-        & $OnDone ([pscustomobject]@{ Ok = $true; Level = 'ok'; Message = $verdict; Items = $r.Items; Bytes = $bytes; Folders = $r.Folders; Parts = $parts.Count; Roots = @($root) })
+        $verdict = if ($alone) {
+            "**Part $($r.Part) of $($r.Parts) of a split PST** - $(Format-MbtGuiBytes $r.Bytes) - only this part is taken. " + $(if ($Split) { "To import all the parts, choose $($r.First)." } else { 'Open the other parts the same way.' })
+        } else { "**$(Format-MbtGuiQuantity $r.Files 'part') found** - $(Format-MbtGuiBytes $r.Bytes) - the check of the file runs on the next page when you repair it. Reading it here only reads." }
+        & $OnDone ([pscustomobject]@{ Ok = $true; Level = $(if ($alone -and $Split) { 'warn' } else { 'ok' }); Message = $verdict; Items = $r.Items; Bytes = $r.Bytes; Folders = $r.Folders; Parts = $r.Files; Roots = @($root) })
     }.GetNewClosure()
 }
 
@@ -612,24 +716,31 @@ function Read-MbtGuiSourceItems {
         }.GetNewClosure()
         return
     }
-    Start-MbtGuiWork -Worker $g.Engine.Worker -Arguments @($Node.Tag.PstPath, [uint32]$Node.Tag.Nid, $page) -OnError $OnError -Script {
-        param($path, $nid, $page)
-        $reader = [MailboxTransfer.PstReader]::Open($path)
-        try {
-            $folder = $reader.AllFolders() | Where-Object { $_.Nid -eq $nid } | Select-Object -First 1
-            $nids = @($reader.MessageNids($folder, $false))
-            $slice = @($nids | Select-Object -Skip ($page * 50) -First 50)
-            $rows = foreach ($n in $slice) {
-                try { $m = $reader.ReadMessage($n); @{ Nid = $n; Subject = $m.GetString(0x0037); From = $m.GetString(0x0C1A) } } catch { @{ Nid = $n; Subject = '(this message cannot be read)'; From = '' } }
-            }
-            @{ Rows = @($rows); Total = $nids.Count }
-        } finally { $reader.Dispose() }
+    Start-MbtGuiWork -Worker $g.Engine.Worker -Arguments @($Node.Tag.Where, $page) -OnError $OnError -Script {
+        param($where, $page)
+        # a folder of a split PST goes on from one part to the next: a page may take the end of one and the beginning of the other
+        $skip = $page * 50; $left = 50; $total = 0L; $part = 0
+        $rows = foreach ($w in $where) {
+            $part++
+            $reader = [MailboxTransfer.PstReader]::Open($w.Path)
+            try {
+                $folder = $reader.AllFolders() | Where-Object { $_.Nid -eq $w.Nid } | Select-Object -First 1
+                $nids = @($reader.MessageNids($folder, $false))
+                $total += $nids.Count
+                $slice = @($nids | Select-Object -Skip $skip -First $left)
+                $skip = [Math]::Max(0, $skip - $nids.Count); $left -= $slice.Count
+                foreach ($n in $slice) {
+                    try { $m = $reader.ReadMessage($n); @{ Id = "$part-$n"; Nid = $n; Path = $w.Path; Subject = $m.GetString(0x0037); From = $m.GetString(0x0C1A) } } catch { @{ Id = "$part-$n"; Nid = $n; Path = $w.Path; Subject = '(this message cannot be read)'; From = '' } }
+                }
+            } finally { $reader.Dispose() }
+        }
+        @{ Rows = @($rows); Total = $total }
     } -OnDone {
         param($res)
         $r = @($res)[0]
         $rows = foreach ($i in $r.Rows) {
-            $row = [MailboxTransferGui.MessageRow]::new(); $row.Id = [string]$i.Nid; $row.Subject = if ($i.Subject) { [string]$i.Subject } else { '(no subject)' }; $row.From = [string]$i.From
-            $row.SizeText = ''; $row.DateText = ''; $row.Tag = @{ Nid = [uint32]$i.Nid; PstPath = $Node.Tag.PstPath }
+            $row = [MailboxTransferGui.MessageRow]::new(); $row.Id = [string]$i.Id; $row.Subject = if ($i.Subject) { [string]$i.Subject } else { '(no subject)' }; $row.From = [string]$i.From
+            $row.SizeText = ''; $row.DateText = ''; $row.Tag = @{ Nid = [uint32]$i.Nid; PstPath = [string]$i.Path }
             $row
         }
         $next = if ((($page + 1) * 50) -lt $r.Total) { [string]($page + 1) } else { $null }

@@ -33,6 +33,8 @@ BeforeAll {
     }
     function Lock-File([string]$Path) { [IO.File]::Open($Path, 'Open', 'ReadWrite', 'None') }
     function Get-States($Rows) { @($Rows | ForEach-Object { "$(Split-Path $_.File -Leaf) $($_.State)" } | Sort-Object) }
+    # a report is separated the way the Excel of this user reads it
+    function Read-FolderReport([string]$Path) { Import-Csv -LiteralPath $Path -Delimiter $(if ((Get-Content -LiteralPath $Path -TotalCount 1).Contains(';')) { ';' } else { ',' }) }
     function Invoke-Entry([string[]]$Arguments, [string]$Work) {
         $events = Join-Path $Work 'events.jsonl'
         $out = & pwsh -NoProfile -NonInteractive -File $script:Entry -DevelopmentMode @Arguments -TempPath $Work -EventsFile $events 2>&1 | Out-String
@@ -248,8 +250,8 @@ Describe 'Test-MbtPstFolder and Repair-MbtPstFolder' {
         try { $first = Test-MbtPstFolder -Path $dir -ReportPath $csv 6>$null } finally { $held.Dispose() }
         Get-States $first.Files | Should -Be @('damaged.pst Damaged', 'good.pst Clean', 'old.pst OldFormat', 'open.pst InUse', 'text.pst Damaged')
         $first.ExitCode | Should -Be 1
-        Get-States (Import-Csv -LiteralPath $csv) | Should -Be (Get-States $first.Files)
-        (Import-Csv -LiteralPath $csv | Where-Object File -Like '*damaged.pst').RepairLevel | Should -BeIn 'Recompute', 'Rebuild', 'Salvage'
+        Get-States (Read-FolderReport $csv) | Should -Be (Get-States $first.Files)
+        (Read-FolderReport $csv | Where-Object File -Like '*damaged.pst').RepairLevel | Should -BeIn 'Recompute', 'Rebuild', 'Salvage'
         Show-MbtPstFolderCount $first.Count | Should -Be '5 file(s): 1 ready to import, 2 to repair, 1 open in another program, 1 in the old ANSI format'
         $said = Test-MbtPstFolder -Path $dir -ReportPath $csv 6>&1
         $second = $said | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] }
@@ -271,20 +273,84 @@ Describe 'Test-MbtPstFolder and Repair-MbtPstFolder' {
     It 'repairs the damaged files into another folder, same subfolders, and does not write a copy twice' {
         $dir = New-MixedFolder 'repair'
         $to = Join-Path $TestDrive 'repair-out'
-        $reports = @{ ReportPath = (Join-Path $TestDrive 'repair-rep\pst-repair.csv'); CheckReportPath = (Join-Path $TestDrive 'repair-rep\pst-check.csv') }
+        $reports = @{ CheckReportPath = (Join-Path $TestDrive 'repair-rep\pst-check.csv') }
         $hash = (Get-FileHash -LiteralPath (Join-Path $dir 'user2\damaged.pst')).Hash
         $r = Repair-MbtPstFolder -Path $dir -Destination $to @reports -Confirm:$false 6>$null
         Get-States $r.Files | Should -Be @('damaged.pst Repaired', 'good.pst Clean', 'old.pst OldFormat', 'open.pst Clean', 'text.pst NotRepaired')
         $r.ExitCode | Should -Be 1
         $copy = Join-Path $to 'user2\damaged.pst'
         (Test-MbtPst -Path $copy).ExitCode | Should -Be 0
-        @(Get-ChildItem -LiteralPath $to -Recurse -File).Count | Should -Be 1
+        # the copy, and the report beside it
+        @(Get-ChildItem -LiteralPath $to -Recurse -File | ForEach-Object Name | Sort-Object) | Should -Be @('damaged.pst', 'pst-repair.csv')
+        $r.ReportPath | Should -Be (Join-Path $to 'pst-repair.csv')
+        Get-States (Read-FolderReport $r.ReportPath) | Should -Be (Get-States $r.Files)
         (Get-FileHash -LiteralPath (Join-Path $dir 'user2\damaged.pst')).Hash | Should -Be $hash
         $written = (Get-Item -LiteralPath $copy).LastWriteTimeUtc
         $again = Repair-MbtPstFolder -Path $dir -Destination $to @reports -Confirm:$false 6>$null
         ($again.Files | Where-Object File -Like '*damaged.pst').State | Should -Be 'Repaired'
         (Get-Item -LiteralPath $copy).LastWriteTimeUtc | Should -Be $written
+        # another check report: the copy is still known, its own report says it
+        $third = Repair-MbtPstFolder -Path $dir -Destination $to -CheckReportPath (Join-Path $TestDrive 'repair-rep2\pst-check.csv') -Confirm:$false 6>$null
+        ($third.Files | Where-Object File -Like '*damaged.pst').State | Should -Be 'Repaired'
+        (Get-Item -LiteralPath $copy).LastWriteTimeUtc | Should -Be $written
         { Repair-MbtPstFolder -Path $dir -Destination (Join-Path $dir 'out') @reports -Confirm:$false 6>$null } | Should -Throw '-Destination must be outside the folder*'
+    }
+    It 'never replaces a file of the destination that a repair did not write, and keeps the lines of another folder in the report' {
+        $to = Join-Path $TestDrive 'shared-out'; $null = New-Item -ItemType Directory -Force -Path (Join-Path $to 'user2')
+        $mine = Join-Path $to 'user2\damaged.pst'
+        [IO.File]::WriteAllText($mine, 'another file')
+        $first = New-MixedFolder 'shared-a'; $second = New-MixedFolder 'shared-b'
+        Remove-Item -LiteralPath (Join-Path $first 'text.pst'), (Join-Path $second 'text.pst')
+        # one is older than the damaged file, the other one more recent: neither is touched
+        foreach ($day in -3, 3) {
+            [IO.File]::SetLastWriteTimeUtc($mine, [datetime]::UtcNow.AddDays($day))
+            $r = Repair-MbtPstFolder -Path $first -Destination $to -CheckReportPath (Join-Path $TestDrive 'shared-a.csv') -Confirm:$false 6>$null
+            $row = $r.Files | Where-Object File -Like '*damaged.pst'
+            $row.State | Should -Be 'NotRepaired'; $row.Detail | Should -BeLike '*not replaced*'; $r.ExitCode | Should -Be 1
+            [IO.File]::ReadAllText($mine) | Should -Be 'another file'
+        }
+        Remove-Item -LiteralPath $mine
+        ((Repair-MbtPstFolder -Path $first -Destination $to -CheckReportPath (Join-Path $TestDrive 'shared-a.csv') -Confirm:$false 6>$null).Files | Where-Object File -Like '*damaged.pst').State | Should -Be 'Repaired'
+        $hash = (Get-FileHash -LiteralPath $mine).Hash
+        # the same name in another folder: the copy of the first one stays
+        ((Repair-MbtPstFolder -Path $second -Destination $to -CheckReportPath (Join-Path $TestDrive 'shared-b.csv') -Confirm:$false 6>$null).Files | Where-Object File -Like '*damaged.pst').State | Should -Be 'NotRepaired'
+        (Get-FileHash -LiteralPath $mine).Hash | Should -Be $hash
+        $rows = @(Read-FolderReport (Join-Path $to 'pst-repair.csv') | Where-Object File -Like '*damaged.pst')
+        ($rows | Where-Object File -Like "$first\*").State | Should -Be 'Repaired'
+        ($rows | Where-Object File -Like "$second\*").State | Should -Be 'NotRepaired'
+    }
+    It 'writes its reports for the Excel of the user, and goes on with one written the other way' {
+        InModuleScope MailboxTransfer -Parameters @{ Dir = (New-MixedFolder 'signs'); Work = $TestDrive } {
+            param($Dir, $Work)
+            $check = Join-Path $Work 'signs.csv'; $to = Join-Path $Work 'signs-out'
+            foreach ($sign in ',', ';') {
+                Mock Get-MbtListSeparator { $sign }.GetNewClosure()
+                $r = Repair-MbtPstFolder -Path $Dir -Destination $to -CheckReportPath $check -Confirm:$false 6>$null
+                @($r.Files).Count | Should -Be 5
+                (Get-Content -LiteralPath $check -TotalCount 1) | Should -BeLike "`"State`"$sign`"File`"*"
+                # the report of the copies keeps the sign it began with
+                (Get-Content -LiteralPath $r.ReportPath -TotalCount 1) | Should -BeLike '"State","File"*'
+                @(Import-Csv -LiteralPath $r.ReportPath).Count | Should -Be 5
+            }
+        }
+    }
+    It 'says before it reads the files that a report is open in another program' {
+        $dir = New-MixedFolder 'held'; $to = Join-Path $TestDrive 'held-out'; $check = Join-Path $TestDrive 'held.csv'
+        $null = Repair-MbtPstFolder -Path $dir -Destination $to -CheckReportPath $check -Confirm:$false 6>$null
+        foreach ($file in $check, (Join-Path $to 'pst-repair.csv')) {
+            $held = Lock-File $file
+            try { { Repair-MbtPstFolder -Path $dir -Destination $to -CheckReportPath $check -Confirm:$false 6>$null } | Should -Throw 'The list of the files cannot be written: *Excel*' } finally { $held.Dispose() }
+        }
+    }
+    It 'counts the files of a folder without opening one' {
+        $dir = New-MixedFolder 'counted'
+        $held = Lock-File (Join-Path $dir 'user2\open.pst')
+        try { $r = Measure-MbtPstFolder -Path $dir } finally { $held.Dispose() }
+        $sizes = Get-ChildItem -LiteralPath $dir -Recurse -File | Measure-Object -Property Length -Sum -Maximum
+        $r.Files | Should -Be 5; $r.Bytes | Should -Be $sizes.Sum; $r.LargestBytes | Should -Be $sizes.Maximum; @($r.Unread).Count | Should -Be 0
+        $empty = Join-Path $TestDrive 'counted-empty'; $null = New-Item -ItemType Directory -Path $empty
+        (Measure-MbtPstFolder -Path $empty).Files | Should -Be 0
+        { Measure-MbtPstFolder -Path (Join-Path $TestDrive 'not-there') } | Should -Throw
     }
     It 'a repair needs the size of the file and 1 GB more on the disk of the copy' {
         $free = [MailboxTransfer.PstFileAccess]::FreeSpace($TestDrive)
@@ -310,6 +376,24 @@ Describe 'CheckPst and RepairPst on a folder, through Invoke-MailboxTransfer.ps1
         $result.counts.report | Should -Exist
         @($x.Events | Where-Object { $_.e -eq 'item' -and $_.state -eq 'left-out' }).Count | Should -Be 3
         $x.Output | Should -Match '5 file\(s\): 2 ready to import, 2 to repair'
+        $x.Output | Should -Match 'CheckPst finished, some files are not ready to import'
+        $x.Output | Should -Match 'Checks every PST file of a folder'
+        $x.Output | Should -Match 'Repair the damaged files: -Mode RepairPst'
+        $x.Output | Should -Not -Match 'failed|before the end'
+        # the same error in several places of a file is told once
+        foreach ($i in $x.Events | Where-Object { $_.e -eq 'item' }) { $codes = [regex]::Matches($i.msg, '\b[A-Z]+-[A-Z]+\b').Value; @($codes).Count | Should -Be @($codes | Select-Object -Unique).Count }
+    }
+    It 'CheckPst of one file: the title says how the check ended, not that the job failed or stopped' -ForEach @(
+        @{ Reason = 'errors'; Damage = 'flip-message'; Exit = 1; Title = 'CheckPst finished, the file has errors' }
+        @{ Reason = 'warnings'; Damage = 'unique'; Exit = 2; Title = 'CheckPst finished, warnings only' }
+    ) {
+        $dir = Join-Path $TestDrive "entry-one-$Reason"; $null = New-Item -ItemType Directory -Path $dir
+        $pst = New-DamagedPst (New-TestPst $dir 'good') $dir $Damage
+        $x = Invoke-Entry @('-Mode', 'CheckPst', '-Path', $pst) (Join-Path $dir 'work')
+        $x.Exit | Should -Be $Exit
+        $x.Events[-1].reason | Should -Be $Reason
+        $x.Output | Should -Match $Title
+        $x.Output | Should -Not -Match 'CheckPst failed|before the end|run the same command again'
     }
     It 'RepairPst: the copies in the destination, exit 1 while a file has no usable copy, 0 when all have' {
         $dir = New-MixedFolder 'entry-repair'
@@ -320,6 +404,10 @@ Describe 'CheckPst and RepairPst on a folder, through Invoke-MailboxTransfer.ps1
         $x.Output | Should -Match 'RepairPst finished, some items or files were left out'
         $x.Output | Should -Match 'exit code 1 - done, except what could not be read or was refused'
         Join-Path $to 'user2\damaged.pst' | Should -Exist
+        $x.Events[-1].counts.report | Should -Be (Join-Path $to 'pst-repair.csv')
+        # a damaged file is told while the files are checked, and told again once it is repaired
+        @($x.Events | Where-Object { $_.e -eq 'item' -and $_.key -like '*damaged.pst' } | ForEach-Object state) | Should -Be @('left-out', 'repaired')
+        @($x.Events | Where-Object { $_.e -eq 'item' -and $_.key -like '*old.pst' } | ForEach-Object detail) | Should -Be @('OldFormat')
         Remove-Item -LiteralPath (Join-Path $dir 'old.pst'), (Join-Path $dir 'text.pst')
         $x = Invoke-Entry @('-Mode', 'RepairPst', '-Path', $dir, '-Destination', $to) $work
         $x.Exit | Should -Be 0

@@ -153,7 +153,7 @@ function Add-MbtGuiEvent {
             $key = [string](Get-MbtGuiProp $Event 'key')
             $stepId = [string](Get-MbtGuiProp $Event 'step')
             $state = [string](Get-MbtGuiProp $Event 'state' 'running')
-            $tone = switch ($state) { { $_ -in 'done', 'ok' } { 'ok' } { $_ -in 'running', 'run', 'sending' } { 'run' } { $_ -in 'check', 'checking', 'warn', 'warning', 'partial', 'notready', 'not-ready', 'refused', 'left-out', 'decision' } { 'warn' } { $_ -in 'failed', 'bad', 'error', 'lost' } { 'bad' } default { 'wait' } }
+            $tone = switch ($state) { { $_ -in 'done', 'ok', 'repaired' } { 'ok' } { $_ -in 'running', 'run', 'sending' } { 'run' } { $_ -in 'check', 'checking', 'warn', 'warning', 'partial', 'notready', 'not-ready', 'refused', 'left-out', 'decision' } { 'warn' } { $_ -in 'failed', 'bad', 'error', 'lost' } { 'bad' } default { 'wait' } }
             $list = $Run.Objects; if ($kind -eq 'item') { $list = $Run.Items }
             $o = $null
             foreach ($x in $list) { if ($x.Key -eq $key -and $x.Step -eq $stepId) { $o = $x } }
@@ -213,10 +213,11 @@ function Add-MbtGuiEvent {
             $Run.Result = @{ Exit = $exit; Complete = [bool](Get-MbtGuiProp $Event 'complete' ($exit -eq 0)); Counts = Get-MbtGuiProp $Event 'counts' $null; Next = [string](Get-MbtGuiProp $Event 'next'); Reason = [string](Get-MbtGuiProp $Event 'reason') }
             $Run.State = switch ($exit) {
                 0 { 'complete' }
-                2 { if ($Run.StopRequested) { 'stopped' } else { 'partial' } }
+                # small problems only (a check), or errors that remain in the copy (a repair): the work is done
+                2 { switch ($Run.Result.Reason) { 'warnings' { 'complete' } 'errors-remain' { 'refused' } default { if ($Run.StopRequested) { 'stopped' } else { 'partial' } } } }
                 3 { 'decision-final' }
                 # finished, but some items were refused for good or some files were left out: not an error
-                1 { if ($Run.Result.Reason -in 'refused-items', 'refused-files', 'damaged-items') { 'refused' } else { 'error' } }
+                1 { if ($Run.Result.Reason -in 'refused-items', 'refused-files', 'damaged-items', 'errors') { 'refused' } else { 'error' } }
                 default { 'error' }
             }
             if ($Run.Result.Reason -eq 'signin-required') { $Run.State = 'partial' }
@@ -403,6 +404,7 @@ function Get-MbtGuiEta {
     $mean = ($good | Measure-Object -Property GiBPerHour -Average).Average
     $basis = ('Based on the last {0} minutes: {1} GiB per hour.' -f ($good.Count * 5), ([math]::Round($mean, 1)).ToString([cultureinfo]::InvariantCulture))
     if ($Task -eq 'import') { $basis += ' Microsoft limits how fast one mailbox accepts items; we cannot go faster.' }
+    elseif ($Task -eq 'repair') { $basis += ' It depends on the disk, or on the network when the files are on a server.' }
     else { $basis += ' It varies with Microsoft''s load.' }
     [pscustomobject]@{ State = 'ready'; Text = "About $mid left$range"; Basis = $basis }
 }

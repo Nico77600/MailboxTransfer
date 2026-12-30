@@ -12,10 +12,13 @@
         Read-MbtBatchCsv         reads and checks the whole CSV of an export before anything starts; every problem is returned, not the first only
         Read-MbtImportBatchCsv   the same for the CSV of an import (-Mode Import, ImportPst, ImportEml)
         Read-MbtCopyBatchCsv     the same for the CSV of a copy (-Mode Copy): one line for each source mailbox location and target mailbox location
+        Save-MbtMailboxList      writes the CSV of an export or of an import: the columns to fill in, with or without lines
+        New-MbtImportList        writes the CSV of an import of PST files from a folder that holds one subfolder, or one file, for each person
         Read-MbtBatch            batch.json of a batch folder
         Invoke-MbtBatch          runs the rows, 1 to 4 mailboxes at a time; returns the counts and the exit code
         Write-MbtBatchReport     <batch folder>\report.html
         Get-MbtBatchList         the batches of a work folder with their counts (the console lists them)
+        Get-MbtBatchProgress     each line of a batch and how far its job is (the console shows them)
         Get-MbtBatchProtection   the jobs and batches that the retention of the job folders must keep
 
     An import batch runs the rows that write into different mailboxes side by side and never two rows that write into the same mailbox location, or read the same source, at the same time. A batch of copies
@@ -80,6 +83,20 @@ function Test-MbtBatchFileName {
 #endregion
 
 #region The CSV ---------------------------------------------------------------------------------
+
+function Read-MbtBatchText {
+    <# The text of a CSV file, also while Excel has it open: UTF-8 with or without BOM, UTF-16 with BOM, else the ANSI code page of Windows (what Excel writes when "CSV UTF-8" is not chosen). #>
+    param([Parameter(Mandatory)][string]$Path)
+    $file = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try {
+        $reader = [IO.StreamReader]::new($file, [Text.UTF8Encoding]::new($false, $true), $true)
+        try { return $reader.ReadToEnd() }
+        catch [Text.DecoderFallbackException] {
+            [void]$file.Seek(0, [IO.SeekOrigin]::Begin)
+            return [IO.StreamReader]::new($file, [Text.Encoding]::GetEncoding(0)).ReadToEnd()
+        }
+    } finally { $file.Dispose() }
+}
 
 function ConvertFrom-MbtBatchCsvText {
     <# CSV text as records (Line = the line where the record starts, Fields). The delimiter is the one, comma or semicolon, that the first line holds most of; a field may be quoted. Blank lines are left out. #>
@@ -180,10 +197,7 @@ function Read-MbtBatchCsv {
     $delimiter = ','
     if (-not [IO.File]::Exists($Path)) { $problems.Add("The CSV file was not found: $Path"); return (& $result) }
     $text = $null
-    try {
-        $reader = [IO.StreamReader]::new($Path, [Text.UTF8Encoding]::new($false), $true)
-        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
+    try { $text = Read-MbtBatchText -Path $Path } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
     $csv = ConvertFrom-MbtBatchCsvText $text
     $delimiter = $csv.Delimiter
     $csvFolder = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
@@ -380,10 +394,7 @@ function Read-MbtImportBatchCsv {
     $result = { [pscustomobject]@{ Rows = $rows.ToArray(); Problems = $problems.ToArray(); Delimiter = $delimiter } }
     if (-not [IO.File]::Exists($Path)) { $problems.Add("The CSV file was not found: $Path"); return (& $result) }
     $text = $null
-    try {
-        $reader = [IO.StreamReader]::new($Path, [Text.UTF8Encoding]::new($false), $true)
-        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
+    try { $text = Read-MbtBatchText -Path $Path } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
     $csv = ConvertFrom-MbtBatchCsvText $text
     $delimiter = $csv.Delimiter
     $csvFolder = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
@@ -484,6 +495,94 @@ function Read-MbtImportBatchCsv {
 
 #endregion
 
+#region Making a list ----------------------------------------------------------------------------
+
+$script:MbtBatchListColumns = @{
+    Export = @('UserPrincipalName', 'Location', 'OutputPst', 'Notes')
+    Import = @('Mailbox', 'Source', 'Location', 'TargetRoot', 'Notes')
+}
+
+function Get-MbtListSeparator {
+    <# The character that separates the columns of a CSV file for the Excel of this user: the list separator of Windows when it is a comma or a semicolon (the two that are read back), else a semicolon. #>
+    $sign = ''
+    try { $sign = [string](Get-ItemPropertyValue -LiteralPath 'HKCU:\Control Panel\International' -Name sList -ErrorAction Stop) } catch { Write-Verbose "list separator: $_" }
+    if ($sign -in ',', ';') { return $sign }
+    return ';'
+}
+
+function Save-MbtMailboxList {
+    <#
+    .SYNOPSIS
+        Writes the CSV file of an export (-Mode Export) or of an import (the other modes) of a list of mailboxes: the line that names the columns, then one line for each -Row.
+    .DESCRIPTION
+        Without -Row the file holds the names of the columns only, ready to be filled in. A row is a hashtable: its keys are names of columns, a column that is not there stays empty. UTF-8 with BOM, separated
+        the way the Excel of this user expects it. A file that exists is not overwritten. Returns the path.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][ValidateSet('Export', 'Import', 'ImportPst', 'ImportEml')][string]$Mode,
+        [hashtable[]]$Row = @(),
+        [ValidateSet(',', ';')][string]$Separator = (Get-MbtListSeparator)
+    )
+    $columns = $script:MbtBatchListColumns[$(if ($Mode -eq 'Export') { 'Export' } else { 'Import' })]
+    $quote = { param([string]$text) if ($text -match '[",;\r\n]') { '"' + $text.Replace('"', '""') + '"' } else { $text } }
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add($columns -join $Separator)
+    foreach ($r in $Row) { $lines.Add((@(foreach ($c in $columns) { & $quote ([string]$r[$c]) }) -join $Separator)) }
+    $full = [IO.Path]::GetFullPath($Path)
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($full))
+    $file = [IO.FileStream]::new($full, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    $writer = [IO.StreamWriter]::new($file, [Text.UTF8Encoding]::new($true))
+    try { foreach ($l in $lines) { $writer.WriteLine($l) } } finally { $writer.Dispose() }
+    return $full
+}
+
+function ConvertTo-MbtListMailbox {
+    <# The mailbox a folder or a file is named after: the address its name starts with, or its name completed with -Domain; empty when the name says neither. #>
+    param([Parameter(Mandatory)][string]$Name, [string]$Domain)
+    if ($Name -match '^([^@\s,;"<>]+@(?:[A-Za-z0-9-]+\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,}))(?:[\s_(-].*)?$') { return $Matches[1] }
+    $end = ([string]$Domain).Trim().TrimStart('@')
+    if ($end -and $Name -match '^[\w!#$%&''*+/=?^`{|}~.-]+$') { return "$Name@$end" }
+    return ''
+}
+
+function New-MbtImportList {
+    <#
+    .SYNOPSIS
+        Makes the list of an import of PST files from a folder that holds one subfolder, or one file, for each person.
+    .DESCRIPTION
+        Every folder below -Path that holds .pst files is one line; the mailbox comes from the name of the first subfolder. Every .pst file directly in -Path is one line; the mailbox comes from its name, and
+        the parts of a split PST are one line. A name that is an address (alex@contoso.com) is the mailbox; -Domain completes the others (alex gives alex@contoso.com). A line whose mailbox is not known is
+        written with an empty Mailbox, to be filled in. The PST files are not opened. Returns Path, Lines, Named (the lines that have a mailbox) and Unread (the folders that could not be read).
+    .PARAMETER Destination
+        The CSV file to write (it must not exist).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Destination, [string]$Domain)
+    Set-StrictMode -Version Latest
+    Initialize-MbtEngine
+    $root = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $Path).ProviderPath)
+    $unread = [Collections.Generic.List[string]]::new()
+    $files = @(Get-MbtPstFolderFile -Path $root -Unread $unread)
+    if (-not $files.Count) { throw "No .pst file in the folder $root nor in its subfolders." }
+    $rows = [Collections.Generic.List[hashtable]]::new()
+    $folders = @($files | ForEach-Object DirectoryName | Sort-Object -Unique)
+    foreach ($folder in $folders) {
+        if ($folder -ieq $root) { continue }
+        $person = [IO.Path]::GetRelativePath($root, $folder).Split('\')[0]
+        $rows.Add(@{ Mailbox = (ConvertTo-MbtListMailbox -Name $person -Domain $Domain); Source = $folder })
+    }
+    foreach ($f in @($files | Where-Object DirectoryName -IEQ $root | Sort-Object Name)) {
+        if (([MailboxTransfer.PstImportFiles]::PartsOf($f.FullName))[0] -ine $f.FullName) { continue }
+        $rows.Add(@{ Mailbox = (ConvertTo-MbtListMailbox -Name $f.BaseName -Domain $Domain); Source = $f.FullName })
+    }
+    $written = Save-MbtMailboxList -Path $Destination -Mode ImportPst -Row $rows.ToArray()
+    [pscustomobject]@{ Path = $written; Lines = $rows.Count; Named = @($rows | Where-Object { $_.Mailbox }).Count; Unread = $unread.ToArray() }
+}
+
+#endregion
+
 #region The CSV of a copy ------------------------------------------------------------------------
 
 function Read-MbtCopyBatchCsv {
@@ -523,10 +622,7 @@ function Read-MbtCopyBatchCsv {
     $result = { [pscustomobject]@{ Rows = $rows.ToArray(); Problems = $problems.ToArray(); Delimiter = $delimiter } }
     if (-not [IO.File]::Exists($Path)) { $problems.Add("The CSV file was not found: $Path"); return (& $result) }
     $text = $null
-    try {
-        $reader = [IO.StreamReader]::new($Path, [Text.UTF8Encoding]::new($false), $true)
-        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
+    try { $text = Read-MbtBatchText -Path $Path } catch { $problems.Add("The CSV file cannot be read ($Path): $($_.Exception.Message)"); return (& $result) }
     $csv = ConvertFrom-MbtBatchCsvText $text
     $delimiter = $csv.Delimiter
     $csvFolder = Split-Path ([IO.Path]::GetFullPath($Path)) -Parent
@@ -817,12 +913,91 @@ function Get-MbtBatchList {
         $counts = Get-MbtBatchCount $b
         $report = [IO.Path]::Combine($d, 'report.html')
         [pscustomobject]@{
+            Alive = (Test-MbtBatchAlive -Folder $d)
             Id = [string]$b.id; Mode = (Get-MbtBatchMode $b); State = (Get-MbtBatchState $b); Created = [string]$b.created; Updated = [string]$b.updated; Folder = $d
             Total = $counts.Total; Complete = $counts.Complete; Partial = $counts.Partial; Failed = $counts.Failed; Pending = $counts.Pending; Running = $counts.Running
             Report = $(if ([IO.File]::Exists($report)) { $report } else { '' }); Jobs = @($b.rows | ForEach-Object { [string]$_.job } | Where-Object { $_ })
         }
     }
     return @($list | Sort-Object Updated -Descending | Select-Object -First $Limit)
+}
+
+function Test-MbtBatchAlive {
+    <# True while a command runs the batch: it holds batch.lock. #>
+    param([Parameter(Mandatory)][string]$Folder)
+    $file = [IO.Path]::Combine($Folder, 'batch.lock')
+    if (-not [IO.File]::Exists($file)) { return $false }
+    try { [IO.FileStream]::new($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite).Dispose(); return $false }
+    catch [IO.IOException] { return $true }
+    catch { return $false }
+}
+
+function Get-MbtBatchRowAdvice {
+    <# What to know about a line that is not complete, and what to do, in the words of somebody who follows the batch in the console; empty when there is nothing to say. #>
+    param([Parameter(Mandatory)]$Row, [bool]$Interrupted)
+    if ($Interrupted) { return 'It was interrupted before the end. Continue does only what is left.' }
+    $reason = [string]$Row['reason']; $message = [string]$Row['message']
+    if ([string]$Row['state'] -eq 'partial') {
+        $wait = Get-MbtWaitText -Reason $reason -NoParameter
+        if ($wait) { return "$($wait.Title). $($wait.Sentence) $($wait.Next)" }
+        if ($reason -eq 'signin-required') { return 'The sign-in has expired. Press Continue and sign in again.' }
+        if ([string]$Row['exit'] -eq '3') { return 'The answer for some items was lost: they may be in the mailbox. Continue looks for them first, then does what is left.' }
+        return 'It was stopped before the end. Continue does only what is left.'
+    }
+    if ([string]$Row['state'] -ne 'failed') { return '' }
+    switch ($reason) {
+        'refused-items' { return 'Finished, but Microsoft refused some items for good. The report lists them.' }
+        'damaged-items' { return 'Finished, but some messages of a damaged PST could not be read. The report lists them.' }
+        'refused-files' { return 'Finished, but some PST files were left out. The report lists them and says what to do.' }
+    }
+    if ($message) { return $message.Substring(0, 1).ToUpperInvariant() + $message.Substring(1) }
+    return 'It failed without a message. Its report may say more.'
+}
+
+function Get-MbtBatchProgress {
+    <#
+    .SYNOPSIS
+        The lines of a batch, each with how far its job is; the files of the batch and of its jobs are only read.
+    .DESCRIPTION
+        Returns $null while the batch has no batch.json, else Id, Mode, State, Updated (UTC), Csv, Parallel, SignInUser (the account of a delegated sign-in, else empty), Counts and Rows: Line, Name (the mailbox), Detail (what
+        is read, or written), Place, Job, State (waiting, running, complete, partial, failed), Text (the state in words), Message (what to know and what to do) and Percent (-1 when it is not known). -Ended: no command
+        runs the batch any more, so a line left as running was interrupted.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$WorkFolder, [Parameter(Mandatory)][string]$Name, [switch]$Ended)
+    Set-StrictMode -Version Latest
+    $folder = Find-MbtBatchFolder -WorkFolder $WorkFolder -Name $Name
+    $batch = if ($folder) { Read-MbtBatch -Folder $folder } else { $null }
+    if ($null -eq $batch) { return $null }
+    $mode = Get-MbtBatchMode $batch
+    $rows = foreach ($r in @($batch.rows)) {
+        $detail = switch ($mode) { 'Export' { if ([string]$r['output']) { [string]$r['output'] } else { [string]$r['store'] } } 'Copy' { "from $($r['sourceUpn']) ($($r['sourceLocation']))" } default { [string]$r['source'] } }
+        $state = [string]$r.state; $text = ''; $percent = -1.0
+        $items = $(if ($null -ne $r['done']) { '{0} item{1}{2}' -f (Format-MbtNumber $r['done']), $(if ([long]$r['done'] -eq 1) { '' } else { 's' }), $(if ($r['bytes']) { ', ' + (Format-MbtBytes $r['bytes']) }) })
+        switch ($state) {
+            'complete' { $text = if ($items) { $items } else { 'complete' }; $percent = 100 }
+            'failed' { $text = if ($items) { $items } else { 'failed' } }
+            'partial' { $text = if ($items) { "not finished, $items" } else { 'not finished' } }
+            'running' {
+                if ($Ended) { $state = 'partial'; $text = 'interrupted' }
+                else {
+                    $status = $null
+                    if ([string]$r.job) { try { $status = Read-MbtJsonFile -Path ([IO.Path]::Combine($WorkFolder, 'jobs', [string]$r.job, 'status.json')) -AsHashtable } catch { Write-Verbose "status: $_" } }
+                    $step = if ($status -and $status.Contains('step')) { $status.step } else { $null }
+                    $text = if ($step -and [string](Get-MbtJobField $step 'title')) { [string](Get-MbtJobField $step 'title') } else { 'starting' }
+                    $done = [long](Get-MbtJobField $step 'done' -1); $total = [long](Get-MbtJobField $step 'total' -1)
+                    if ($done -ge 0 -and $total -gt 0) { $percent = [math]::Min(100, [math]::Floor(100.0 * $done / $total)); $text += ' {0}%' -f [int]$percent }
+                }
+            }
+            default { $state = 'waiting'; $text = 'waiting' }
+        }
+        [pscustomobject]@{ Line = [int]$r.line; Name = [string]$r.upn; Detail = $detail; Place = [string]$r.location; Job = [string]$r.job; State = $state; Text = $text; Message = (Get-MbtBatchRowAdvice -Row $r -Interrupted:($text -eq 'interrupted')); Percent = [double]$percent }
+    }
+    [pscustomobject]@{
+        Id = [string]$batch.id; Mode = $mode; State = (Get-MbtBatchState $batch); Csv = [string]$batch['csv']
+        Updated = [datetime]::Parse([string]$batch['updated'], [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'); Parallel = [int]$(if ($batch['parallel']) { $batch['parallel'] } else { 1 })
+        SignInUser = [string](Get-MbtJobField $batch['options'] 'SignInUser' ''); Counts = (Get-MbtBatchCount $batch); Rows = @($rows)
+    }
 }
 
 function Get-MbtBatchProtection {

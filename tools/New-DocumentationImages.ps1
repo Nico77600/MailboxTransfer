@@ -85,6 +85,8 @@ $screens = [ordered]@{
     DoneImportDecision = 'console-done-import-decision'; DoneImportError = 'console-done-import-error'
     RepairFromDamaged = 'console-repair-from-damaged'; RepairFromClean = 'console-repair-from-clean'; RepairTo = 'console-repair-to'
     RepairPlan = 'console-verify-repair'; DoneRepair = 'console-repair-done'; Open = 'console-open'
+    RepairFolderFrom = 'console-repair-folder-from'; RunRepairFolder = 'console-run-repair-folder'; DoneCheckFolder = 'console-done-check-folder'; DoneRepairFolder = 'console-repair-folder-done'
+    ManyFrom = 'console-many-from'; ManyFromProblems = 'console-many-from-problems'; ManyFromExport = 'console-many-from-export'; ManyTo = 'console-many-to'; ManyPlan = 'console-verify-many'; RunMany = 'console-run-many'; DoneMany = 'console-done-many'
     ExportPlanChecking = 'console-verify-export-checking'; RunExportPreparing = 'console-run-export-preparing'
     ExportFromPeriodOpen = 'console-from-period'; ExportPlanPeriod = 'console-verify-export-period'
     CopyMailboxFrom = 'console-copy-from'; CopyMailboxTo = 'console-copy-to'; CopyMailboxPlan = 'console-verify-copy'; CopyMailboxPlanTicked = 'console-verify-copy-ticked'
@@ -101,7 +103,7 @@ $screens = [ordered]@{
 $callouts = @{
     Setup = @(@(1, 16, 240), @(2, 592, 240), @(3, 16, 506), @(4, 1252, 913))
     SetupApplication = @(@(1, 16, 240), @(2, 592, 240), @(3, 16, 506), @(4, 1252, 913))
-    TaskWhat = @(@(1, 50, 116), @(2, 16, 214), @(3, 16, 396), @(4, 866, 396))
+    TaskWhat = @(@(1, 50, 116), @(2, 16, 214), @(3, 16, 532), @(4, 866, 532))
     ExportFromSignedOut = @(@(1, 16, 442), @(2, 30, 515), @(3, 30, 667))
     ExportFromCode = @(@(1, 16, 442), @(2, 16, 582))
     ExportFrom = @(@(1, 16, 442), @(2, 16, 684), @(3, 460, 270), @(4, 1194, 270), @(5, 16, 830), @(6, 440, 838), @(7, 446, 234))
@@ -116,7 +118,8 @@ $callouts = @{
     ExportPlan = @(@(1, 16, 190), @(2, 16, 386), @(3, 562, 182), @(4, 16, 643), @(5, 1252, 913))
     RunExport = @(@(1, 16, 178), @(2, 16, 334), @(3, 290, 334), @(4, 1146, 334), @(5, 16, 913), @(6, 30, 487))
     RunImportDecision = @(@(1, 16, 330), @(2, 30, 381), @(3, 16, 913))
-    RepairFromDamaged = @(@(1, 16, 239), @(2, 460, 239), @(3, 1252, 913))
+    RepairFromDamaged = @(@(1, 16, 418), @(2, 460, 239), @(3, 1252, 913))
+    ManyFrom = @(@(1, 16, 239), @(2, 16, 582), @(3, 442, 239))
     ImportFrom = @(@(1, 16, 215), @(2, 434, 215))
     ImportTo = @(@(1, 16, 226), @(2, 16, 424), @(3, 442, 424))
     RepairTo = @(,@(1, 16, 226))
@@ -296,21 +299,21 @@ $drawings['readme-why'] = @{ W = 1280; H = 400; Draw = {
         [void](Add-Text 'Made for the big, boring, long job: 50 GB, a night, a PC that may sleep.' 80 330 22 'text2' 'Normal' 1120 'Center')
     } }
 
-$drawings['readme-tasks'] = @{ W = 1280; H = 380; Draw = {
-        Add-Rect 0 0 1280 380 'bg' '' 0
+$drawings['readme-tasks'] = @{ W = 1280; H = 480; Draw = {
+        Add-Rect 0 0 1280 480 'bg' '' 0
         $tasks = @(@(0xE896, 'Browse and export', 'Look inside a mailbox, tick what to keep, save it as PST files, EML files or an export store.', 'Reads only', 'ok'),
             @(0xE898, 'Import', 'Put a PST file, an export store or EML files into a mailbox. Items are added, never replaced.', 'Adds to a mailbox', 'warn'),
+            @(0xE716, 'Many mailboxes', 'Import into a whole list of mailboxes, or export it. Several work at the same time.', 'Import adds, export reads', 'warn'),
             @(0xE724, 'Copy to another mailbox', 'Read a mailbox into a store on this PC, then add it to another mailbox. One task, resumable.', 'Adds to a mailbox', 'warn'),
             @(0xE90F, 'Check and repair a PST', 'Test a PST. If it is damaged, write a repaired copy. The original is never changed.', 'Local files only', 'ok'),
             @(0xE838, 'Open an export or a PST', 'Read a PST or an export store like a mailbox: folders, messages, attachments.', 'Reads only', 'ok'))
-        $x = 40
-        foreach ($t in $tasks) {
-            Add-Card $x 40 232 300
-            Add-Tile $t[0] ($x + 18) 62 52
-            [void](Add-Text $t[1] ($x + 18) 130 17 'text' 'SemiBold' 212)
-            [void](Add-Text $t[2] ($x + 18) 162 15 'text2' 'Normal' 206)
-            if ($t[4] -eq 'ok') { [void](Add-Pill $t[3] ($x + 18) 290 'okBg' 'ok') } else { [void](Add-Pill $t[3] ($x + 18) 290 'warnBg' 'warn') }
-            $x += 242
+        for ($i = 0; $i -lt $tasks.Count; $i++) {
+            $t = $tasks[$i]; $x = 40 + ($i % 3) * 406; $y = 24 + [math]::Floor($i / 3) * 224
+            Add-Card $x $y 388 208
+            Add-Tile $t[0] ($x + 18) ($y + 16) 52
+            [void](Add-Text $t[1] ($x + 84) ($y + 30) 19 'text' 'SemiBold' 296)
+            [void](Add-Text $t[2] ($x + 18) ($y + 82) 16 'text2' 'Normal' 352)
+            if ($t[4] -eq 'ok') { [void](Add-Pill $t[3] ($x + 18) ($y + 160) 'okBg' 'ok') } else { [void](Add-Pill $t[3] ($x + 18) ($y + 160) 'warnBg' 'warn') }
         }
     } }
 

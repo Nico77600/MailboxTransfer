@@ -9,7 +9,7 @@ param([string]$Package, [string]$Work)
 Set-StrictMode -Version Latest
 [AppDomain]::CurrentDomain.SetData('MailboxTransfer.UnverifiedTreeWarned', $true)   # a source checkout has no PackageIntegrity.psd1: no warning in the output that the test reads
 $ErrorActionPreference = 'Stop'
-foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $Package "module\MailboxTransfer.Gui.$f.ps1") }
+foreach ($f in 'Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Fake', 'Engine', 'Scenarios') { . (Join-Path $Package "module\MailboxTransfer.Gui.$f.ps1") }
 $script:GuiRoot = $Package
 $script:Errors = [Collections.Generic.List[string]]::new()
 $script:Checks = [Collections.Generic.List[object]]::new()
@@ -710,12 +710,12 @@ foreach ($theme in 'Light', 'Dark') {
         $c = -not $g.S.Confirmed -and -not $g.C.Primary.IsEnabled
         $a -and $b -and $c }
     Check 'import: the default destination is a new folder' { (New-MbtGuiState -WorkFolder $Work).TgtMode -eq 'new' }
-    Check 'copy to another mailbox: the task card is on the Task page between Import and Check and repair, and leads to the From page of the browser' {
+    Check 'copy to another mailbox: the task card is on the Task page between Many mailboxes and Check and repair, and leads to the From page of the browser' {
         Reset-State; $g.S.Step = 1; $g.S.AuthMode = 'app'; $g.S.Sel = 'mailcopy'; Show-MbtGuiPage; Measure-Window $window
         $seen = Find-Text $g.C.Page.Content 'Copy to another mailbox'
         $names = @($script:Tasks.Keys | Where-Object { -not (Get-MbtGuiProp $script:Tasks[$_] 'Hidden') })
         & $g.PrimaryAction
-        $seen -and ($names -join ',') -eq 'export,import,mailcopy,repair,open' -and $g.S.Task -eq 'mailcopy' -and (Get-MbtGuiScreen) -eq 'exFrom' }
+        $seen -and ($names -join ',') -eq 'export,import,many,mailcopy,repair,open' -and $g.S.Task -eq 'mailcopy' -and (Get-MbtGuiScreen) -eq 'exFrom' }
     Check 'copy to another mailbox: the task of the PST copy is not confused with it: hidden, its own flow and its own name' {
         ($script:Flows.copy -join ',') -eq 'setup,start,opFrom,cpTo,cpPlan,run,done' -and $script:Tasks.copy.Hidden -and $script:Tasks.copy.Title -eq 'Copy part of a PST' -and $script:Tasks.mailcopy.Title -eq 'Copy to another mailbox' -and ($script:Flows.mailcopy -join ',') -eq 'setup,start,exFrom,mcTo,mcPlan,run,done' }
     Check 'copy to another mailbox (From): ticks in the Primary, in the Archive or in both go on; nothing is refused, and the Archive is one place (no auxiliary archive anywhere on the page)' {
@@ -773,9 +773,9 @@ foreach ($theme in 'Light', 'Dark') {
         (Find-Text $g.C.Page.Content 'not done again') -and (Find-Text $g.C.Page.Content 'Continue') }
     Check 'what: as Me the page names your mailbox and offers Copy to another mailbox with the note that reading Microsoft 365 needs the application; as the application the note is gone' {
         Reset-State; $g.S.Step = 1; $g.S.Mailbox = 'adele.vance@contoso.com'; $g.S.Account = 'adele.vance@contoso.com'; $g.S.Sel = 'import'; Show-MbtGuiPage; Measure-Window $window
-        $me = (Find-Text $g.C.Page.Content 'your mailbox (adele.vance@contoso.com)') -and (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and (Find-Text $g.C.Page.Content 'a copy that reads Microsoft 365 needs the application sign-in') -and (Find-Text $g.C.Page.Content 'does not') -and @(Get-MbtGuiTaskKeys).Count -eq 5 -and (Find-Text $g.C.Page.Content 'Copy part')  -eq $false
+        $me = (Find-Text $g.C.Page.Content 'your mailbox (adele.vance@contoso.com)') -and (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and (Find-Text $g.C.Page.Content 'a copy that reads Microsoft 365 needs the application sign-in') -and (Find-Text $g.C.Page.Content 'does not') -and @(Get-MbtGuiTaskKeys).Count -eq 6 -and (Find-Text $g.C.Page.Content 'Copy part')  -eq $false
         $g.S.AuthMode = 'app'; Show-MbtGuiPage; Measure-Window $window
-        $app = (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and -not (Find-Text $g.C.Page.Content 'a copy that reads Microsoft 365 needs the application sign-in') -and @(Get-MbtGuiTaskKeys).Count -eq 5
+        $app = (Find-Text $g.C.Page.Content 'Copy to another mailbox') -and -not (Find-Text $g.C.Page.Content 'Not available now.') -and -not (Find-Text $g.C.Page.Content 'a copy that reads Microsoft 365 needs the application sign-in') -and @(Get-MbtGuiTaskKeys).Count -eq 6
         $me -and $app }
     Check 'what: a copy of the application stays in the list of jobs as Me, with the line that says it needs the application sign-in' {
         Reset-State; Set-MbtGuiScenario 'StartJobsMe'; Measure-Window $window
@@ -1063,7 +1063,8 @@ foreach ($theme in 'Light', 'Dark') {
         $p = $g.C.Page.Content
         (Find-Text $p 'Primary part') -and (Find-Text $p 'Archive part') -and (Find-Text $p 'Open the store') -and (Get-CommandLineText) -match '-TargetLayout' }
     Check 'repair: a damaged file offers a repair, a clean one does not' { Reset-State; Set-MbtGuiScenario 'RepairFromDamaged'; $a = $g.C.PrimaryLabel.Text; Reset-State; Set-MbtGuiScenario 'RepairFromClean'; $b = $g.C.PrimaryLabel.Text; $a -eq 'Repair into a new file' -and $b -eq 'Start a new task' }
-    Check 'repair: the destination is never the original and never AUX' { (Test-MbtGuiRepairDestination @{ RpDest = 'D:\a.pst'; RpPath = 'D:\a.pst' }) -match 'original' -and (Test-MbtGuiRepairDestination @{ RpDest = 'D:\aux.pst'; RpPath = 'D:\a.pst' }) -match 'AUX' }
+    Check 'repair: the destination is never the original and never AUX' { (Test-MbtGuiRepairDestination @{ RpKind = 'file'; RpDest = 'D:\a.pst'; RpPath = 'D:\a.pst' }) -match 'original' -and (Test-MbtGuiRepairDestination @{ RpKind = 'file'; RpDest = 'D:\aux.pst'; RpPath = 'D:\a.pst' }) -match 'AUX' }
+    Check 'repair of a folder: the copies go outside the folder that is checked' { (Test-MbtGuiRepairDestination @{ RpKind = 'folder'; RpDo = 'repair'; RpDest = 'D:\pst\out'; RpPath = 'D:\PST' }) -match 'outside' -and -not (Test-MbtGuiRepairDestination @{ RpKind = 'folder'; RpDo = 'repair'; RpDest = 'D:\pst-out'; RpPath = 'D:\PST' }) }
     Check 'closing without a job is allowed' { $e = [ComponentModel.CancelEventArgs]::new(); $g.Job = $null; Invoke-MbtGuiClosing $e; -not $e.Cancel }
     Check 'text sizes: in a shown window the stepper labels and the titles of the options are 14, and no text block falls back to the default size' {
         $w3 = New-MbtGuiWindow -Engine $engine -Theme Light -WorkFolder $Work -EntryScript $entry -Version '0.3.0'
@@ -1247,7 +1248,7 @@ foreach ($theme in 'Light', 'Dark') {
         $a -and $b -and $c }
     Check 'resume: a problem says why the job cannot be continued here and greys Continue' {
         Reset-State; Set-MbtGuiScenario 'ResumeExport'
-        $g.S.Resume.Info = $g.S.Resume.Info | Select-Object *; $g.S.Resume.Info.Problem = 'This job belongs to the batch Wave1. A batch is continued from the command line.'; Show-MbtGuiPage; Measure-Window $window
+        $g.S.Resume.Info = $g.S.Resume.Info | Select-Object *; $g.S.Resume.Info.Problem = 'This job belongs to the batch Wave1. Continue the batch, not one job of it.'; Show-MbtGuiPage; Measure-Window $window
         (Find-Text $g.C.Page.Content 'This job belongs to the batch Wave1') -and -not $g.C.Primary.IsEnabled -and -not (Find-Text $g.C.Page.Content 'Already done, and not done again') }
     Check 'the real engine adapter builds (no sign-in): capabilities, readiness, jobs' {
         $real = New-MbtGuiRealEngine -PackageRoot $Package -EntryScript (Join-Path $Package 'Invoke-MailboxTransfer.ps1') -WorkFolder $Work

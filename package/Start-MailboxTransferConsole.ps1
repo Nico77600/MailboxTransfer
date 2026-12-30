@@ -145,7 +145,7 @@ if (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityManifest) {
 $script:ConsoleVersion = '1.7.0'
 $packageRoot = $PSScriptRoot
 if ($DocScenario) { $Demo = $true }
-$modules = @('Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Engine')
+$modules = @('Core', 'Run', 'Jobs', 'Browse', 'State', 'Pages', 'Pages.Export', 'Pages.Run', 'Pages.Source', 'Pages.Many', 'Engine')
 # the demo data and the pages of the documentation are read only for -Demo and -DocScenario
 if ($Demo) { $modules += 'Fake', 'Scenarios' }
 foreach ($f in $modules) { . (Join-Path $packageRoot "module\MailboxTransfer.Gui.$f.ps1") }

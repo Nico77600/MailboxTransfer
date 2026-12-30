@@ -17,12 +17,13 @@ Set-StrictMode -Version Latest
 function Get-MbtGuiScenarioName {
     @('Start', 'StartImport', 'ExportFromSignedOut', 'ExportFromCode', 'ExportFrom', 'ExportTo', 'ExportPlan', 'RunExport', 'RunImport', 'RunImportSleep', 'RunImportDecision', 'RunImportStopped', 'RunRepair',
         'DoneExportComplete', 'DoneExportPartial', 'DoneExportError', 'ImportFrom', 'ImportTo', 'ImportPlan', 'DoneImportComplete', 'DoneImportPartial', 'DoneImportDecision', 'DoneImportError',
-        'RepairFromDamaged', 'RepairFromClean', 'RepairTo', 'RepairPlan', 'DoneRepair', 'Open',
+        'RepairFromDamaged', 'RepairFromClean', 'RepairTo', 'RepairPlan', 'DoneRepair', 'RepairFolderFrom', 'RepairFolderTo', 'RepairFolderToCheck', 'RepairFolderPlan', 'RunRepairFolder', 'DoneCheckFolder', 'DoneRepairFolder', 'DoneRepairFolderClean', 'DoneRepairErrors', 'Open',
         'ImportFromChoice', 'ImportPlanChoice', 'DoneImportRefused', 'OpenPreview', 'CopyTo', 'CopyPlan', 'DoneCopy', 'ExportPlanShared', 'Setup', 'SetupApplication', 'TaskWhat', 'ExportToMore', 'ExportPlanExpert', 'ImportPlanTicked', 'ImportPlanChanged', 'ExportPlanChecking', 'RunExportPreparing', 'ExportFromPeriod', 'ExportFromPeriodOpen', 'ExportPlanPeriod', 'RunExportPeriod', 'DoneExportPeriod',
         'CopyMailboxFrom', 'CopyMailboxTo', 'CopyMailboxPlan', 'CopyMailboxPlanTicked', 'RunCopyMailboxReading', 'RunCopyMailbox', 'DoneCopyMailbox', 'DoneCopyMailboxPartial',
         'StartApplication', 'SetupExpert', 'ExportFromEverything', 'ExportFromDeletedItems', 'ExportPlanEverything', 'ImportToMe', 'StartJobsMe', 'CopyMailboxFromBoth', 'CopyMailboxToBoth', 'CopyMailboxToBothNoArchive', 'CopyMailboxToBothArchiveUnknown', 'CopyMailboxPlanBoth', 'RunCopyMailboxBoth', 'DoneCopyMailboxBoth',
         'ExportPeriodReceived', 'DoneExportPeriodArrival', 'DoneExportPeriodMixed', 'StartJobs', 'ResumeExport', 'ResumeImport', 'ResumeCopy', 'RunExportResumed', 'JobDelete', 'JobDeleteUnfinished', 'ImportToExchangeServer',
-        'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer')
+        'ExportFromExchangeServerConnect', 'ExportFromExchangeServer', 'ExportPlanExchangeServer', 'CopyMailboxFromExchangeServer', 'CopyMailboxToFromExchangeServer',
+        'ManyFromEmpty', 'ManyFromProblems', 'ManyFrom', 'ManyTo', 'ManyPlan', 'RunMany', 'DoneMany', 'DoneManyStopped', 'ManyFromExport', 'ManyToExport', 'ManyPlanExport', 'RunManyExport', 'DoneManyExport', 'ResumeMany')
 }
 
 function Get-MbtGuiEdgeScenarioName {
@@ -274,6 +275,55 @@ function New-MbtGuiScenarioDone {
     return $run
 }
 
+function New-MbtGuiScenarioFolderRun {
+    <# The run of a folder of PST files. -Outcome: '' while it runs, checked (some files to repair), repaired (some files left), clean (all repaired). #>
+    param([string]$Outcome)
+    $check = $script:Gui.S.RpDo -eq 'check'
+    $run = New-MbtGuiRun -Task repair -Title "$(if ($check) { 'Check' } else { 'Check and repair' }) $([char]0x00B7) PST files of D:\PST" -Unit 'file'
+    $t0 = [datetime]::UtcNow.AddHours(-9.4)
+    $ev = { param($k, $min, $f) $null = Add-MbtGuiEvent -Run $run -Event (New-MbtGuiEvt $k ($t0.AddMinutes($min)) $f) }
+    $id = if ($check) { 'check' } else { 'before' }
+    $steps = @(@{ id = $id; title = 'Check the files' }); if (-not $check) { $steps += @{ id = 'write'; title = 'Write the repaired copies' } }
+    & $ev 'plan' 0 @{ steps = $steps }
+    if (-not $Outcome) {
+        foreach ($r in @(@('D:\PST\Finance\henrietta.mueller\old-mail.pst', 'Damaged', '14 errors, 3 warnings'), @('D:\PST\Finance\megan.bowen\current.pst', 'InUse', 'the file is open in another program'), @('D:\PST\Legal\grady.archie\contracts-1999.pst', 'OldFormat', 'the ANSI format of Outlook 97 to 2002'))) {
+            & $ev 'item' 300 @{ step = $(if ($check) { 'check' } else { 'write' }); key = $r[0]; state = 'left-out'; msg = $r[2]; detail = $r[1] }
+        }
+        foreach ($m in 520..560) {
+            & $ev 'step' $m @{ id = $id; state = 'running'; done = 700 + $m - 520; total = 1240; bytes = [long](1.7TB + ($m - 520) * 5.8GB); bytesTotal = [long](3.1TB); msg = 'Sales\lynne.robbins\archive-2021.pst' }
+            if ($m % 5 -eq 0) { & $ev 'rate' $m @{ window = '5m'; gibPerHour = 340 + (($m / 5) % 6) * 4 } }
+        }
+        return $run
+    }
+    & $ev 'step' 560 @{ id = $id; state = 'done'; done = 1240; total = 1240 }
+    $inUse = @('D:\PST\Finance\megan.bowen\current.pst', 'InUse', 'the file is open in another program')
+    $old = @('D:\PST\Legal\grady.archie\contracts-1999.pst', 'OldFormat', 'the ANSI format of Outlook 97 to 2002')
+    $rows = switch ($Outcome) {
+        'checked' { @('D:\PST\Finance\henrietta.mueller\old-mail.pst', 'Damaged', '14 errors, 3 warnings'), @('D:\PST\Sales\diego.siciliani\archive-2016.pst', 'Damaged', '2 errors'), @('D:\PST\Sales\lynne.robbins\archive-2021.pst', 'Damaged', 'the header of the file is damaged'), $inUse, $old }
+        'repaired' { @('D:\PST\Sales\lynne.robbins\archive-2021.pst', 'NotRepaired', 'not enough disk space in E:\PST-repaired for the repaired copy: 47.8 GB are needed, 12.4 GB are free'), $inUse, $old }
+        default { }
+    }
+    foreach ($r in $rows) { & $ev 'item' 564 @{ step = $(if ($check) { 'check' } else { 'write' }); key = $r[0]; state = 'left-out'; msg = $r[2]; detail = $r[1] } }
+    if (-not $check) { & $ev 'step' 565 @{ id = 'write'; state = 'done'; done = 3; total = 3 } }
+    $counts = switch ($Outcome) {
+        'checked' { @{ files = 1240; clean = 1235; damaged = 3; inUse = 1; oldFormat = 1; report = 'D:\MailboxTransfer\checks\PST-5a1c09be\pst-check.csv' } }
+        'repaired' { @{ files = 1240; clean = 1235; repaired = 2; notRepaired = 1; inUse = 1; oldFormat = 1; report = 'E:\PST-repaired\pst-repair.csv'; destination = 'E:\PST-repaired' } }
+        default { @{ files = 1240; clean = 1237; repaired = 3; report = 'E:\PST-repaired\pst-repair.csv'; destination = 'E:\PST-repaired' } }
+    }
+    $left = $Outcome -ne 'clean'
+    & $ev 'result' 566 @{ exit = $(if ($left) { 1 } else { 0 }); complete = $true; counts = $counts; next = 'done'; reason = $(if (-not $left) { '' } elseif ($check) { 'errors' } else { 'refused-files' }) }
+    return $run
+}
+
+function Initialize-MbtGuiScenarioFolder {
+    <# The repair of a folder of PST files, on one of its pages. -Check: only the check. #>
+    param([string]$Page, [switch]$Check)
+    $s = $script:Gui.S
+    $s.Task = 'repair'; $s.Sel = 'repair'; $s.RpKind = 'folder'; $s.RpDo = $(if ($Check) { 'check' } else { 'repair' }); $s.RpPath = 'D:\PST'; $s.RpDest = 'E:\PST-repaired'
+    $s.Step = Get-MbtGuiScenarioStep 'repair' $Page
+    Start-MbtGuiPstCount
+}
+
 function Show-MbtGuiRunScenario {
     param([string]$Task, $Run)
     $g = $script:Gui; $s = $g.S
@@ -403,6 +453,31 @@ function Show-MbtGuiResumeScenario {
     Show-MbtGuiPage
 }
 
+function Initialize-MbtGuiScenarioMany {
+    <# The list of twelve mailboxes, connected as the application, on one page of the task: an import of PST files into the archives, or an export (-Export). #>
+    param([Parameter(Mandatory)][string]$Page, [switch]$Export)
+    $g = $script:Gui; $s = $g.S
+    Initialize-MbtGuiScenarioSignIn
+    $s.Task = 'many'; $s.Sel = 'many'; $s.AuthMode = 'app'; $s.MnCsv = 'D:\pst\list.csv'; $s.MnOut = 'D:\Exports'; $s.MnLoc = 'Archive'
+    $s.MnWhat = $(if ($Export) { 'export' } else { 'import' }); $s.MnName = $(if ($Export) { 'Paris office - export' } else { 'Paris office - import' })
+    $g.Engine.State.ListId = ''
+    $s.Step = Get-MbtGuiScenarioStep 'many' $Page
+    Read-MbtGuiManyList
+}
+
+function Show-MbtGuiManyRunScenario {
+    <# The run of the list after some readings of its progress, and held there. #>
+    param([int]$Tick, [switch]$Export, [switch]$Stop)
+    $g = $script:Gui
+    Initialize-MbtGuiScenarioMany -Page 'mnPlan' -Export:$Export
+    Start-MbtGuiManyRun
+    $g.Run.Started = [datetime]::UtcNow.AddMinutes(-212)
+    $g.S.MnRan = $true; $g.S.MnFrom = 0.0
+    $g.Engine.State.ListId = $g.Job.Id; $g.Engine.State.ListTick = $Tick - 1; $g.Engine.State.ListStop = [bool]$Stop
+    Read-MbtGuiManyProgress
+    $g.MnNext = [datetime]::MaxValue
+}
+
 function Set-MbtGuiScenario {
     <# Puts the window in a state. Names: Get-MbtGuiScenarioName. #>
     param([Parameter(Mandatory)][string]$Name)
@@ -424,6 +499,20 @@ function Set-MbtGuiScenario {
     Close-MbtGuiDialog
     switch ($Name) {
         'Start' { $s.Step = 1; Show-MbtGuiPage }
+        'ManyFromEmpty' { $s.Task = 'many'; $s.Sel = 'many'; $s.AuthMode = 'app'; $s.Step = (Get-MbtGuiScenarioStep 'many' 'mnFrom'); Show-MbtGuiPage }
+        'ManyFromProblems' { $g.Engine.State.ListWrong = $true; Initialize-MbtGuiScenarioMany -Page 'mnFrom'; $g.Engine.State.ListWrong = $false }
+        'ManyFrom' { Initialize-MbtGuiScenarioMany -Page 'mnFrom' }
+        'ManyFromExport' { Initialize-MbtGuiScenarioMany -Page 'mnFrom' -Export }
+        'ManyTo' { Initialize-MbtGuiScenarioMany -Page 'mnTo'; Show-MbtGuiPage }
+        'ManyToExport' { Initialize-MbtGuiScenarioMany -Page 'mnTo' -Export; Show-MbtGuiPage }
+        'ManyPlan' { Initialize-MbtGuiScenarioMany -Page 'mnPlan'; $s.Confirmed = $true; Show-MbtGuiPage }
+        'ManyPlanExport' { Initialize-MbtGuiScenarioMany -Page 'mnPlan' -Export }
+        'RunMany' { Show-MbtGuiManyRunScenario -Tick 9 }
+        'RunManyExport' { Show-MbtGuiManyRunScenario -Tick 9 -Export }
+        'DoneManyStopped' { Show-MbtGuiManyRunScenario -Tick 9 -Stop; Complete-MbtGuiManyRun }
+        'DoneMany' { Show-MbtGuiManyRunScenario -Tick 60; Complete-MbtGuiManyRun }
+        'DoneManyExport' { Show-MbtGuiManyRunScenario -Tick 60 -Export; Complete-MbtGuiManyRun }
+        'ResumeMany' { $g.Engine.State.ListId = ''; $s.AuthMode = 'app'; Open-MbtGuiManyResume ([pscustomobject]@{ Batch = 'Paris office - import' }) }
         'StartImport' { $s.Step = 1; $s.Sel = 'import'; Show-MbtGuiPage }
         'StartJobs' { $s.Step = 1; Show-MbtGuiPage }
         'JobDelete' { $s.Step = 1; Show-MbtGuiPage; Show-MbtGuiJobDelete (@(@(& $g.Engine.Jobs $s.WorkFolder) | Where-Object { $_.Name -eq '20261110-0915-mailcopy-9b1c' })[0]) }
@@ -470,6 +559,15 @@ function Set-MbtGuiScenario {
         'RepairFromClean' { $script:FakePstState = 'clean'; $s.Task = 'repair'; $s.Sel = 'repair'; $s.Step = (Get-MbtGuiScenarioStep 'repair' 'rpFrom'); $s.RpPath = 'D:\PST\contoso-archive-2019.pst'; Start-MbtGuiPstCheck; $script:FakePstState = 'damaged' }
         'RepairTo' { Set-MbtGuiScenario 'RepairFromDamaged'; $s.Step = (Get-MbtGuiScenarioStep 'repair' 'rpTo'); $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiPage }
         'RepairPlan' { Set-MbtGuiScenario 'RepairFromDamaged'; $s.Step = (Get-MbtGuiScenarioStep 'repair' 'rpPlan'); $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiPage }
+        'DoneRepairErrors' { $s.RpPath = 'D:\PST\contoso-archive-2019.pst'; $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioDone repair partial -Reason errors-remain -Count @{ recovered = 1102; partial = 88; lost = 13; levelUsed = 'Rebuild'; before = @{ errors = 61; warnings = 5 }; after = @{ errors = 2; warnings = 0 } }) }
+        'RepairFolderFrom' { Initialize-MbtGuiScenarioFolder -Page 'rpFrom' }
+        'RepairFolderTo' { Initialize-MbtGuiScenarioFolder -Page 'rpTo' }
+        'RepairFolderToCheck' { Initialize-MbtGuiScenarioFolder -Page 'rpTo' -Check }
+        'RepairFolderPlan' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan' }
+        'RunRepairFolder' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun) }
+        'DoneCheckFolder' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan' -Check; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun -Outcome checked) }
+        'DoneRepairFolder' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun -Outcome repaired) }
+        'DoneRepairFolderClean' { Initialize-MbtGuiScenarioFolder -Page 'rpPlan'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioFolderRun -Outcome clean) }
         'DoneRepair' { $s.RpPath = 'D:\PST\contoso-archive-2019.pst'; $s.RpDest = 'D:\PST\contoso-archive-2019.repaired.pst'; Show-MbtGuiRunScenario 'repair' (New-MbtGuiScenarioDone repair complete) }
         'Open' { $s.Task = 'open'; $s.Sel = 'open'; $s.Step = (Get-MbtGuiScenarioStep 'open' 'opFrom'); $s.OpSrc = 'pst'; $s.OpPath = 'D:\PST\archive-2019.pst'; Open-MbtGuiSource -Use open; Open-MbtGuiFirstFolder 'open' }
         'ImportFromChoice' { Set-MbtGuiScenario 'ImportFrom'; $s.ImSelMode = 'ticks'; Set-MbtGuiScenarioTicks 'import' 'o-p1', 'o-bud'; Show-MbtGuiPage }

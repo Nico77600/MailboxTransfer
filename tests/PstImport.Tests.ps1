@@ -99,6 +99,29 @@ Describe 'the files of an import' {
         $names = @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($dir.FullName)) | ForEach-Object { Split-Path $_ -Leaf })
         $names | Should -Be @('a.pst', 'a-0002.pst', 'a-0003.pst', 'a-0010.pst', 'b.pst')
     }
+    It 'takes the other parts of a split PST with its first file, up to the first number that is missing (<Given>)' -ForEach @(
+        @{ Given = 'a.pst'; Expected = 'a.pst', 'a-002.pst', 'a-003.pst'; All = 3 }
+        @{ Given = 'A.PST'; Expected = 'A.PST', 'A-002.pst', 'A-003.pst'; All = 3 }
+        @{ Given = 'a-002.pst'; Expected = @('a-002.pst'); All = 3 }
+        @{ Given = 'a-005.pst'; Expected = @('a-005.pst'); All = 1 }
+        @{ Given = 'b.pst'; Expected = @('b.pst'); All = 1 }
+        @{ Given = 'c-002.pst'; Expected = @('c-002.pst'); All = 1 }
+        @{ Given = 'd.pst'; Expected = 'd.pst', 'd-0002.pst', 'd-0003.pst'; All = 3 }
+        @{ Given = 'mail-2019.pst'; Expected = @('mail-2019.pst'); All = 1 }
+        @{ Given = 'a.bak'; Expected = @('a.bak'); All = 1 }
+    ) {
+        $dir = Join-Path $TestDrive ('whole-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); $null = New-Item -ItemType Directory -Path $dir
+        foreach ($n in 'a.pst', 'a-002.pst', 'a-003.pst', 'a-005.pst', 'a.bak', 'b.pst', 'c-002.pst', 'd.pst', 'd-0002.pst', 'd-0003.pst', 'mail.pst', 'mail-2019.pst') { Set-Content -LiteralPath (Join-Path $dir $n) -Value 'x' }
+        $file = Join-Path $dir $Given
+        @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($file), $true) | ForEach-Object { Split-Path $_ -Leaf }) | Should -Be $Expected
+        @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@($file)) | ForEach-Object { Split-Path $_ -Leaf }) | Should -Be @($Given)
+        @([MailboxTransfer.PstImportFiles]::PartsOf($file)).Count | Should -Be $All
+    }
+    It 'takes a part once when it is named with the first file' {
+        $dir = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'named-twice')
+        foreach ($n in 'a.pst', 'a-002.pst') { Set-Content -LiteralPath (Join-Path $dir $n) -Value 'x' }
+        @([MailboxTransfer.PstImportFiles]::Resolve([string[]]@((Join-Path $dir 'a.pst'), (Join-Path $dir 'a-002.pst')), $true) | ForEach-Object { Split-Path $_ -Leaf }) | Should -Be @('a.pst', 'a-002.pst')
+    }
     It 'refuses a missing file and a folder without PST' {
         { [MailboxTransfer.PstImportFiles]::Resolve([string[]]@((Join-Path $TestDrive 'nope.pst'))) } | Should -Throw '*not found*'
         $empty = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'emptydir')
@@ -315,14 +338,14 @@ Describe 'the import job' {
         ($again.Messages | Where-Object { $_ -like 'routes: 1 folder(s)*' }).Count | Should -Be 1
         ($again.Messages | Where-Object { $_ -like 'the folder lives in the auxiliary archive*' }).Count | Should -Be 0
     }
-    It 'imports the parts of a split PST in order as one tree' {
-        $dir = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'split')
+    It 'imports the parts of a split PST in order as one tree (<Given>)' -ForEach @(@{ Given = 'the folder' }, @{ Given = 'the first file' }) {
+        $dir = New-Item -ItemType Directory -Path (Join-Path $TestDrive ('split-' + ($Given -replace ' ', '-')))
         $w = [MailboxTransfer.PstSplitWriter]::new((Join-Path $dir 'big.pst'), 'Big', 120000)
         foreach ($i in 1..8) { [void]$w.AddMessage('Inbox', 'IPF.Note', (New-PstMsg "msg $i" -AttachBytes 60000)) }
         $w.Close()
         $w.Files.Count | Should -BeGreaterThan 1
         $svc = New-TargetService
-        $run = Invoke-PstJob -Service $svc -Options (New-Options @($dir.FullName)) -Journal (Join-Path $TestDrive 'split.db')
+        $run = Invoke-PstJob -Service $svc -Options (New-Options @($(if ($Given -eq 'the folder') { $dir.FullName } else { Join-Path $dir 'big.pst' }))) -Journal (Join-Path $dir 'split.db')
         $run.Result.JobComplete | Should -BeTrue
         $run.Result.JobDone | Should -Be 8
         $inbox = Get-FolderIdByName $svc 'Inbox' (Get-FolderIdByName $svc 'old')

@@ -299,6 +299,14 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <td><code>-ReceivedFrom</code>, <code>-ReceivedTo</code></td>
 </tr>
 <tr>
+<td><strong>Many mailboxes</strong>: the list, the name of the job, mailboxes at the same time</td>
+<td><code>-MailboxCsv</code>, <code>-BatchName</code>, <code>-ParallelMailboxes</code>; <strong>Continue</strong>: <code>-ResumeBatch</code></td>
+</tr>
+<tr>
+<td><strong>Check and repair a PST</strong> › <strong>A folder of PST files</strong></td>
+<td><code>-Mode CheckPst</code> or <code>RepairPst</code> with a folder in <code>-Path</code></td>
+</tr>
+<tr>
 <td>Expert mode: requests in parallel (1, 2, 4)</td>
 <td><code>-Concurrency</code> (default 4)</td>
 </tr>
@@ -1946,7 +1954,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <li>A repaired file keeps every readable property. It does not carry: folder properties other than name and class, rules, views (associated items are kept), search folders, a PST password.</li>
 </ul>
 <h3 id="a-folder-of-pst-files">A folder of PST files</h3>
-<p><code>CheckPst</code> and <code>RepairPst</code> take a folder, subfolders included: one command, one report.</p>
+<p><code>CheckPst</code> and <code>RepairPst</code> take a folder, subfolders included: one command, one report. In the console: <strong>Check and repair a PST</strong>, then <strong>A folder of PST files</strong> (<a href="MailboxTransfer-UserGuide.html#a-whole-folder-of-pst-files">User guide, 6.4</a>).</p>
 <div class="code"><div class="code-head"><span>PowerShell</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code>.\Invoke-MailboxTransfer.ps1 -Mode CheckPst -Path \\files\pst -TempPath D:\Reports
 .\Invoke-MailboxTransfer.ps1 -Mode RepairPst -Path \\files\pst -Destination \\files\pst-repaired -TempPath D:\Reports
 </code></pre></div>
@@ -1983,7 +1991,8 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <ul>
 <li><strong>One line per file</strong>, written as soon as the file is done: path, size, date, errors, warnings, detail.</li>
 <li><strong>Run again:</strong> a file already in the report with the same size and date is not read again, unless <code>-NoResume</code>.</li>
-<li><strong>Repair:</strong> only the damaged files are written, with the same name and subfolder below <code>-Destination</code>, which must be outside <code>-Path</code>. A copy more recent than its file is kept. <code>pst-repair.csv</code> adds the state of the copy: <code>Repaired</code>, <code>ErrorsRemain</code>, <code>NotRepaired</code>.</li>
+<li><strong>Repair:</strong> only the damaged files are written, with the same name and subfolder below <code>-Destination</code>, which must be outside <code>-Path</code>. <code>pst-repair.csv</code>, in <code>-Destination</code>, adds the state of the copy: <code>Repaired</code>, <code>ErrorsRemain</code>, <code>NotRepaired</code>. A copy that this report lists is not written again; any other file that is already there is never replaced (<code>NotRepaired</code>). Both reports are separated the way the Excel of the user expects it (the list separator of Windows): read them with <code>Import-Csv -UseCulture</code>.</li>
+<li><strong>Functions:</strong> <code>Measure-MbtPstFolder</code> (counts the files, opens none), <code>Test-MbtPstFolder</code>, <code>Repair-MbtPstFolder</code>.</li>
 </ul>
 <h3 id="what-a-pst-keeps-drops-and-recomputes">What a PST keeps, drops and recomputes</h3>
 <div class="table-wrap"><table>
@@ -2247,7 +2256,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 </table></div>
 <p>Imported items show the import date as <strong>created</strong> date. The original <strong>received</strong> date is kept.</p>
 <h3 id="a-list-of-imports-batch">A list of imports (batch)</h3>
-<p><code>-Mode Import</code>, <code>ImportPst</code> or <code>ImportEml</code> with <code>-MailboxCsv &lt;file&gt;</code>: one ordinary import job per line, in a child process, up to <code>-ParallelMailboxes</code> (1 to 4) at a time. Step by step: <a href="MailboxTransfer-UserGuide.html#many-mailboxes-batch">User guide, 9.7</a>.</p>
+<p><code>-Mode Import</code>, <code>ImportPst</code> or <code>ImportEml</code> with <code>-MailboxCsv &lt;file&gt;</code>: one ordinary import job per line, in a child process, up to <code>-ParallelMailboxes</code> (1 to 4) at a time. Step by step, in the console and on the command line: <a href="MailboxTransfer-UserGuide.html#many-mailboxes">User guide, 9.7</a>.</p>
 <ul>
 <li>Each line is an ordinary job (folder, events, <code>status.json</code>, <code>report.html</code>, <code>request.json</code>). The batch lives in <code>batches\&lt;name&gt;\</code> (chapter 9).</li>
 <li>The same command, or <code>-ResumeBatch &lt;name&gt;</code> with the same <code>-Mode</code>, skips complete lines and continues the others.</li>
@@ -2299,7 +2308,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 </tbody>
 </table></div>
 <details><summary>File checks, child command, keys, order, safety, end of a line</summary>
-<p><strong>File checks</strong> (<code>Read-MbtImportBatchCsv</code>). Headers not case sensitive; comma or semicolon; UTF-8; any other column is a problem. Every problem is printed with its line; nothing starts while one remains. Checked: address, <code>Location</code>, <code>Source</code>, <code>TargetRoot</code> (no empty folder name), <code>SourceMailbox</code> (Import only), duplicates (not case sensitive), and with Me a <code>Mailbox</code> that is not the signed-in account.</p>
+<p><strong>File checks</strong> (<code>Read-MbtImportBatchCsv</code>). Headers not case sensitive; comma or semicolon; UTF-8, UTF-16 or the code page of Windows; any other column is a problem. Every problem is printed with its line; nothing starts while one remains. Checked: address, <code>Location</code>, <code>Source</code>, <code>TargetRoot</code> (no empty folder name), <code>SourceMailbox</code> (Import only), duplicates (not case sensitive), and with Me a <code>Mailbox</code> that is not the signed-in account.</p>
 <p><strong>Child command.</strong> <code>-Mode &lt;mode&gt; -UserPrincipalName &lt;target&gt; -Mailbox &lt;Location&gt; &lt;-StorePath | -PstPath | -EmlPath&gt; &lt;Source&gt; [-TargetRoot &lt;root&gt;] [-SourceMailbox &lt;kind&gt;] -NoPrompt -EventsFile -StopFile -JobId -BatchId</code>, plus:</p>
 <ul>
 <li><code>Import</code>: <code>-Folder</code>, <code>-MappingFile</code>, <code>-ReconcileDelaySeconds</code>, <code>-ReconcileRounds</code>, <code>-NoAutoReconcile</code>.</li>
@@ -2444,7 +2453,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 </details>
 <p>Copy exit codes (whole job): 0 complete; 1 an error, or a refused request (nothing read); 2 not complete, nothing lost; 3 uncertain items in the import (settle with <code>-Mode Status -Unknown -Check</code>, then run again).</p>
 <h3 id="a-list-of-copies-batch">A list of copies (batch)</h3>
-<p><code>-Mode Copy -MailboxCsv &lt;file&gt;</code>: one copy job per line, in a child process, up to <code>-ParallelMailboxes</code> (1 to 4) at a time. Batch folder as for imports (<code>batch.json</code> with <code>mode: Copy</code>). Continue with the same command or <code>-ResumeBatch &lt;name&gt; -Mode Copy</code>. Step by step: <a href="MailboxTransfer-UserGuide.html#many-mailboxes-batch">User guide, 9.7</a>.</p>
+<p><code>-Mode Copy -MailboxCsv &lt;file&gt;</code>: one copy job per line, in a child process, up to <code>-ParallelMailboxes</code> (1 to 4) at a time. Batch folder as for imports (<code>batch.json</code> with <code>mode: Copy</code>). Continue with the same command or <code>-ResumeBatch &lt;name&gt; -Mode Copy</code>. Step by step: <a href="MailboxTransfer-UserGuide.html#many-mailboxes">User guide, 9.7</a>.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2868,7 +2877,8 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <ul>
 <li><strong><code>batch.json</code>:</strong> version, name, <code>mode</code>, CSV file, options (no secret), and per mailbox: address, <code>location</code>, <code>selection</code>, <code>output</code>, <code>store</code> (import: <code>source</code>, <code>targetRoot</code>, <code>sourceMailbox</code>, <code>key</code>, <code>journal</code>), <code>state</code> (pending, running, complete, partial, failed), <code>job</code> folder, tries, exit code, reason, counts.</li>
 <li><strong><code>batch.log</code></strong>, <strong><code>batch.lock</code></strong> (held while a command runs it), <strong><code>report.html</code></strong> (<code>Write-MbtBatchReport</code>). <code>Get-MbtBatchList -WorkFolder &lt;dir&gt;</code> lists batches.</li>
-<li>Each mailbox is an ordinary job with a <code>request.json</code>, so <strong>Continue</strong> works on it.</li>
+<li>Each mailbox is an ordinary job, continued with its batch: <strong>Continue</strong> on the line of the batch in the console, or <code>-ResumeBatch</code>.</li>
+<li><strong>Making and following a list:</strong> <code>Save-MbtMailboxList</code> writes the CSV file, <code>New-MbtImportList</code> makes the one of an import from a folder of PST files, <code>Get-MbtBatchProgress</code> says how far each line is.</li>
 <li>A batch with an Exchange Server source keeps the server and the access in its options (never a password), so <code>-ResumeBatch</code> reads the same server.</li>
 </ul>
 <h3 id="job-retention">Job retention</h3>
@@ -3552,7 +3562,7 @@ D:\store\export.lock            held while the store is open for writing (one pr
 <hr />
 <p><strong>Back to</strong> the <a href="MailboxTransfer-UserGuide.html">User guide</a> · the <a href="MailboxTransfer-Setup.html">Setup guide</a> · the <a href="MailboxTransfer-Events.md">events contract</a>.</p>
 </div></section>
-<footer>Mailbox Transfer 1.7.0 &middot; Nicolas Fabert &middot; generated 2026-12-30 00:12 from MailboxTransfer-Guide.md</footer></main>
+<footer>Mailbox Transfer 1.7.0 &middot; Nicolas Fabert &middot; generated 2026-12-30 13:24 from MailboxTransfer-Guide.md</footer></main>
 <button type="button" id="to-top" title="Back to top"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>

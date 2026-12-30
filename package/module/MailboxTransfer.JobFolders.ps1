@@ -426,6 +426,14 @@ function Get-MbtJobResumeText {
                 $from = 'It resumes the part where it stopped: the reading of the source mailbox, or, when that is complete, the adding of the items to the target mailbox.'
             }
         }
+        { $_ -in 'CheckPst', 'RepairPst' } {
+            $heading = $(if ($mode -eq 'CheckPst') { 'Check PST files' } else { 'Repair PST files' })
+            $already.Add('A file that was checked and has not changed since is not read again.')
+            if ($mode -eq 'RepairPst') { $already.Add('The repaired copies that are complete are kept.') }
+            $again.Add('The file that was being read when it stopped is read again from its start.')
+            $again.Add('A file that was open in another program, or that could not be read, is tried again.')
+            $from = "It goes on with the first file that is left.$reached"
+        }
         default {
             $heading = 'Continue the job'
             $already.Add('What the job already did and recorded is not done again.')
@@ -437,7 +445,7 @@ function Get-MbtJobResumeText {
     elseif ($kind -eq 'signin') { $notes.Add('Sign in again before you continue: the sign-in expired.') }
     $problem = ''
     if ([bool](Get-MbtJobField $Job 'Alive' $false)) { $problem = 'This job is running now, in another window or process. Stop it there first.' }
-    elseif ([string](Get-MbtJobField $Job 'Batch' '')) { $problem = "This job belongs to the batch $(Get-MbtJobField $Job 'Batch' ''). A batch is continued from the command line: run the same command with -ResumeBatch $(Get-MbtJobField $Job 'Batch' '')." }
+    elseif ([string](Get-MbtJobField $Job 'Batch' '')) { $problem = "This job belongs to the batch $(Get-MbtJobField $Job 'Batch' ''). Continue the batch, not one job of it: press Continue on its line in the list of jobs, or run -ResumeBatch $(Get-MbtJobField $Job 'Batch' '')." }
     elseif ($null -eq $Request) { $problem = 'This job has no request.json, so nothing says what it ran. Run its command again from the command line.' }
     elseif ([string](Get-MbtJobField $Request 'Source' '') -eq 'cli') {
         if ([bool](Get-MbtJobField $Request 'NeedsSecret' $false)) { $problem = 'This job was started with a password (the certificate password of -CertificatePassword, or the Exchange Server password of -TargetCredential or -SourceCredential), which is never saved. Run its command again with it.' }

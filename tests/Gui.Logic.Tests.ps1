@@ -974,7 +974,7 @@ Describe 'The All jobs button' {
         $run = Get-Content -LiteralPath (Join-Path $script:Package 'module\MailboxTransfer.Gui.Pages.Run.ps1') -Raw
         $run | Should -Match '(?s)function Complete-MbtGuiRun.*?Write-MbtGuiRunReport.*?\$reportDone = \{.*?\$g\.Engine\.JobOverview \$work'
     }
-    It 'a batch row of the jobs to continue opens its report and never continues anything' {
+    It 'a batch opens its report where one job is asked for: the whole batch is continued by its own page' {
         $run = Get-Content -LiteralPath (Join-Path $script:Package 'module\MailboxTransfer.Gui.Pages.Run.ps1') -Raw
         $run | Should -Match '(?s)function Resume-MbtGuiJob.*?\$Entry\.Task -eq ''batch''\) \{ Open-MbtGuiBatchReport \$Entry; return \}.*?\$reqFile'
         $run | Should -Match '(?s)function Open-MbtGuiBatchReport.*?\$g\.Engine\.BatchReport \$g\.S\.WorkFolder'
@@ -1087,9 +1087,9 @@ Describe 'Continue a job: the list, the Resume view, the first step of a resumed
         $script:EngineText | Should -Not -Match 'Select-Object -First 8'
         $script:PagesText | Should -Match "(?s)function New-MbtGuiJobList.*?Finished \(\`$\(\`$done\.Count\)\).*?VerticalScrollBarVisibility = 'Auto'.*?MaxHeight = \d+"
     }
-    It 'every line has Open the report and Delete, and Continue only for a job that can be continued; a batch has its report only' {
+    It 'every line has Open the report and Delete, and Continue only for a job that can be continued; a batch is continued by its own page' {
         $script:PagesText | Should -Match "(?s)function New-MbtGuiJobRow.*?CanContinue.*?-Text 'Continue'.*?-Text 'Open the report'.*?-Text 'Delete'"
-        $script:PagesText | Should -Match "(?s)function New-MbtGuiJobRow.*?if \(\`$isBatch\).*?Resume-MbtGuiJob"
+        $script:PagesText | Should -Match "(?s)function New-MbtGuiJobRow.*?if \(\`$isBatch\).*?Open-MbtGuiManyResume.*?Resume-MbtGuiJob"
     }
     It 'Continue opens the Resume view; the job starts only from the button of that view' {
         $script:RunPagesText | Should -Match '(?s)function Resume-MbtGuiJob.*?\$s\.Resume = @\{ Entry = \$Entry; Info = \$info; Request = \$req \}.*?Show-MbtGuiPage'

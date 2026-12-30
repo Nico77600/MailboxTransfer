@@ -60,6 +60,7 @@ $signed = @(
     'module\MailboxTransfer.Gui.Fake.ps1'
     'module\MailboxTransfer.Gui.Jobs.ps1'
     'module\MailboxTransfer.Gui.Pages.Export.ps1'
+    'module\MailboxTransfer.Gui.Pages.Many.ps1'
     'module\MailboxTransfer.Gui.Pages.Run.ps1'
     'module\MailboxTransfer.Gui.Pages.Source.ps1'
     'module\MailboxTransfer.Gui.Pages.ps1'

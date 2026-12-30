@@ -422,7 +422,7 @@ Describe 'What Continue does, for each mode' {
         $null = New-TestJob $script:W 'bare' @{}
         $null = New-TestJob $script:W 'cli' @{}
         (Get-MbtJobResumeText -Job (Get-TestJobOf $script:W 'live') -Request ([pscustomobject]@{ Source = 'cli' })).Problem | Should -BeLike 'This job is running now*'
-        (Get-MbtJobResumeText -Job (Get-TestJobOf $script:W 'batched') -Request ([pscustomobject]@{})).Problem | Should -BeLike 'This job belongs to the batch Wave1*-ResumeBatch Wave1*'
+        (Get-MbtJobResumeText -Job (Get-TestJobOf $script:W 'batched') -Request ([pscustomobject]@{})).Problem | Should -BeLike 'This job belongs to the batch Wave1*press Continue on its line*-ResumeBatch Wave1*'
         (Get-MbtJobResumeText -Job (Get-TestJobOf $script:W 'bare')).Problem | Should -BeLike 'This job has no request.json*'
         (Get-MbtJobResumeText -Job (Get-TestJobOf $script:W 'cli') -Request ([pscustomobject]@{ Source = 'cli'; WorkingDirectory = $folder })).Problem | Should -BeNullOrEmpty
         (Get-MbtJobResumeText -Job (Get-TestJobOf $script:W 'cli') -Request ([pscustomobject]@{ Source = 'cli'; WorkingDirectory = (Join-Path $TestDrive 'gone') })).Problem | Should -BeLike "*is not there any more*"

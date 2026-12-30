@@ -21,10 +21,11 @@ $script:Flows = @{
     repair = @('setup', 'start', 'rpFrom', 'rpTo', 'rpPlan', 'run', 'done')
     open   = @('setup', 'start', 'opFrom')
     copy   = @('setup', 'start', 'opFrom', 'cpTo', 'cpPlan', 'run', 'done')
+    many   = @('setup', 'start', 'mnFrom', 'mnTo', 'mnPlan', 'mnRun', 'mnDone')
 }
 # The five steps of the stepper, and the sub-steps shown under Task.
-$script:StepGroups = @{ setup = 'Setup'; start = 'Task'; exFrom = 'Task'; imFrom = 'Task'; rpFrom = 'Task'; opFrom = 'Task'; exTo = 'Task'; imTo = 'Task'; rpTo = 'Task'; cpTo = 'Task'; mcTo = 'Task'; exPlan = 'Verify'; imPlan = 'Verify'; rpPlan = 'Verify'; cpPlan = 'Verify'; mcPlan = 'Verify'; run = 'Run'; done = 'Next steps' }
-$script:SubStepLabels = @{ start = 'What'; exFrom = 'From'; imFrom = 'From'; rpFrom = 'From'; opFrom = 'From'; exTo = 'To'; imTo = 'To'; rpTo = 'To'; cpTo = 'To'; mcTo = 'To' }
+$script:StepGroups = @{ setup = 'Setup'; start = 'Task'; exFrom = 'Task'; imFrom = 'Task'; rpFrom = 'Task'; opFrom = 'Task'; exTo = 'Task'; imTo = 'Task'; rpTo = 'Task'; cpTo = 'Task'; mcTo = 'Task'; mnFrom = 'Task'; mnTo = 'Task'; exPlan = 'Verify'; imPlan = 'Verify'; rpPlan = 'Verify'; cpPlan = 'Verify'; mcPlan = 'Verify'; mnPlan = 'Verify'; run = 'Run'; mnRun = 'Run'; done = 'Next steps'; mnDone = 'Next steps' }
+$script:SubStepLabels = @{ start = 'What'; exFrom = 'From'; imFrom = 'From'; rpFrom = 'From'; opFrom = 'From'; exTo = 'To'; imTo = 'To'; rpTo = 'To'; cpTo = 'To'; mcTo = 'To'; mnFrom = 'From'; mnTo = 'To' }
 $script:Tasks = [ordered]@{
     export = @{ Title = 'Browse and export'; Eyebrow = 'BROWSE ' + [char]0x00B7 + ' EXPORT'; Icon = 'down'; Context = 'Browse and export'
         Text = 'Look inside a mailbox, tick what to keep, and save it on this computer as PST files or as an export store. Nothing is changed in the mailbox.'
@@ -34,14 +35,18 @@ $script:Tasks = [ordered]@{
         Text = 'Put a PST file or an export into a mailbox, in Microsoft 365 or on an Exchange Server of your organisation. Items are added. Nothing is deleted and nothing is overwritten.'
         Will = @('Pick the PST file or the export.', 'Say where the mailbox is (Microsoft 365 or an Exchange Server), pick it and where in it the items go.', 'Read the checks, tick the box that says what will be written, press Start.', 'Wait. A big import takes hours; you can stop and continue.')
         Safe = 'This task adds items to a mailbox. It never deletes or overwrites.' }
+    many = @{ Title = 'Many mailboxes'; Eyebrow = 'IMPORT ' + [char]0x00B7 + ' EXPORT'; Icon = 'people'; Context = 'Many mailboxes'
+        Text = 'Import into a whole list of mailboxes, or export it, in one go: a file says which ones, several work at the same time, and you follow each of them.'
+        Will = @('Give the list, or let the console make it from a folder of PST files or from the addresses. Every line is checked.', 'Say where the mailboxes are and what is used for all of them.', 'Read the checks, then press Start.', 'Follow every mailbox on one page. You can stop and continue.')
+        Safe = 'An import only adds items; it never deletes or overwrites. An export changes nothing in the mailboxes.' }
     mailcopy = @{ Title = 'Copy to another mailbox'; Eyebrow = 'COPY ' + [char]0x00B7 + ' MAILBOX'; Icon = 'send'; Context = 'Copy to another mailbox'
         Text = 'Read a mailbox, or part of it, into a store on this PC, then add it to another mailbox. One task, and you can stop and continue. Items are added, nothing is deleted.'
         Will = @('Sign in and pick the mailbox to copy from, then tick what to copy (and the days, if you want only some).', 'Pick the mailbox that receives the copy, and the folder.', 'Read the checks, tick the box that says what will be written, press Start.', 'Wait. The two parts run one after the other; the second is slow (Microsoft limits it). You can stop and continue.')
         Safe = 'The first mailbox is only read. The second one only gets new items. The store stays on this PC as proof.' }
     repair = @{ Title = 'Check and repair a PST'; Eyebrow = 'PST'; Icon = 'wrench'; Context = 'Check and repair a PST'
-        Text = 'Test a PST file for damage. If it is damaged, write a repaired copy. Your original file is never changed.'
-        Will = @('Pick the PST file. The check starts at once and only reads.', 'Read the result in plain words.', 'If needed, choose to write a repaired copy.', 'Compare before and after.')
-        Safe = 'Your original file is never changed. A repaired copy is a new file.' }
+        Text = 'Test one PST file, or a whole folder of them, for damage. A damaged file gets a repaired copy. Your own files are never changed.'
+        Will = @('Pick a PST file, or a folder of PST files. The check only reads.', 'Read the result in plain words.', 'If needed, choose where to write the repaired copies.', 'Compare before and after.')
+        Safe = 'Your own files are never changed. A repaired copy is a new file.' }
     open   = @{ Title = 'Open an export or a PST'; Eyebrow = 'OPEN ' + [char]0x00B7 + ' READ ONLY'; Icon = 'open'; Context = 'Open an export or a PST'
         Text = 'Read a PST file or an export store like a mailbox: folders, messages, attachments. Read only.'
         Will = @('Pick the PST file or the export folder.', 'Browse it. Tick items if you want to move them later.')
@@ -71,8 +76,13 @@ function New-MbtGuiState {
         # a copy that writes into an Exchange Server (McDest onprem: the server, the address and the access are ExServer, ExAddress and ExAccess)
         McDest = 'cloud'
         SetupReturn = -1; AuthEdit = $false; ConfigPath = ''
-        RpPath = ''; RpCheck = $null; RpChecking = $false; RpLevel = 'Automatic'; RpDest = ''; RpKeep = $false
+        RpKind = 'file'; RpDo = 'repair'; RpPath = ''; RpKnown = ''; RpCount = $null; RpCheck = $null; RpChecking = $false; RpLevel = 'Automatic'; RpDest = ''; RpKeep = $false
         OpSrc = 'pst'; OpPath = ''; OpInfo = $null
+        # many mailboxes: what is done (import or export), the list and what was read in it, where the mailboxes are, what is used for the lines that do not say it, the name of the batch and its last progress
+        MnWhat = 'import'; MnSrc = 'pst'; MnCsv = ''; MnList = $null; MnReading = $false; MnTicket = ''; MnKey = ''; MnFolder = ''; MnDomain = ''
+        MnPlace = 'cloud'; MnServer = ''; MnAccess = 'Impersonation'; MnServerState = 'idle'; MnServerText = ''
+        MnLoc = 'Primary'; MnTgtMode = 'new'; MnTgtName = 'Imported PST'; MnFromLoc = 'Primary'; MnDest = 'pst'; MnOut = ''; MnParallel = 4; MnName = ''
+        MnCounts = $null; MnLast = $null; MnRan = $false; MnFrom = -1.0
         PlanState = 'idle'; PlanMsg = ''; PlanKey = ''; PlanTotals = $null; CpFor = ''
         RStep = $null; RObj = $null; Outcome = $null; LogOpen = $false; SignInTech = ''; JobName = ''; Resume = $null
     }
@@ -135,6 +145,7 @@ function New-MbtGuiWindow {
         OnSelectionChanged = $null; Reports = @(); ReportState = ''; ReportHint = $null; ExportSelection = [pscustomobject]@{ Entries = @(); Items = 0L; Bytes = 0L; Folders = 0; UnknownSize = 0; SubtreeUnread = $false }; ImportTotals = $null; PlanJob = $null; PlanRun = $null; PlanHolder = $null; AccessHolder = $null; PlanStarted = $null; PlanShown = ''
         ExportToHolder = $null; ExportDiskHolder = $null; ExportDiskBad = $false; RepairHolder = $null; CloseWhenStopped = $false; LastTickError = $null; PageName = ''
         RunHeadHolder = $null; RunDecisionHolder = $null; RunCols = $null; RunStepsHolder = $null; RunMidHolder = $null; RunDetailHolder = $null
+        MnBook = [MailboxTransferGui.LineBook]::new(); MnFilters = @{}; MnHead = $null; MnAddressBox = $null; MnWatching = $false; MnAsking = $false; MnEnding = $false; MnNext = [datetime]::MinValue
         DialogOpen = $false; Pollers = [Collections.Generic.List[scriptblock]]::new(); Tick = 0; LastEtaPaint = [datetime]::MinValue; Closing = $false; ForceClose = $false
     }
     # The theme can be changed in the window (System follows Windows): the window takes the new look and the page is built again.
@@ -200,7 +211,7 @@ function Update-MbtGuiStepper {
     $panel.Children.Clear()
     $flow = if ($s.Task) { $script:Flows[$s.Task] } else { $script:Flows.export }
     $screen = Get-MbtGuiScreen
-    $locked = ($screen -eq 'run' -and $g.Run -and -not $g.Run.Result)
+    $locked = ($screen -in 'run', 'mnRun' -and $g.Run -and -not $g.Run.Result)
     $groups = [Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $flow.Count; $i++) {
         $name = $script:StepGroups[$flow[$i]]
@@ -403,6 +414,7 @@ function Step-MbtGuiTick {
             $n = Step-MbtGuiJob -Job $g.Job -Run $g.Run
             if ($n -gt 0 -or $g.Run.Dirty) { Sync-MbtGuiRunPage }
             if ($g.Run.Result -and (Get-MbtGuiScreen) -eq 'run') { Complete-MbtGuiRun }
+            elseif ($g.Run.Result -and (Get-MbtGuiScreen) -eq 'mnRun') { Complete-MbtGuiManyRun }
             elseif ((Get-MbtGuiScreen) -eq 'run' -and $g.Tick % 10 -eq 0) { Update-MbtGuiRunClock }
         }
         if ($g.CloseWhenStopped -and $g.Job -and $g.Job.Exited) { $g.ForceClose = $true; $g.Window.Close() }

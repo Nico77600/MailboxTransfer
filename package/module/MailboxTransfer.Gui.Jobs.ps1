@@ -438,11 +438,17 @@ function Get-MbtGuiCommand {
             $out.Add([pscustomobject]@{ Title = 'Write the PST files'; Arguments = $a.ToArray() })
         }
         'repair' {
+            $folder = (Get-MbtGuiProp $S 'RpKind' 'file') -eq 'folder'
+            $check = $folder -and $S.RpDo -eq 'check'
             $a = [Collections.Generic.List[string]]::new()
-            $a.AddRange([string[]]@('-Mode', 'RepairPst', '-Path', $S.RpPath, '-Destination', $S.RpDest, '-Level', $S.RpLevel))
-            if ($S.RpKeep) { $a.Add('-KeepDamagedAttachments') }
+            $a.AddRange([string[]]@('-Mode', $(if ($check) { 'CheckPst' } else { 'RepairPst' }), '-Path', $S.RpPath))
+            if (-not $check) {
+                $a.AddRange([string[]]@('-Destination', $S.RpDest, '-Level', $S.RpLevel))
+                if ($S.RpKeep) { $a.Add('-KeepDamagedAttachments') }
+            }
+            if ($folder) { $a.AddRange([string[]]@('-TempPath', (Get-MbtGuiCheckFolder -WorkFolder $S.WorkFolder -Path $S.RpPath))) }
             $a.AddRange([string[]]$common)
-            $out.Add([pscustomobject]@{ Title = 'Repair'; Arguments = $a.ToArray() })
+            $out.Add([pscustomobject]@{ Title = $(if ($check) { 'Check' } else { 'Repair' }); Arguments = $a.ToArray() })
         }
         'check' {
             $a = [Collections.Generic.List[string]]::new()
@@ -621,7 +627,7 @@ function Start-MbtGuiProcess {
     $psi = New-MbtGuiProcessStartInfo -Argument $arguments.ToArray() -WorkingDirectory (Split-Path $Job.EntryScript -Parent) -Redirect
     # the password of "Another account" for the Exchange Server that is read goes to this child only, on its standard input: never an argument, an environment variable or a file
     $secret = $null
-    if (@($cmd.Arguments) -contains '-SourceServer') { $secret = Get-MbtGuiSourceSecret -S $script:Gui.S }
+    if ($Job.Task -ne 'many' -and @($cmd.Arguments) -contains '-SourceServer') { $secret = Get-MbtGuiSourceSecret -S $script:Gui.S }
     if ($secret) { $psi.ArgumentList.Add('-CredentialFromInput'); $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false) }
     $process = [Diagnostics.Process]::Start($psi)
     if ($secret) {
@@ -711,6 +717,15 @@ function Get-MbtGuiStopWait {
     param([hashtable]$Job)
     if (-not $Job -or -not $Job.StopAsked) { return 0 }
     return [int]([datetime]::UtcNow - $Job.StopAsked).TotalSeconds
+}
+
+function Get-MbtGuiCheckFolder {
+    <# Where the check of a folder of PST files keeps its report: the same place for the same folder, so that a repair after a check does not read the files again. #>
+    param([Parameter(Mandatory)][string]$WorkFolder, [Parameter(Mandatory)][string]$Path)
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($full.ToUpperInvariant()))).Substring(0, 8).ToLowerInvariant()
+    $name = [IO.Path]::GetFileName($full) -replace '[^\w\.\-]', '_'
+    return [IO.Path]::Combine($WorkFolder, 'checks', $(if ($name) { "$name-$key" } else { $key }))
 }
 
 function Write-MbtGuiRunReport {
